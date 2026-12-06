@@ -124,28 +124,51 @@ test('G8: the server-side criteria.drafted effect has a label in both languages'
   definedTwice('transitionEffect_criteria.drafted')
 })
 
-test('G10: every dark override also applies when the theme follows the system', () => {
-  const compact = css.replace(/\s+/g, ' ')
-  const explicit = [...css.matchAll(/\.wb-root\[data-theme="dark"\]([^{]*)\{/g)]
-    .flatMap((match) => match[1].split(','))
-    .map((selector) => selector.trim())
-    .filter((selector) => selector !== '' && !selector.startsWith('.wb-root[data-theme="dark"]'))
-  assert.ok(explicit.length >= 8, `found ${explicit.length} scoped dark overrides`)
-  for (const selector of explicit) {
-    assert.ok(
-      compact.includes(`.wb-root:not([data-theme="light"]) ${selector}`),
-      `no prefers-color-scheme mirror for ${selector}`,
-    )
+test('G10: a pinned theme re-declares every host token the panel reads', () => {
+  // The panel takes its palette from the host's --dsw-* tokens, so following
+  // the system needs no rules of its own. A pinned 浅色 / 深色 cannot change
+  // what the host resolved on <body>, so it re-declares the tokens the panel
+  // reads on .wb-root; a token read by a rule but missing from either block
+  // would silently keep the host's value in that theme.
+  const pinned = (theme) => {
+    const start = css.indexOf(`.wb-root[data-theme="${theme}"] {`)
+    assert.notEqual(start, -1, `no ${theme} block`)
+    return css.slice(start, css.indexOf('}', start))
   }
-  // The eight the review named, spelled out.
+  const light = pinned('light')
+  const dark = pinned('dark')
+  const read = [...new Set([...css.matchAll(/var\((--dsw-alias-[a-z0-9-]+)/g)].map((match) => match[1]))]
+  assert.ok(read.length >= 30, `found ${read.length} host tokens in use`)
+  for (const token of read) {
+    // The value has to end at a semicolon: a declaration that runs into the
+    // next one is dropped by the CSS parser, and the token then silently
+    // keeps the host's value in the pinned theme.
+    const declaration = new RegExp(`${token}:[^;}]+;`)
+    assert.match(light, declaration, `${token} is pinned to light`)
+    assert.match(dark, declaration, `${token} is pinned to dark`)
+  }
+  for (const [name, block] of [['light', light], ['dark', dark]]) {
+    assert.ok(block.includes(`color-scheme:${name}`), `${name} sets color-scheme`)
+    assert.ok(block.includes('--dsw-elevation-stroke-color:'), `${name} pins the elevation stroke`)
+    assert.ok(block.includes('--dsh-scrollbar-thumb:'), `${name} pins the scrollbar thumb`)
+  }
+  // Nothing is themed rule by rule any more: a dark-scoped rule would be a
+  // colour the two token blocks do not cover.
+  assert.doesNotMatch(css, /prefers-color-scheme/, 'no prefers-color-scheme block')
+  const scoped = [...css.matchAll(/\.wb-root\[data-theme="(?:dark|light)"\]([^{]*)\{/g)]
+    .map((match) => match[1].trim())
+    .filter((selector) => selector !== '')
+  assert.deepEqual(scoped, [], 'no rule-level theme override')
+  // The eight surfaces the review named, now token-driven: no literal colour.
   for (const selector of [
     '.wb-tag', '.wb-tag-danger', '.wb-failed-hint', '.wb-project-actions .wb-btn-danger',
     '.wb-btn-danger-solid', '.wb-project-attention', '.wb-btn-danger', '.wb-revision-details',
   ]) {
-    assert.ok(
-      compact.includes(`.wb-root:not([data-theme="light"]) ${selector}`),
-      `${selector} follows the system theme`,
-    )
+    const rules = [...css.matchAll(new RegExp(`\\${selector} \\{([^}]*)\\}`, 'g'))]
+    assert.ok(rules.length > 0, `${selector} has a rule`)
+    for (const [, declarations] of rules) {
+      assert.doesNotMatch(declarations, /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i, `${selector} has no literal colour`)
+    }
   }
 })
 

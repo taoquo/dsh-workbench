@@ -1,78 +1,118 @@
     const CSS = `
-      /* Quiet Editorial Studio: a paper canvas, ink text, hairline rules and a
-         single terracotta accent. Status colours stay semantic and always sit
-         beside a text label, never as the only signal. DSH aliases remain the
-         fallback so the plugin still works inside any host theme. */
-      .wb-root { --wb-canvas:#F4F2EC; --wb-surface:#FFFFFF; --wb-surface-2:#FAF8F3;
-        --wb-ink:#191817; --wb-ink-soft:#5E594F; --wb-ink-faint:#6E695F;
-        --wb-line:rgba(25,24,23,.09); --wb-line-strong:rgba(25,24,23,.17);
-        /* Hover fills and hairlines are mixed from the ink, so they flip with
-           the theme. The host fill token resolves to a black tint in both
-           themes, which is a no-op on a dark surface. */
-        --wb-tint:color-mix(in srgb, var(--wb-ink) 4%, transparent);
-        --wb-tint-strong:color-mix(in srgb, var(--wb-ink) 7%, transparent);
-        --wb-muted-color:var(--wb-ink-faint);
-        --wb-shadow-sm:0 1px 2px rgba(25,24,23,.04), 0 0 0 .5px rgba(25,24,23,.04);
-        --wb-shadow-md:0 10px 28px -12px rgba(25,24,23,.22), 0 2px 6px rgba(25,24,23,.05);
-        --wb-radius:14px; --wb-radius-sm:9px;
-        --wb-accent:#D96F50; --wb-accent-soft:rgba(217,111,80,.12);
-        /* The accent is a brand colour, not a text colour: at #D96F50 white
-           labels sit at 3.3:1 and the accent on the canvas at 3.0:1. Filled
-           surfaces use the deeper --wb-accent-strong; accent-coloured text
-           uses --wb-accent-text so both clear WCAG AA. */
-        --wb-accent-strong:#B9552F; --wb-on-accent:#FFFFFF; --wb-accent-text:#B04E2B;
-        /* Status hues: each state owns a hue so a board can be scanned by
-           colour, while the label still carries the meaning. Tints are mixed
-           from the hue itself, so one definition serves both themes. */
-        --wb-st-draft:#6E675C; --wb-st-ready:#2F5FA8; --wb-st-queued:#55549C;
-        --wb-st-in_progress:#8A5A05; --wb-st-awaiting_review:#6B3FA8;
-        --wb-st-awaiting_input:#9A5A16; --wb-st-blocked:#A83A2D;
-        --wb-st-completed:#1B6E47; --wb-st-canceled:#8A8478; --wb-st-archived:#8A8478;
-        --wb-muted-color:#5E594F; display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;
-        background:var(--wb-canvas);
-        background: var(--wb-canvas); color: var(--wb-ink);
+      /* The panel is styled from the host's own design tokens (--dsw-*): the
+         surfaces, labels, hairlines, brand fill, state hues and focus ring are
+         DSH's, so light and dark come from the host rather than from a palette
+         of the panel's own. The --wb-* names below are the panel's vocabulary,
+         kept so the rules that follow read the same; every one is an alias. The
+         second value in each var() is a light fallback for a host that ships no
+         theme plugin.
+         The default 跟随系统 inherits whatever the host resolved. A reader who
+         pins 浅色 / 深色 in the panel's settings re-declares the host tokens the
+         panel reads on .wb-root itself; those two blocks sit at the end. */
+      .wb-root { --wb-canvas:var(--dsw-alias-bg-base,#ffffff);
+        --wb-surface:var(--dsw-alias-bg-layer-1,#ffffff);
+        --wb-surface-2:var(--dsw-alias-bg-module-platform,#f5f6f7);
+        --wb-ink:var(--dsw-alias-label-primary,#0f1115);
+        --wb-ink-soft:var(--dsw-alias-label-secondary,#61666b);
+        --wb-ink-faint:var(--dsw-alias-label-tertiary,#81858c);
+        --wb-muted-color:var(--dsw-alias-label-tertiary,#81858c);
+        --wb-line:var(--dsw-alias-border-l2,rgba(0,0,0,.10));
+        --wb-line-strong:var(--dsw-alias-border-l4,rgba(0,0,0,.16));
+        /* Hover and pressed fills are the host's interactive tints. */
+        --wb-tint:var(--dsw-alias-interactive-bg-hover,rgba(38,49,72,.06));
+        --wb-tint-strong:var(--dsw-alias-interactive-bg-active,rgba(38,49,72,.10));
+        /* Cards are framed, not lifted: the host's own cards carry a hairline
+           and no shadow, so the two shadow tokens the panel still names are
+           empty. */
+        --wb-shadow-sm:none; --wb-shadow-md:none;
+        --wb-radius:var(--dsw-radius-lg,16px); --wb-radius-sm:var(--dsw-radius-sm,8px);
+        /* Accent: the host's business blue — active marks, links, focus. */
+        --wb-accent:var(--dsw-alias-state-business-primary,#4176e6);
+        --wb-accent-soft:color-mix(in srgb, var(--wb-accent) 12%, transparent);
+        --wb-accent-strong:var(--wb-accent); --wb-accent-text:var(--dsw-alias-link,#4176e6);
+        /* The host's primary button is the brand fill — near-black on light,
+           near-white on dark — with the foreground label on it. */
+        --wb-primary:var(--dsw-alias-button-primary-fill,#0f1115);
+        --wb-primary-hover:var(--dsw-alias-button-primary-hover,#43454a);
+        --wb-primary-dimmed:var(--dsw-alias-button-primary-dimmed,#ebeef2);
+        --wb-on-primary:var(--dsw-alias-label-primary-foreground,#ffffff);
+        /* A pressed toggle is the host's ghost-active state: a filled segment
+           inside a hairline, not a tinted accent. */
+        --wb-toggle-on:var(--dsw-alias-button-ghost-active-fill,#e9ecf2);
+        --wb-toggle-on-stroke:var(--dsw-alias-button-ghost-active-border,#979da6);
+        /* Status hues are the host's five state colours plus its neutrals:
+           blue for the machine's turn (ready, in progress), violet for waiting
+           in line and for review, amber for a question only a person can
+           answer, red for blocked, green for done. Green and amber are mixed
+           toward the primary label so small pill text keeps its contrast in
+           both palettes. Every pill still carries its label, so colour is
+           never the only signal. */
+        --wb-st-draft:var(--dsw-alias-label-secondary,#61666b);
+        --wb-st-ready:var(--dsw-alias-state-business-primary,#4176e6);
+        --wb-st-queued:var(--dsw-alias-state-done-primary,#7c3aed);
+        --wb-st-in_progress:var(--dsw-alias-state-business-primary,#4176e6);
+        --wb-st-awaiting_review:var(--dsw-alias-state-done-primary,#7c3aed);
+        --wb-st-awaiting_input:color-mix(in srgb, var(--dsw-alias-state-warn-label,#dd8629) 65%, var(--dsw-alias-label-primary,#0f1115));
+        --wb-st-blocked:var(--dsw-alias-state-error-primary,#ec1313);
+        --wb-st-completed:color-mix(in srgb, var(--dsw-alias-state-success-primary,#22c55e) 55%, var(--dsw-alias-label-primary,#0f1115));
+        --wb-st-canceled:var(--dsw-alias-label-tertiary,#81858c);
+        --wb-st-archived:var(--dsw-alias-label-tertiary,#81858c);
+        --wb-danger:var(--dsw-alias-state-error-primary,#ec1313);
+        --wb-ok:color-mix(in srgb, var(--dsw-alias-state-success-primary,#22c55e) 55%, var(--dsw-alias-label-primary,#0f1115));
+        --wb-warn:var(--dsw-alias-state-warn-label,#dd8629);
+        --wb-warn-tertiary:var(--dsw-alias-state-warn-tertiary,#fef5e7);
+        --wb-info-tertiary:var(--dsw-alias-state-business-tertiary,#e4edfd);
+        --wb-code-bg:var(--dsw-alias-markdown-code-block,#f9fafb);
+        --wb-subtle:var(--dsw-alias-bg-module-platform,#f5f6f7);
+        --wb-check:var(--dsw-alias-brand-primary,#0f1115);
+        display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;
+        background:var(--wb-canvas); color:var(--wb-ink);
+        font-family:var(--dsw-font-family,inherit); font-size:13px; line-height:20px;
         padding-top: var(--dsh-frame-top-clearance, 0px); box-sizing:border-box; }
-      /* Native scrollbars keep the OS colours: a white track and arrow buttons
-         inside a dark panel read as a rendering artifact. Thumb colour comes
-         from the theme, and the track is transparent everywhere the panel
-         scrolls. */
-      .wb-root, .wb-root * { scrollbar-width:thin;
-        scrollbar-color:var(--wb-line-strong) transparent; }
-      .wb-root ::-webkit-scrollbar { width:9px; height:9px; }
-      .wb-root ::-webkit-scrollbar-track { background:transparent; }
-      .wb-root ::-webkit-scrollbar-thumb { background:var(--wb-line-strong);
-        border-radius:999px; border:2px solid transparent; background-clip:padding-box; }
-      .wb-root ::-webkit-scrollbar-corner { background:transparent; }
+      /* Scrollbars are the host's own skin (ui-theme's scrollbar.css): a 5px
+         thumb in the theme's scrollbar tokens. Declaring scrollbar-width or
+         scrollbar-color here would make WebKit drop every ::-webkit-scrollbar
+         rule the host ships, so the panel declares neither. */
       /* The header wraps rather than squeezes: on a narrow panel the actions
          move to their own row instead of crushing every label into a column
          of single characters. */
       .wb-header { display:flex; align-items:center; justify-content:space-between; gap:8px 16px;
-        flex-wrap:wrap; padding:14px 22px 10px;
-        border-bottom:0.5px solid var(--wb-line); }
-      .wb-brand { display:flex; align-items:center; gap:11px; min-width:0; }
-      .wb-mark { display:flex; align-items:center; justify-content:center; width:34px; height:34px;
-        border-radius:9px; background:var(--wb-tint);
+        flex-wrap:wrap; padding:20px 24px 12px; }
+      .wb-brand { display:flex; align-items:center; gap:12px; min-width:0; }
+      .wb-mark { display:flex; align-items:center; justify-content:center; width:32px; height:32px;
+        flex:none; box-sizing:border-box; border-radius:var(--dsw-radius-md);
+        background:var(--wb-surface); border:0.5px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));
         color:var(--wb-ink-soft); }
-      .wb-brand h1 { font-size:15px; font-weight:650; margin:0; letter-spacing:-0.01em; }
-      .wb-brand p { margin:1px 0 0; font-size:12px; color:var(--wb-muted-color,#63676E); }
+      .wb-brand h1 { font-size:20px; font-weight:500; line-height:28px; margin:0; }
+      .wb-brand p { margin:0; font-size:13px; line-height:20px; color:var(--wb-ink-soft); }
       .wb-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
-      .wb-notice { font-size:12px; color:var(--wb-ink-soft);
-        background:var(--wb-tint); padding:4px 9px; border-radius:6px;
+      .wb-notice { font-size:12px; line-height:18px; color:var(--wb-ink-soft);
+        background:var(--wb-tint); padding:4px 9px; border-radius:var(--dsw-radius-sm);
         display:inline-flex; align-items:center; gap:8px; }
-      .wb-notice-undo { font:inherit; color:var(--wb-accent,var(--wb-ink)); }
+      .wb-notice-undo { font:inherit; color:var(--wb-accent-text); }
       .wb-notice[data-tone="error"] { color:var(--wb-st-blocked);
-        background:color-mix(in srgb, var(--wb-st-blocked) 9%, var(--wb-tint)); }
+        background:color-mix(in srgb, var(--wb-st-blocked) 9%, transparent); }
       .wb-notice[data-tone="error"] .wb-notice-undo { color:var(--wb-st-blocked); }
       .wb-row-tag { margin-left:6px; vertical-align:middle; font-weight:500; }
-      .wb-tabs { display:flex; gap:4px; align-items:stretch; padding:8px 20px 0;
-        border-bottom:0.5px solid var(--wb-line); }
-      .wb-tab-spacer { flex:1 1 auto; }
-      .wb-tab-quiet { color:var(--wb-ink-soft); opacity:.85; }
-      .wb-tab { border:0; background:transparent; padding:7px 12px 10px; font-size:13px; cursor:pointer;
-        color:var(--wb-muted-color,#63676E); border-bottom:2px solid transparent;
-        transition:color .12s ease; }
+      /* The main navigation is the host's segmented tab bar: a tinted track
+         with the open tab as a raised segment. The bar hugs its labels and
+         scrolls sideways when a narrow panel cannot hold all six. */
+      .wb-tabs { display:flex; align-items:stretch; align-self:flex-start; box-sizing:border-box;
+        max-width:calc(100% - 48px); margin:0 24px; padding:4px; gap:0;
+        border-radius:var(--dsw-radius-lg); background:var(--wb-surface-2);
+        overflow-x:auto; scrollbar-width:none; }
+      .wb-tabs::-webkit-scrollbar { display:none; }
+      .wb-tab-spacer { flex:0 0 8px; }
+      .wb-tab-quiet { color:var(--wb-ink-faint); }
+      .wb-tab { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+        height:34px; padding:0 12px; border:0; border-radius:var(--dsw-radius-md);
+        background:transparent; cursor:pointer; white-space:nowrap;
+        font-size:14px; line-height:20px; color:var(--wb-ink-soft);
+        transition:color .18s ease, background-color .18s ease; }
       .wb-tab:hover { color:var(--wb-ink); }
-      .wb-tab-active { color:var(--wb-ink); border-bottom-color:var(--wb-accent); font-weight:600; }
+      .wb-tab-active { color:var(--wb-ink); font-weight:600;
+        background:var(--dsw-alias-bg-layer-3,#ffffff);
+        box-shadow:inset 0 0 0 0.5px var(--dsw-alias-border-l3,rgba(0,0,0,.12)); }
       .wb-main { flex:1; min-height:0; overflow:auto; padding:20px 24px 36px; }
       /* The scroll region is the one keyboard stop in the panel that is not a
          control (it carries tabIndex 0 so the page can be scrolled without a
@@ -80,7 +120,7 @@
          around the entire 1190 × 895 content area, the only blue in a page
          whose focus ring is the accent. Drawn inside its edge, at the same
          weight as every other stop. */
-      .wb-main-panel:focus-visible { outline:2px solid var(--wb-accent-strong); outline-offset:-2px; }
+      .wb-main-panel:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:-2px; }
       .wb-stack { display:flex; flex-direction:column; gap:16px; }
       .wb-pad { padding:8px 2px; }
       .wb-cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
@@ -102,35 +142,33 @@
       .wb-section { border:0.5px solid var(--wb-line);
         border-radius:var(--wb-radius); padding:16px 18px;
         background:var(--wb-surface); box-shadow:var(--wb-shadow-sm); }
-      .wb-page-title { font-size:21px; font-weight:650; letter-spacing:-0.022em;
-        line-height:1.25; margin:0; }
-      .wb-section .wb-section-heading { font-size:14px; font-weight:650; letter-spacing:-0.008em;
+      .wb-page-title { font-size:20px; font-weight:500; line-height:28px; margin:0; }
+      .wb-section .wb-section-heading { font-size:14px; font-weight:600;
         color:var(--wb-ink); margin:16px 0 10px; }
       .wb-section .wb-section-heading:first-child { margin-top:0; }
       /* An h3 inside a section groups facts under one heading; at h2 size and
          weight it read as a second section stacked inside the first. */
       .wb-section h3.wb-section-heading { margin:20px 0 8px; font-size:12px; font-weight:600;
         letter-spacing:0.005em; color:var(--wb-ink-soft); }
-      .wb-detail h3, .wb-section h2, .wb-section h3 { font-size:14px; font-weight:650;
-        letter-spacing:-0.005em; color:var(--wb-ink); margin:18px 0 8px; }
+      .wb-detail h3, .wb-section h2, .wb-section h3 { font-size:14px; font-weight:600; color:var(--wb-ink); margin:18px 0 8px; }
       .wb-detail h3:first-child, .wb-section h2:first-child, .wb-section h3:first-child { margin-top:0; }
       .wb-section-title { display:flex; align-items:center; justify-content:space-between;
         gap:10px; margin:0 0 8px; }
-      .wb-section-title h2 { font-size:14px; font-weight:650; letter-spacing:-0.005em; margin:0; }
+      .wb-section-title h2 { font-size:14px; font-weight:600; margin:0; }
       /* The same row can hold an h3: the Brief's criteria block keeps the
          room's 13.5px heading, and its default 8px bottom margin would
          stretch the row past the 32px quiet button beside it. */
-      .wb-section-title h3 { font-size:14px; font-weight:650; letter-spacing:-0.005em; margin:0; }
+      .wb-section-title h3 { font-size:14px; font-weight:600; margin:0; }
       /* A path is not part of the title. At 7px it read as one word —
          「原则packs/core/PRINCIPLES.md」 — so it becomes a small monospace chip
          that a reader can tell apart from the heading at a glance. The heading
          and the chip share a group so the row's space-between still pushes the
          section's actions to the right edge. */
       .wb-title-group { display:flex; align-items:center; gap:10px; min-width:0; }
-      .wb-section-path { font-weight:450;
-        font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:11px;
-        padding:1px 6px; border:0.5px solid var(--wb-line); border-radius:5px;
-        color:var(--wb-muted-color,#63676E); letter-spacing:0;
+      .wb-section-path { font-weight:400;
+        font-family:var(--ds-font-family-code, var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace)); font-size:11px;
+        padding:1px 6px; border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-sm);
+        color:var(--wb-muted-color); letter-spacing:0;
         min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       /* Two quiet actions can share the heading's right edge, but they are two
          actions: their own padding is zero, so the row's gap is the only thing
@@ -152,13 +190,13 @@
       .wb-section > p.wb-section-note { margin:6px 0 8px; }
       .wb-criteria-editor > p { margin:0; }
       .wb-count { display:inline-flex; align-items:center; justify-content:center; min-width:19px;
-        height:18px; padding:0 6px; margin-left:7px; border-radius:6px; vertical-align:middle;
+        height:18px; padding:0 6px; margin-left:7px; border-radius:var(--dsw-radius-sm); vertical-align:middle;
         font-size:11.5px; font-weight:600; letter-spacing:0; font-variant-numeric:tabular-nums;
-        color:var(--wb-ink-soft); background:color-mix(in srgb, var(--wb-ink) 6%, transparent); }
+        color:var(--wb-ink-soft); background:var(--wb-tint); }
       .wb-link { display:inline-flex; align-items:center; border:0; background:transparent;
-        padding:2px 6px; min-height:28px; border-radius:6px; cursor:pointer;
-        font-size:12px; font-weight:550; color:var(--wb-ink-soft); }
-      .wb-link:hover { color:var(--wb-ink); background:color-mix(in srgb, var(--wb-ink) 5%, transparent); }
+        padding:2px 6px; min-height:28px; border-radius:var(--dsw-radius-sm); cursor:pointer;
+        font-size:12px; font-weight:500; color:var(--wb-ink-soft); }
+      .wb-link:hover { color:var(--wb-ink); background:var(--wb-tint); }
       .wb-link:focus-visible { color:var(--wb-ink); }
       /* A heading that opens a panel block does not also carry a lead: the
          panel's 14px gap is the spacing between blocks (R95), and the 16px
@@ -168,7 +206,7 @@
         color:var(--wb-ink-faint); margin:0 0 6px; }
       /* Facts sit in their own quiet inset so they read as reference data
          rather than as a second column of prose. */
-      .wb-facts-panel { background:var(--wb-surface-2); border-radius:10px;
+      .wb-facts-panel { background:var(--wb-surface-2); border-radius:var(--dsw-radius-md);
         padding:6px 14px; align-self:start; }
       .wb-facts { display:grid; gap:0; margin:0; font-size:13px; }
       .wb-facts > div { display:grid; grid-template-columns:64px 1fr; gap:10px;
@@ -198,7 +236,7 @@
          the 13px body and the 13.5px section title, and only these four row
          classes were on it. Same reason for .wb-project-card and .wb-card-row. */
       .wb-row { display:flex; align-items:center; gap:8px; width:100%; border:0; background:transparent;
-        padding:6px 4px; border-radius:6px; cursor:pointer; text-align:left; color:inherit;
+        padding:6px 4px; border-radius:var(--dsw-radius-sm); cursor:pointer; text-align:left; color:inherit;
         font-size:13px; }
       .wb-row:hover { background:var(--wb-tint); }
       .wb-row-static { display:flex; align-items:center; gap:8px; padding:4px; }
@@ -212,8 +250,7 @@
       .wb-knowledge-row:last-child { border-bottom:0; }
       .wb-knowledge-main { min-width:0; display:flex; flex-direction:column; gap:5px; }
       .wb-knowledge-head { display:flex; align-items:center; gap:8px; min-width:0; }
-      .wb-knowledge-title { margin:0; min-width:0; font-size:14px; font-weight:600;
-        letter-spacing:-0.005em; color:var(--wb-ink);
+      .wb-knowledge-title { margin:0; min-width:0; font-size:14px; font-weight:600; color:var(--wb-ink);
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .wb-knowledge-head .wb-tag { flex:none; }
       .wb-knowledge-body { margin:0; max-width:70ch; }
@@ -229,8 +266,8 @@
       /* Same strip as the project row: cancel, then the filled-red confirm. */
       .wb-knowledge-confirm { display:flex; align-items:center; gap:6px; }
       .wb-knowledge-confirm:focus { outline:none; }
-      .wb-knowledge-confirm:focus-visible { outline:2px solid var(--wb-accent-strong);
-        outline-offset:2px; border-radius:6px; }
+      .wb-knowledge-confirm:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));
+        outline-offset:2px; border-radius:var(--dsw-radius-sm); }
       .wb-deliverable-row { gap:12px; padding:8px 4px; border-radius:0;
         border-bottom:0.5px solid var(--wb-line); }
       .wb-list li:last-child .wb-deliverable-row { border-bottom:0; }
@@ -251,13 +288,13 @@
          the 16px browser default: one empty state rendered at 16px next to
          13px siblings. It now carries the body size too; .wb-small follows and
          still wins where both are present. */
-      .wb-muted { color:var(--wb-muted-color,#63676E); font-size:13px; }
-      .wb-small { font-size:12px; color:var(--wb-muted-color,#63676E); }
+      .wb-muted { color:var(--wb-muted-color); font-size:13px; }
+      .wb-small { font-size:12px; color:var(--wb-muted-color); }
       /* Keep the error colour last: expiry lines pair it with wb-muted/wb-small. */
       .wb-error-text { color:var(--wb-st-blocked); }
       .wb-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-      .wb-pill { display:inline-flex; align-items:center; padding:2px 8px; border-radius:20px;
-        font-size:11.5px; font-weight:600; letter-spacing:.01em; line-height:1.5;
+      .wb-pill { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px;
+        font-size:12px; font-weight:500; line-height:18px;
         white-space:nowrap; background:var(--wb-tint);
         color:var(--wb-ink-soft); }
       /* Status is a column in a list, not a word: pills differ in width (2 vs
@@ -272,17 +309,9 @@
       .wb-tag { display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px;
         font-size:12px; line-height:1.6; white-space:nowrap;
         background:var(--wb-tint); color:var(--wb-ink-soft); }
-      .wb-tag-danger { background:rgba(180,35,24,.12); color:#b42318; }
+      .wb-tag-danger { background:color-mix(in srgb, var(--wb-st-blocked) 12%, transparent); color:var(--wb-st-blocked); }
       .wb-tag-ok { background:color-mix(in srgb, var(--wb-st-completed) 12%, transparent);
         color:var(--wb-st-completed); }
-      .wb-root[data-theme="dark"] .wb-tag { background:rgba(255,255,255,.08); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-tag{background:rgba(255,255,255,.08);}
-      }
-      .wb-root[data-theme="dark"] .wb-tag-danger { background:rgba(255,155,144,.16); color:#FF9B90; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-tag-danger{background:rgba(255,155,144,.16); color:#FF9B90;}
-      }
       /* Each state's tint is mixed from its own hue, so the palette stays
          legible in both themes without a second set of rgba literals. */
       .wb-status-draft { color:var(--wb-st-draft); background:color-mix(in srgb, var(--wb-st-draft) 10%, transparent); }
@@ -296,14 +325,14 @@
       .wb-status-canceled { color:var(--wb-st-canceled); background:color-mix(in srgb, var(--wb-st-canceled) 8%, transparent); }
       .wb-status-archived { color:var(--wb-st-archived); background:color-mix(in srgb, var(--wb-st-archived) 8%, transparent); }
       .wb-priority { font-size:12px; text-transform:uppercase; letter-spacing:.04em;
-        color:var(--wb-muted-color,#63676E); }
+        color:var(--wb-muted-color); }
       .wb-priority-high { color:var(--wb-st-awaiting_input); }
-      .wb-priority-urgent { color:var(--wb-st-blocked); font-weight:700; }
+      .wb-priority-urgent { color:var(--wb-st-blocked); font-weight:600; }
       .wb-timeline { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px; }
       .wb-timeline li { display:flex; align-items:center; gap:8px; font-size:12px; }
       .wb-timeline .wb-day-divider { display:block; margin:0 0 1px; padding-left:2px;
         font-size:12px; font-weight:600; letter-spacing:.06em;
-        color:var(--wb-muted-color,#63676E); }
+        color:var(--wb-muted-color); }
       /* The day header opens a group of rows: it takes the space above it
          (where the previous day ended) and gives its own first row back the
          list's normal 5px gap, so a day boundary reads as a break and not as
@@ -326,7 +355,7 @@
       .wb-stream-list li { align-items:flex-start; }
       .wb-stream-list .wb-dot { margin-top:6px; flex:none; }
       .wb-stream-group { margin:8px 0 2px; font-size:12px; font-weight:600; letter-spacing:.04em;
-        color:var(--wb-muted-color,#63676E); }
+        color:var(--wb-muted-color); }
       .wb-stream-list li.wb-stream-group:first-child { margin-top:0; }
       .wb-stream-text { flex:1; min-width:0; font-size:13px; white-space:pre-wrap;
         overflow-wrap:anywhere; }
@@ -342,15 +371,15 @@
       .wb-attachment-head h3 { margin:0; flex:1; min-width:0; }
       .wb-attachment-head .wb-row-title { flex:1; min-width:0; }
       .wb-attachment-text { margin:6px 0 0; padding:8px 10px; max-height:18em; overflow:auto; font-size:12px;
-        line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:6px;
-        background:var(--wb-code-bg, rgba(127,127,127,.08)); }
-      .wb-attachment-image { display:block; max-width:100%; max-height:24em; margin-top:6px; border-radius:6px; }
+        line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:var(--dsw-radius-sm);
+        background:var(--wb-code-bg); }
+      .wb-attachment-image { display:block; max-width:100%; max-height:24em; margin-top:6px; border-radius:var(--dsw-radius-sm); }
       .wb-attach-picker { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
       .wb-attach-list { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
       .wb-attach-item { display:flex; align-items:center; gap:8px; font-size:13px; }
-      .wb-stream-row[data-tone="tool"] .wb-dot { background:var(--wb-muted-color,#63676E); }
+      .wb-stream-row[data-tone="tool"] .wb-dot { background:var(--wb-muted-color); }
       .wb-stream-row[data-tone="system"] .wb-dot { background:transparent; box-sizing:border-box;
-        border:1px solid var(--wb-muted-color,#63676E); }
+        border:1px solid var(--wb-muted-color); }
       .wb-timeline li.wb-verification { align-items:flex-start; }
       /* The feed is the same sentence as a verification record — dot, what
          happened, when — and the two room tabs sat one size apart (12 here,
@@ -406,18 +435,18 @@
          chevron is what says it can be pressed. */
       .wb-board-hidden { padding:0; }
       .wb-board-hidden-go { margin-left:4px; color:var(--wb-ink-faint); }
-      .wb-board-hidden:hover .wb-board-hidden-go { color:var(--wb-accent-strong); }
+      .wb-board-hidden:hover .wb-board-hidden-go { color:var(--wb-accent-text); }
       /* The list's scope note: what is on screen, and the way back. */
       .wb-list-scope { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px;
-        margin:0 0 10px; padding:8px 10px; border-radius:8px; background:var(--wb-tint); }
+        margin:0 0 10px; padding:8px 10px; border-radius:var(--dsw-radius-sm); background:var(--wb-tint); }
       .wb-list-scope:focus { outline:none; }
-      .wb-list-scope:focus-visible { box-shadow:0 0 0 2px var(--wb-accent-soft); }
+      .wb-list-scope:focus-visible { box-shadow:0 0 0 var(--dsw-focus-ring-width,2px) var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); }
       /* The way out of the scope is the only action in the strip, and in the
          muted link ink it read as a continuation of the sentence beside it.
          Accent ink plus a right-hand position make it a target. */
-      .wb-list-scope .wb-link { margin-left:auto; color:var(--wb-accent-strong);
+      .wb-list-scope .wb-link { margin-left:auto; color:var(--wb-accent-text);
         text-decoration:underline; text-underline-offset:2px; }
-      .wb-list-scope .wb-link:hover { color:var(--wb-accent-strong); background:transparent; }
+      .wb-list-scope .wb-link:hover { color:var(--wb-accent-text); background:transparent; }
       /* On a phone the sentence is too long to share the button row, so it used
          to take a row of its own — 26px of a 390 screen spent saying nothing
          the count does not. The short form fits beside 需要你处理 and 视图设置;
@@ -425,7 +454,7 @@
       .wb-hidden-short { display:none; }
       .wb-toolbar-more { display:flex; flex-wrap:wrap; gap:8px; align-items:center;
         flex:1 1 100%; padding:8px 10px; border:0.5px solid var(--wb-line);
-        border-radius:10px; background:var(--wb-surface); }
+        border-radius:var(--dsw-radius-md); background:var(--wb-surface); }
       /* Three filters do not need to fill a 1100px row; a fixed width keeps
          them grouped and leaves the row readable instead of stretched. */
       .wb-toolbar > .wb-select, .wb-toolbar-more > .wb-select {
@@ -433,16 +462,14 @@
       /* A 260px basis is what keeps the wrap tidy: the search never leaves room
          for just one select, so the two selects always pair on the next line. */
       .wb-search { flex:1 1 260px; min-width:160px; }
-      .wb-task-title { font-size:13px; font-weight:550; }
+      .wb-task-title { font-size:13px; font-weight:500; }
       .wb-detail { display:flex; flex-direction:column; gap:18px; }
       .wb-next-step { display:flex; align-items:flex-start; justify-content:space-between;
         gap:16px; flex-wrap:wrap; padding:14px 16px; border-radius:var(--wb-radius);
-        background:color-mix(in srgb, var(--wb-accent) 5%, var(--wb-surface));
-        border:0.5px solid color-mix(in srgb, var(--wb-accent) 18%, var(--wb-line));
-        border-left:2px solid var(--wb-accent); }
+        background:var(--wb-info-tertiary);
+        border:0.5px solid color-mix(in srgb, var(--wb-accent) 24%, transparent); }
       .wb-next-step-text { min-width:0; flex:1 1 280px; }
-      .wb-next-step-title { margin:0 0 3px; font-size:14px; font-weight:650;
-        letter-spacing:-0.005em; }
+      .wb-next-step-title { margin:0 0 3px; font-size:14px; font-weight:600; }
       .wb-next-step-body { margin:0; font-size:13px; line-height:1.55; color:var(--wb-ink-soft);
         max-width:64ch; }
       .wb-next-step-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
@@ -453,13 +480,12 @@
       .wb-next-step-line { display:flex; align-items:baseline; flex-wrap:wrap;
         gap:2px 8px; margin:0; font-size:13px; line-height:1.5;
         color:var(--wb-ink-soft); }
-      .wb-next-step-line strong { font-size:13px; font-weight:650; color:var(--wb-ink); }
+      .wb-next-step-line strong { font-size:13px; font-weight:600; color:var(--wb-ink); }
       .wb-next-step-sep { color:var(--wb-line-strong); }
       .wb-detail-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
       /* Only the room title is a 21px h1; section headings inside the room
          keep the 13.5px scale every other surface uses. */
-      .wb-detail-head h1 { font-size:21px; font-weight:650; margin:0 0 6px;
-        letter-spacing:-0.02em; line-height:1.3; }
+      .wb-detail-head h1 { font-size:20px; font-weight:500; margin:0 0 6px; line-height:28px; }
       .wb-detail-head h1:focus-visible { outline:none; }
       .wb-meta-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
         font-size:12px; color:var(--wb-ink-faint); }
@@ -479,8 +505,7 @@
       .wb-waiting-dot { width:6px; height:6px; border-radius:50%;
         background:var(--wb-accent); flex:none; }
       .wb-waiting-age { color:var(--wb-ink-faint); font-variant-numeric:tabular-nums; }
-      .wb-waiting-overdue { border-color:var(--wb-danger, #b0453a);
-        color:var(--wb-danger, #b0453a); }
+      .wb-waiting-overdue { border-color:var(--wb-danger); color:var(--wb-danger); }
       .wb-waiting-overdue .wb-waiting-dot { background:currentColor; }
       /* Scope the highlight to <mark>: .wb-mark is also the brand glyph tile. */
       /* The search highlight is the panel's own accent, not the browser's
@@ -536,7 +561,7 @@
          fill whatever the badges leave instead. */
       .wb-brief-criterion-text { flex:1 1 auto; min-width:0; font-size:13px; }
       .wb-criterion-required { font-size:11.5px; color:var(--wb-ink-faint);
-        border:0.5px solid var(--wb-line-strong); border-radius:5px;
+        border:0.5px solid var(--wb-line-strong); border-radius:var(--dsw-radius-sm);
         padding:0 5px; line-height:1.7; }
       .wb-pill[data-status="pending"] { color:var(--wb-st-awaiting_input);
         background:color-mix(in srgb, var(--wb-st-awaiting_input) 10%, transparent); }
@@ -546,7 +571,7 @@
         background:color-mix(in srgb, var(--wb-st-blocked) 10%, transparent); }
       .wb-criteria { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px; }
       .wb-criteria li { display:flex; flex-direction:column; gap:5px; padding:7px 8px;
-        border:0.5px solid var(--wb-line); border-radius:8px; }
+        border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-sm); }
       .wb-criterion-main { display:flex; align-items:center; gap:8px; }
       /* The criterion is the sentence being judged, so it is the line's
          largest text — 13px, the same as the same criterion on the Brief tab,
@@ -559,23 +584,22 @@
          still loading. One height for the whole action line. */
       .wb-note { flex:1; min-width:120px; min-height:32px; }
       .wb-btn { border:0.5px solid var(--wb-line-strong); background:var(--wb-surface);
-        color:inherit; padding:5px 12px; border-radius:8px; font-size:13px;
+        color:var(--wb-ink); padding:0 12px; border-radius:var(--dsw-radius-md); font-size:13px; line-height:20px;
         font-weight:500; cursor:pointer; min-height:32px; white-space:nowrap;
         transition:background-color .12s ease, border-color .12s ease, box-shadow .12s ease; }
-      .wb-btn:hover:not(:disabled) { background:var(--wb-surface-2);
-        border-color:var(--wb-line-strong); }
-      .wb-btn:active:not(:disabled) { background:var(--wb-surface-2); }
-      .wb-btn:disabled { opacity:.45; cursor:default; }
+      .wb-btn:hover:not(:disabled) { background:var(--wb-tint); }
+      .wb-btn:active:not(:disabled) { background:var(--wb-tint-strong); }
+      .wb-btn:disabled { opacity:.4; cursor:not-allowed; }
       /* A tinted primary fill under muted text reads as a broken brand button.
          Disabled is its own neutral state, not a faded accent one. */
-      .wb-btn-primary:disabled { opacity:1; background:var(--wb-surface-2);
-        border-color:var(--wb-line-strong); color:var(--wb-ink-soft); }
-      .wb-btn-primary { background:var(--wb-accent-strong,#B9552F); border-color:transparent;
-        color:var(--wb-on-accent,#fff); }
-      /* Darken rather than lighten on hover: lightening a #B9552F fill drops
-         its white label from 4.8:1 back under AA. */
-      .wb-btn-primary:hover:not(:disabled) { filter:brightness(.94); background:var(--wb-accent-strong,#B9552F); }
-      .wb-btn-small { padding:3px 9px; font-size:12px; min-height:32px; }
+      /* A disabled primary is the host's dimmed fill, not a faded brand button:
+         the label stays readable and the control reads as "not yet". */
+      .wb-btn-primary:disabled { opacity:1; background:var(--wb-primary-dimmed);
+        border-color:transparent; color:var(--wb-ink-faint); }
+      .wb-btn-primary { background:var(--wb-primary); border-color:transparent;
+        color:var(--wb-on-primary); }
+      .wb-btn-primary:hover:not(:disabled) { background:var(--wb-primary-hover); }
+      .wb-btn-small { padding:0 9px; font-size:12px; min-height:32px; }
       /* A navigation step inside prose reads as a link, not as a form control. */
       .wb-btn-quiet { border-color:transparent; background:transparent;
         color:var(--wb-ink-soft); padding-left:0; padding-right:0; }
@@ -594,12 +618,10 @@
       .wb-hint-complete::before { content:''; width:5px; height:5px; border-radius:50%;
         background:currentColor; opacity:.7; flex:none; }
       .wb-failed-hint { display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-        margin-top:10px; padding:8px 10px; border-radius:8px;
-        background:#FDF6E7; border:1px solid #EADFC4; color:#7A5A17; font-size:12px; }
-      .wb-root[data-theme="dark"] .wb-failed-hint { background:#2A2620; border-color:#463C2B; color:#E8D3A6; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-failed-hint{background:#2A2620; border-color:#463C2B; color:#E8D3A6;}
-      }
+        margin-top:10px; padding:8px 10px; border-radius:var(--dsw-radius-sm);
+        background:var(--wb-warn-tertiary);
+        border:0.5px solid color-mix(in srgb, var(--wb-warn) 40%, transparent);
+        color:var(--wb-ink-soft); font-size:12px; }
       /* The folded count is a control now, not a title: it opens the rest of
          the evidence line in place, and a long list wraps instead of
          ellipsing off the edge. */
@@ -612,15 +634,17 @@
         box-sizing:border-box; min-width:24px; min-height:24px; padding:0 5px;
         margin-left:3px; vertical-align:middle;
         border:0; background:transparent; font:inherit;
-        color:var(--wb-muted-color,#63676E); cursor:pointer; border-radius:4px; }
+        color:var(--wb-muted-color); cursor:pointer; border-radius:var(--dsw-radius-xs); }
       .wb-evidence-more:hover { color:var(--wb-ink); text-decoration:underline; }
-      .wb-evidence-more:focus-visible { outline:2px solid var(--wb-accent-strong); outline-offset:1px; }
+      .wb-evidence-more:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:1px; }
       .wb-evidence-open { white-space:normal; overflow:visible; overflow-wrap:anywhere; }
+      /* The ring itself is the host's: its :focus-visible rule sets the colour and
+         width, and its pointer-modality rule hides the ring for a mouse click.
+         The panel only adds the offset, which the host leaves to components. */
       .wb-root button:focus-visible,
-      .wb-root [role="button"]:focus-visible {
-        outline:2px solid var(--wb-accent-strong); outline-offset:2px; }
-      .wb-tab:focus-visible { border-radius:7px; }
-      .wb-input { border:0.5px solid var(--wb-line-strong); border-radius:8px;
+      .wb-root [role="button"]:focus-visible { outline-offset:2px; }
+      .wb-tab:focus-visible { border-radius:var(--dsw-radius-sm); }
+      .wb-input { border:0.5px solid var(--wb-line-strong); border-radius:var(--dsw-radius-md);
         /* Content-box made min-height mean "content plus 15px of padding and
            border": a 40px field measured 55 next to a 40px select. */
         box-sizing:border-box;
@@ -628,12 +652,13 @@
            padding a text field settled at 30 and, sitting in a row of 32s,
            looked one notch smaller than the controls around it. */
         min-height:32px;
-        background:var(--wb-surface); color:var(--wb-ink); padding:7px 10px; font-size:13px;
+        background:var(--dsw-alias-bg-layer-3,#ffffff); color:var(--wb-ink); padding:7px 10px; font-size:13px; line-height:20px;
         font-family:inherit; outline:none; transition:border-color .12s ease, box-shadow .12s ease; }
-      .wb-input::placeholder { color:var(--wb-ink-faint); }
-      .wb-input:focus { border-color:var(--wb-accent-strong); }
-      .wb-input:focus-visible {
-        outline:2px solid var(--wb-accent-strong); outline-offset:1px; }
+      .wb-input::placeholder { color:var(--dsw-alias-label-dimmed,#e9ecf2); }
+      /* A field takes the host's focus treatment: the border turns business
+         blue and thickens by half a pixel; there is no ring around it. */
+      .wb-input:focus { border-color:var(--wb-accent);
+        box-shadow:inset 0 0 0 0.5px var(--wb-accent); }
       /* The two filter selects share their own line once the search field
          takes a full row, instead of leaving one 130px select stranded. */
       .wb-select { flex:1 1 130px; min-width:120px; color:var(--wb-ink); }
@@ -642,7 +667,7 @@
       .wb-field > .wb-select { flex:0 0 auto; }
       .wb-textarea { resize:vertical; width:100%; box-sizing:border-box; }
       .wb-inline { display:flex; gap:6px; align-items:center; margin-top:8px; }
-      .wb-error-panel { max-width:620px; margin:40px auto; padding:18px; border-radius:10px;
+      .wb-error-panel { max-width:620px; margin:40px auto; padding:18px; border-radius:var(--dsw-radius-md);
         border:0.5px solid color-mix(in srgb, var(--wb-st-blocked) 50%, transparent); }
       .wb-error-panel h2 { font-size:14px; margin:0 0 8px; color:var(--wb-st-blocked); }
       .wb-error-panel p { font-size:12px; margin:4px 0; }
@@ -658,7 +683,7 @@
          body take its own line exactly when the buttons leave it less than
          that, in either language. */
       .wb-banner { display:flex; align-items:flex-start; flex-wrap:wrap; gap:8px; margin:0 0 12px;
-        padding:8px 10px; border-radius:8px;
+        padding:8px 10px; border-radius:var(--dsw-radius-sm);
         border:0.5px solid color-mix(in srgb, var(--wb-st-blocked) 50%, transparent);
         background:var(--wb-tint); }
       .wb-banner-body { flex:1 1 200px; min-width:0; display:flex; flex-wrap:wrap;
@@ -673,7 +698,7 @@
       .wb-outbox-counts { display:flex; flex-wrap:wrap; align-items:baseline; }
       .wb-outbox-count + .wb-outbox-count::before { content:'·'; margin:0 7px;
         color:var(--wb-ink-faint); }
-      .wb-outbox-count-bad { color:var(--wb-st-blocked); font-weight:550; }
+      .wb-outbox-count-bad { color:var(--wb-st-blocked); font-weight:500; }
       /* Under 560 the four counts wrapped — 320 in Chinese, 390 in English —
          and the second line began with the separator: 「· 2 失败」 read like a
          bullet, and the fact pushed down was 失败, the one worth seeing. The
@@ -691,7 +716,7 @@
       .wb-outbox-open { flex:1 1 100%; }
       .wb-outbox-failure-list { display:flex; flex-direction:column; gap:5px; width:100%; }
       .wb-outbox-failure-list[hidden] { display:none; }
-      .wb-outbox-failure { padding:6px 8px; border-radius:7px;
+      .wb-outbox-failure { padding:6px 8px; border-radius:var(--dsw-radius-sm);
         border:0.5px solid var(--wb-line); }
       .wb-outbox-failure-line { display:flex; flex-wrap:wrap; align-items:baseline;
         gap:4px 6px; font-size:12px; }
@@ -701,7 +726,7 @@
       /* The row is the hover surface, not just its title: highlighting only the
          open button left a tint that stopped halfway across the row. */
       .wb-project-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-        padding:0 8px; margin:0 -8px; border-radius:8px;
+        padding:0 8px; margin:0 -8px; border-radius:var(--dsw-radius-sm);
         transition:background-color .12s ease; }
       .wb-project-row:hover { background:var(--wb-tint); }
       .wb-project-row > .wb-row { flex:1 1 220px; min-width:0; }
@@ -718,21 +743,10 @@
       /* Quiet buttons still have to say which one is irreversible: the generic
          rule above paints every label ink, which would have left 删除 looking
          like 归档 until hovered. */
-      .wb-project-actions .wb-btn-danger { color:#b42318; }
-      .wb-root[data-theme="dark"] .wb-project-actions .wb-btn-danger { color:#FF9B90; border-color:transparent; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-project-actions .wb-btn-danger{color:#FF9B90; border-color:transparent;}
-      }
+      .wb-project-actions .wb-btn-danger { color:var(--wb-danger); }
       .wb-project-row:hover .wb-btn-danger:not(:disabled),
       .wb-project-row:focus-within .wb-btn-danger:not(:disabled) {
-        border-color:rgba(180,35,24,.35); color:#b42318; }
-      .wb-root[data-theme="dark"] .wb-project-row:hover .wb-btn-danger:not(:disabled),
-      .wb-root[data-theme="dark"] .wb-project-row:focus-within .wb-btn-danger:not(:disabled) {
-        border-color:rgba(255,155,144,.35); color:#FF9B90; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-project-row:hover .wb-btn-danger:not(:disabled),
-      .wb-root:not([data-theme="light"]) .wb-project-row:focus-within .wb-btn-danger:not(:disabled){border-color:rgba(255,155,144,.35); color:#FF9B90;}
-      }
+        border-color:color-mix(in srgb, var(--wb-danger) 35%, transparent); color:var(--wb-danger); }
       .wb-project-rename { margin-top:0; flex:1 1 100%; }
       .wb-project-rename-input { flex:1; min-width:120px; }
       /* The confirmation replaces the row's quiet buttons, and it is the one
@@ -742,39 +756,29 @@
       .wb-project-confirm { display:flex; align-items:center; flex-wrap:wrap;
         gap:6px 10px; flex:1 1 100%; margin-top:0; }
       .wb-project-confirm:focus { outline:none; }
-      .wb-project-confirm:focus-visible { outline:2px solid var(--wb-accent-strong);
-        outline-offset:2px; border-radius:6px; }
+      .wb-project-confirm:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));
+        outline-offset:2px; border-radius:var(--dsw-radius-sm); }
       .wb-project-confirm-text { flex:1 1 220px; min-width:0; color:var(--wb-ink-soft); }
       .wb-project-confirm-actions { display:flex; gap:6px; margin-left:auto; flex:none; }
       .wb-project-confirm .wb-btn { min-width:24px; }
       /* One look for every irreversible confirm in the app: cancel/archive/
          delete/remove. The brand fill means "this is the thing to do", and
-         these are the opposite, so they take a filled red instead.
-         #B42318 carries white at 6.6:1, #C0392B at 5.6:1. */
-      .wb-btn-danger-solid { background:#B42318; border-color:transparent; color:#FFFFFF; }
-      .wb-btn-danger-solid:hover:not(:disabled) { background:#9A1D14; }
-      .wb-root[data-theme="dark"] .wb-btn-danger-solid {
-        background:#C0392B; border-color:transparent; color:#FFFFFF; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-btn-danger-solid{background:#C0392B; border-color:transparent; color:#FFFFFF;}
-      }
-      .wb-root[data-theme="dark"] .wb-btn-danger-solid:hover:not(:disabled) {
-        background:#A83226; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-btn-danger-solid:hover:not(:disabled){background:#A83226;}
-      }
-      .wb-loading { padding:40px; text-align:center; color:var(--wb-muted-color,#63676E); }
+         these are the opposite, so they take the host's error fill with the
+         foreground label, which is white on light and near-black on dark. */
+      .wb-btn-danger-solid { background:var(--wb-danger); border-color:transparent; color:var(--wb-on-primary); }
+      .wb-btn-danger-solid:hover:not(:disabled) { background:color-mix(in srgb, var(--wb-danger) 88%, var(--wb-ink)); }
+      .wb-loading { padding:40px; text-align:center; color:var(--wb-muted-color); }
       /* A still screen with one word in the middle reads as a page that is
          broken, not one that is coming. The blocks carry the shape of what is
          about to fill them; the pulse is slow enough to read as breathing
          rather than as a progress bar, and it stops for reduced motion. */
       .wb-loading-skeleton { padding:6px 0 0; text-align:left; }
       .wb-skeleton { display:flex; flex-direction:column; gap:12px; }
-      .wb-skeleton-block { border-radius:10px;
-        background:color-mix(in srgb, var(--wb-ink) 6%, transparent);
+      .wb-skeleton-block { border-radius:var(--dsw-radius-md);
+        background:var(--wb-tint);
         animation:wb-skeleton-pulse 1.5s ease-in-out infinite; }
-      .wb-skeleton-title { width:min(320px,62%); height:26px; border-radius:8px; }
-      .wb-skeleton-lead { width:min(520px,84%); height:13px; border-radius:6px; }
+      .wb-skeleton-title { width:min(320px,62%); height:26px; border-radius:var(--dsw-radius-sm); }
+      .wb-skeleton-lead { width:min(520px,84%); height:13px; border-radius:var(--dsw-radius-sm); }
       .wb-skeleton-card { height:168px; }
       .wb-skeleton-rows { display:flex; flex-direction:column; gap:11px; }
       .wb-skeleton-row { height:44px; }
@@ -794,14 +798,14 @@
       .wb-project-create:focus-within .wb-project-add-icon { color:var(--wb-accent); }
       .wb-project-create .wb-input { flex:1 1 auto; min-width:0; background:transparent;
         border-color:transparent; padding:7px 8px; font-size:13px; }
-      .wb-project-create .wb-input:hover { background:color-mix(in srgb, var(--wb-ink) 4%, transparent); }
+      .wb-project-create .wb-input:hover { background:var(--wb-tint); }
       .wb-project-create .wb-input:focus { background:var(--wb-surface); border-color:var(--wb-line-strong); }
       .wb-project-create .wb-btn { flex:none; }
       /* Projects are a shelf of entries, not a stack of cards: hairline rows
          inside the section card, one hover surface. */
       .wb-project-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
       .wb-project-card { display:flex; align-items:center; gap:10px; width:100%; text-align:left;
-        padding:12px 8px; border-radius:8px; cursor:pointer; color:inherit; font-size:13px;
+        padding:12px 8px; border-radius:var(--dsw-radius-sm); cursor:pointer; color:inherit; font-size:13px;
         background:transparent; border:0; border-bottom:0.5px solid var(--wb-line); }
       .wb-project-list li:last-child .wb-project-card { border-bottom:0; }
       /* This empty note carried a class with no rule: its title and its body
@@ -811,11 +815,11 @@
       .wb-empty strong { font-size:14px; color:var(--wb-ink); }
       .wb-empty span { font-size:13px; color:var(--wb-ink-soft); max-width:64ch; }
       .wb-empty > .wb-btn { align-self:flex-start; margin-top:4px; }
-      .wb-project-card:hover { background:color-mix(in srgb, var(--wb-ink) 4%, transparent); }
+      .wb-project-card:hover { background:var(--wb-tint); }
       .wb-project-card:hover .wb-project-chevron { color:var(--wb-ink); transform:translateX(1px); }
       .wb-project-main { display:flex; flex-direction:column; gap:3px; flex:1 1 auto; min-width:0; }
       .wb-project-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-      .wb-project-title { font-size:14px; font-weight:600; letter-spacing:-0.005em; }
+      .wb-project-title { font-size:14px; font-weight:600; }
       .wb-project-lead { color:var(--wb-ink-soft); font-size:13px;
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .wb-project-meta { display:flex; gap:10px; color:var(--wb-ink-faint); font-size:11.5px; }
@@ -823,10 +827,6 @@
         flex:none; transition:color .12s ease, transform .12s ease; }
       .wb-project-attention { background:color-mix(in srgb, var(--wb-st-awaiting_input) 12%, transparent);
         color:var(--wb-st-awaiting_input); font-size:11.5px; }
-      .wb-root[data-theme="dark"] .wb-project-attention { background:rgba(230,180,90,.16); color:#E8C583; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-project-attention{background:rgba(230,180,90,.16); color:#E8C583;}
-      }
       /* What a project holds has to be visible from its default shelf. */
       .wb-project-deposits { display:flex; gap:8px; flex-wrap:wrap; margin:2px 0 14px; }
       .wb-deposit { display:inline-flex; align-items:baseline; gap:6px; padding:5px 12px;
@@ -834,17 +834,17 @@
         border:0.5px solid var(--wb-line); font-size:13px; line-height:17px; }
       .wb-deposit:hover { background:var(--wb-tint); }
       .wb-deposit-count { font-weight:600; font-variant-numeric:tabular-nums; }
-      .wb-deposit-label { color:var(--wb-muted-color,#63676E); font-size:12px; }
+      .wb-deposit-label { color:var(--wb-muted-color); font-size:12px; }
       /* Links run past the card's edge at phone widths; clip instead of
          reflowing the whole row. */
       .wb-knowledge-link { display:block; align-self:flex-start; max-width:100%;
-        color:var(--wb-accent-strong);
+        color:var(--wb-accent-text);
         font-size:12px; text-decoration:none;
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       /* Internal references (workbench://…) cannot be opened by a browser:
          same truncation, but neutral type colour and a monospaced shape. */
       .wb-knowledge-uri { display:block; align-self:flex-start; max-width:100%;
-        font-family:ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
         font-size:11.5px; color:var(--wb-ink-faint);
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .wb-knowledge-link:hover { text-decoration:underline; }
@@ -872,17 +872,15 @@
       .wb-btn-fail:hover:not(:disabled) {
         background:color-mix(in srgb, var(--wb-st-blocked) 8%, transparent);
         border-color:var(--wb-st-blocked); }
-      .wb-btn-danger { color:#b42318; border-color:rgba(180,35,24,.35); }
-      .wb-btn-danger:hover { background:rgba(180,35,24,.08); }
-      .wb-root[data-theme="dark"] .wb-btn-danger { color:#FF9B90; border-color:rgba(255,155,144,.35); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-btn-danger{color:#FF9B90; border-color:rgba(255,155,144,.35);}
-      }
-      .wb-modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.32); display:flex;
+      /* The host's destructive text action: red ink, and a red wash on hover. */
+      .wb-btn-danger { color:var(--wb-danger); border-color:color-mix(in srgb, var(--wb-danger) 35%, transparent); }
+      .wb-btn-danger:hover { background:var(--dsw-alias-interactive-bg-hover-danger,color-mix(in srgb, var(--wb-danger) 8%, transparent)); }
+      .wb-modal-backdrop { position:fixed; inset:0; background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.24)); display:flex;
         align-items:center; justify-content:center; z-index:60; padding:24px; }
-      .wb-modal { width:min(620px,100%); max-height:90vh; overflow:auto; padding:18px;
-        border-radius:12px; background:var(--wb-surface, var(--dsw-alias-bg-primary,#fff));
-        box-shadow:0 18px 50px rgba(0,0,0,.22); display:flex; flex-direction:column; gap:11px; }
+      .wb-modal { width:min(620px,100%); max-height:90vh; overflow:auto; padding:20px 24px 24px;
+        border:0; border-radius:var(--dsw-radius-panel,28px); background:var(--dsw-alias-bg-layer-2,#ffffff);
+        box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px rgba(0,0,0,.16), 0 3px 8px rgba(0,0,0,.04), 0 0 20px rgba(0,0,0,.05));
+        display:flex; flex-direction:column; gap:16px; }
       /* Overlays arrive instead of snapping: 120–160ms is long enough to read
          as motion, short enough to feel immediate. A system that asks for less
          motion gets none of it. */
@@ -906,7 +904,7 @@
       .wb-modal-head { display:flex; align-items:center; justify-content:space-between;
         gap:12px; }
       .wb-modal-close { border:0; background:transparent; font-size:18px; line-height:1;
-        padding:4px 8px; border-radius:6px; color:var(--wb-muted-color,#63676E); cursor:pointer; }
+        padding:4px 8px; border-radius:var(--dsw-radius-sm); color:var(--wb-ink-faint); cursor:pointer; }
       .wb-modal-close:hover { background:var(--wb-tint);
         color:var(--wb-ink); }
       .wb-settings-fields { display:grid; grid-template-columns:repeat(2, minmax(0,1fr));
@@ -925,11 +923,11 @@
       .wb-recipes-label { font-size:12px; color:var(--wb-ink-faint); }
       .wb-recipe-chips { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
       .wb-recipe { display:flex; flex-direction:column; align-items:flex-start; gap:2px;
-        padding:8px 10px; text-align:left; border:1px solid var(--wb-line);
+        padding:8px 10px; text-align:left; border:0.5px solid var(--wb-line-strong);
         border-radius:var(--wb-radius); background:transparent; color:inherit;
         font:inherit; cursor:pointer; }
       .wb-recipe:hover { background:var(--wb-tint); border-color:var(--wb-line-strong); }
-      .wb-recipe:focus-visible { outline:2px solid var(--wb-accent); outline-offset:1px; }
+      .wb-recipe:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:1px; }
       .wb-recipe strong { font-size:13px; font-weight:600; }
       .wb-recipe-hint { font-size:11px; color:var(--wb-ink-faint); line-height:1.4; }
       @media (max-width:620px) {
@@ -944,28 +942,27 @@
       /* The accent tint is translucent. Painted over the dialog surface it is
          opaque, so the sticky discard bar on a phone does not show the form
          scrolling underneath it. */
-      .wb-discard { align-items:center; margin-top:8px; padding:9px 11px; border-radius:8px;
-        background:var(--wb-surface);
-        background-image:linear-gradient(var(--wb-accent-soft),var(--wb-accent-soft));
-        border:0.5px solid var(--wb-accent); }
+      .wb-discard { align-items:center; margin-top:8px; padding:9px 11px; border-radius:var(--dsw-radius-md);
+        background:var(--wb-warn-tertiary);
+        border:0.5px solid color-mix(in srgb, var(--wb-warn) 40%, transparent); }
       .wb-discard .wb-create-hint { margin-right:auto; }
-      .wb-report-json { margin:8px 0 0; padding:10px 12px; border-radius:8px;
+      .wb-report-json { margin:8px 0 0; padding:10px 12px; border-radius:var(--dsw-radius-sm);
         background:var(--wb-tint); font-size:12px; line-height:1.5;
         max-height:50vh; overflow:auto; white-space:pre; }
       .wb-create-hint { margin-right:auto; align-self:center; font-size:12px;
         color:var(--wb-st-awaiting_input); }
-      .wb-required { color:var(--wb-st-blocked); font-weight:700; }
+      .wb-required { color:var(--wb-st-blocked); font-weight:600; }
       .wb-kv { display:flex; flex-direction:column; gap:6px; font-size:13px; margin:0; }
       .wb-kv > div { display:grid; grid-template-columns:120px minmax(0,1fr); gap:12px;
         align-items:baseline; }
       .wb-kv dt { font-size:12px; color:var(--wb-ink-faint); }
       .wb-kv dd { margin:0; word-break:normal; overflow-wrap:anywhere; }
-      .wb-kv dd.wb-kv-mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size:11.5px; letter-spacing:-0.01em; }
+      .wb-kv dd.wb-kv-mono { font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size:11.5px; }
       .wb-section-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
       .wb-section-head h3 { margin:0; }
       .wb-link-button { border:0; background:transparent; padding:0; font:inherit;
-        font-size:12px; color:var(--wb-accent-text,#B04E2B); cursor:pointer; text-align:left; }
+        font-size:12px; color:var(--wb-accent-text); cursor:pointer; text-align:left; }
       .wb-link-button:hover { text-decoration:underline; }
       /* A timeline row centers its chrome; a revision row wants it at the top,
          and needs to out-specify the timeline rule to get it. */
@@ -976,21 +973,17 @@
          so the label sits exactly where it did and the row barely grows. */
       .wb-revision-toggle { flex:none; display:inline-flex; align-items:center;
         min-height:24px; padding:0 4px; margin:-3px -4px -3px -2px;
-        border-radius:5px; color:var(--wb-ink-faint); }
+        border-radius:var(--dsw-radius-sm); color:var(--wb-ink-faint); }
       .wb-revision-toggle:hover { color:var(--wb-ink); }
       .wb-revision-body { display:flex; flex-direction:column; gap:3px; min-width:0; flex:1 1 auto; }
       /* The toggle and timestamp stay row chrome on a desktop (contents keeps
          them as flex items) and become one wrapping unit on a phone. */
       .wb-revision-meta { display:contents; }
       .wb-revision-details { margin:6px 0 2px; display:grid; gap:4px;
-        padding:8px 10px; border-radius:8px; background:var(--wb-subtle,#F7F6F3); }
+        padding:8px 10px; border-radius:var(--dsw-radius-sm); background:var(--wb-subtle); }
       .wb-revision-row { display:grid; grid-template-columns:92px minmax(0,1fr); gap:8px; align-items:start; }
       .wb-revision-row dt { font-size:12px; }
       .wb-revision-row dd { margin:0; font-size:12px; word-break:break-word; }
-      .wb-root[data-theme="dark"] .wb-revision-details { background:#26241F; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-revision-details{background:#26241F;}
-      }
       /* Lanes are tinted troughs, not framed boxes: one inset surface, and the
          white cards on it carry the lift. This removes the box-inside-a-box
          look the bordered lanes had. */
@@ -1003,7 +996,7 @@
         align-items:flex-start; width:100%; min-width:0; padding-bottom:6px; }
       /* border-box so a collapsed lane's 88px is 88px, not 88 plus its
          padding — the strip measured 104 and its neighbours' gain was short. */
-      .wb-board-col { flex:1 1 190px; box-sizing:border-box; border:0; border-radius:12px;
+      .wb-board-col { flex:1 1 190px; box-sizing:border-box; border:0; border-radius:var(--dsw-radius-md);
         padding:8px 8px 7px; min-height:90px;
         min-width:0; overflow:hidden; background:var(--wb-surface-2); }
       .wb-board-col[data-collapsed="true"] { flex:0 0 88px; min-width:88px; }
@@ -1045,23 +1038,22 @@
          kept its compact 22px box and became the only sub-24 target in the
          whole board, at either width. */
       .wb-board-collapse { border:0; background:transparent; min-width:24px; min-height:24px;
-        padding:0; border-radius:5px; line-height:1; color:var(--wb-ink-faint);
+        padding:0; border-radius:var(--dsw-radius-sm); line-height:1; color:var(--wb-ink-faint);
         font-size:13px; cursor:pointer; }
-      .wb-board-collapse:hover { background:color-mix(in srgb, var(--wb-ink) 7%, transparent);
+      .wb-board-collapse:hover { background:var(--wb-tint);
         color:var(--wb-ink); }
       @media (hover:none) { .wb-board-head .wb-board-collapse { opacity:1; } }
       .wb-board-empty { margin:0; padding:16px 8px; text-align:center; font-size:11.5px;
         color:var(--wb-ink-faint); border:0.5px dashed var(--wb-line-strong);
-        border-radius:8px; }
+        border-radius:var(--dsw-radius-sm); }
       /* A card is a summary. Its shell owns the surface, the row owns the
          click, and the footer only appears on hover or keyboard focus. */
       .wb-board-card { display:flex; flex-direction:column; background:var(--wb-surface);
-        border:0.5px solid var(--wb-line); border-radius:10px; box-shadow:var(--wb-shadow-sm);
+        border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-md); box-shadow:var(--wb-shadow-sm);
         overflow:hidden; transition:box-shadow .14s ease, border-color .14s ease; }
       .wb-board-card:hover, .wb-board-card:focus-within {
         border-color:var(--wb-line-strong); box-shadow:var(--wb-shadow-md); }
-      .wb-board-card .wb-task-title { font-size:13px; font-weight:550; line-height:1.42;
-        letter-spacing:-0.005em; }
+      .wb-board-card .wb-task-title { font-size:13px; font-weight:500; line-height:1.42; }
       .wb-board-card .wb-card-row .wb-pill { align-self:flex-start; }
       /* Type · project · age is one line by contract: a long project name
          truncates and keeps the full string in the tooltip, instead of
@@ -1074,9 +1066,9 @@
       .wb-board-card:hover .wb-card-order,
       .wb-board-card:focus-within .wb-card-order { opacity:1; }
       .wb-icon-btn { border:0; background:transparent; width:22px; height:22px; padding:0;
-        border-radius:5px; color:var(--wb-ink-faint); font-size:12px; line-height:1;
+        border-radius:var(--dsw-radius-sm); color:var(--wb-ink-faint); font-size:12px; line-height:1;
         cursor:pointer; display:grid; place-items:center; }
-      .wb-icon-btn:hover:not(:disabled) { background:color-mix(in srgb, var(--wb-ink) 7%, transparent);
+      .wb-icon-btn:hover:not(:disabled) { background:var(--wb-tint);
         color:var(--wb-ink); }
       .wb-icon-btn:disabled { opacity:.28; cursor:default; }
       /* The move control paints itself: label + caret, with the native
@@ -1089,7 +1081,7 @@
          it from the left on hover without moving it. */
       .wb-card-move-wrap { position:relative; display:flex; align-items:center;
         justify-content:flex-end; gap:3px; flex:1 1 auto; min-width:0; min-height:22px;
-        padding:2px 5px; border-radius:5px; cursor:pointer; color:var(--wb-ink-faint);
+        padding:2px 5px; border-radius:var(--dsw-radius-sm); cursor:pointer; color:var(--wb-ink-faint);
         font-size:11.5px; opacity:0; transition:opacity .12s ease; }
       /* One "Move to…" per column stays visible so the affordance teaches
          itself; the rest wait for hover or keyboard focus instead of
@@ -1099,9 +1091,9 @@
       .wb-card-move-wrap.wb-card-move-hint { opacity:1; }
       .wb-card-move-wrap.wb-card-move-hint { color:var(--wb-ink-faint); }
       .wb-card-move-wrap:hover { color:var(--wb-ink);
-        background:color-mix(in srgb, var(--wb-ink) 6%, transparent); }
+        background:var(--wb-tint); }
       .wb-card-move-wrap:focus-within { color:var(--wb-ink);
-        outline:1.5px solid color-mix(in srgb, var(--wb-accent) 55%, transparent); }
+        outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); }
       .wb-card-move-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       /* A drawn triangle, not the ⌄ glyph: U+2304 is missing from the UI face,
          so it fell back to a symbol font and sat on the baseline like a stray
@@ -1123,7 +1115,7 @@
            full-width invisible target does not look tappable. It becomes a
            chip at the card's trailing edge, the way a menu button reads. */
         .wb-card-move-wrap { flex:0 0 auto; margin-left:auto; min-height:30px;
-          padding:3px 8px; border:0.5px solid var(--wb-line); border-radius:6px;
+          padding:3px 8px; border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-sm);
           color:var(--wb-ink-soft); }
         .wb-card-move-wrap.wb-card-move-hint { color:var(--wb-ink-soft); }
         /* 26px is a mouse target; a finger needs 32 and the two arrows sit
@@ -1134,7 +1126,7 @@
         border:0; border-radius:0; background:transparent; cursor:pointer;
         text-align:left; color:inherit; font-size:13px; }
       .wb-card-row:hover { background:transparent; }
-      .wb-board-stage{font-size:12px;padding:1px 6px;border-radius:10px;background:var(--wb-tint);color:var(--wb-ink-soft);align-self:flex-start}
+      .wb-board-stage{font-size:12px;padding:1px 6px;border-radius:var(--dsw-radius-md);background:var(--wb-tint);color:var(--wb-ink-soft);align-self:flex-start}
       .wb-command-block { margin-top:14px; padding-top:12px; border-top:1px solid var(--wb-line); }
       .wb-command-block h4 { margin:0 0 4px; font-size:13px; }
       .wb-command-list { margin:8px 0; }
@@ -1142,14 +1134,14 @@
       .wb-command-form { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
       .wb-command-form .wb-inline { gap:6px; }
       .wb-run { display:flex; flex-direction:column; gap:5px; padding:7px 8px;
-        border:0.5px solid var(--wb-line); border-radius:8px; }
+        border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-sm); }
       .wb-run-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-      .wb-run-note { margin:0; font-size:12px; color:var(--wb-warn, var(--wb-ink-soft)); }
+      .wb-run-note { margin:0; font-size:12px; color:var(--wb-warn); }
       .wb-run-workspace { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
       .wb-field-inline { flex-direction:row; align-items:center; gap:8px; }
       .wb-run-title { font-size:12px; font-weight:600; }
-      .wb-run-status { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em;
-        padding:1px 6px; border-radius:10px; background:var(--wb-tint);
+      .wb-run-status { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em;
+        padding:1px 6px; border-radius:var(--dsw-radius-md); background:var(--wb-tint);
         color:var(--wb-ink-soft); }
       /* Run and stage pills take the same status hues as the work items, so a
          "进行中" run and a "进行中" item never read as two different colours. */
@@ -1162,9 +1154,9 @@
       .wb-run-blocked { background:color-mix(in srgb, var(--wb-st-blocked) 14%, transparent);
         color:var(--wb-st-blocked); }
       .wb-stages { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
-      .wb-stage { font-size:12px; padding:1.5px 7px; border-radius:20px;
+      .wb-stage { font-size:12px; padding:1.5px 7px; border-radius:999px;
         background:var(--wb-tint);
-        color:var(--wb-muted-color,#63676E); }
+        color:var(--wb-muted-color); }
       .wb-stage-running { background:color-mix(in srgb, var(--wb-st-in_progress) 14%, transparent);
         color:var(--wb-st-in_progress); font-weight:600; }
       .wb-stage-completed { background:color-mix(in srgb, var(--wb-st-completed) 14%, transparent);
@@ -1175,30 +1167,30 @@
       .wb-timeline-row { display:grid; grid-template-columns:minmax(90px, 140px) 1fr auto auto;
         align-items:center; gap:8px; font-size:12px; }
       .wb-timeline-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-      .wb-timeline-bar { height:6px; border-radius:3px; background:var(--wb-tint); overflow:hidden; }
-      .wb-timeline-fill { display:block; height:100%; border-radius:3px;
-        background:color-mix(in srgb, var(--wb-accent) 60%, transparent); }
+      .wb-timeline-bar { height:6px; border-radius:var(--dsw-radius-xs); background:var(--wb-tint); overflow:hidden; }
+      .wb-timeline-fill { display:block; height:100%; border-radius:var(--dsw-radius-xs);
+        background:var(--wb-accent); }
       .wb-receipts { margin-top:8px; font-size:12px; }
-      .wb-receipts summary { cursor:pointer; color:var(--wb-muted-color,#63676E); }
+      .wb-receipts summary { cursor:pointer; color:var(--wb-muted-color); }
       .wb-trigger-form { display:flex; flex-direction:column; gap:6px; margin-top:10px;
-        padding:10px; border-radius:8px; background:var(--wb-tint); }
+        padding:10px; border-radius:var(--dsw-radius-sm); background:var(--wb-tint); }
       .wb-trigger-form label { display:flex; flex-direction:column; gap:3px; font-size:12px; }
       .wb-wakeups { margin-top:12px; }
       .wb-wakeups h3 { font-size:13px; margin:10px 0 4px; }
-      .wb-receipt { margin-top:6px; padding:6px 8px; border-radius:8px;
+      .wb-receipt { margin-top:6px; padding:6px 8px; border-radius:var(--dsw-radius-sm);
         border:0.5px solid var(--wb-tint); }
       .wb-receipt-list { margin:4px 0 0; padding-left:16px; }
       .wb-approval { display:flex; align-items:center; justify-content:space-between; gap:10px;
         flex-wrap:wrap; padding:8px;
         border:0.5px solid color-mix(in srgb, var(--wb-st-awaiting_input) 45%, transparent);
-        border-radius:8px; background:color-mix(in srgb, var(--wb-st-awaiting_input) 6%, transparent); }
+        border-radius:var(--dsw-radius-sm); background:color-mix(in srgb, var(--wb-st-awaiting_input) 6%, transparent); }
       .wb-approval-body { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
-      .wb-approval-type { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em;
+      .wb-approval-type { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.05em;
         color:var(--wb-st-awaiting_input); }
       /* Same row anatomy as .wb-approval, but a review waits on no warning:
          no border, and the body/actions drop the shared 8px top margin. */
       .wb-review { display:flex; align-items:center; justify-content:space-between; gap:10px;
-        padding:8px 10px; border-radius:8px; cursor:pointer; }
+        padding:8px 10px; border-radius:var(--dsw-radius-sm); cursor:pointer; }
       .wb-review:hover { background:var(--wb-tint); }
       .wb-tone-ok { background:color-mix(in srgb, var(--wb-st-completed) 12%, transparent);
         color:var(--wb-st-completed); }
@@ -1218,7 +1210,7 @@
          composer label was 15px, which put an inline card's title on the same
          step as a dialog title (.wb-modal h2) and a step above the section
          headings underneath it (需要你处理 / 正在推进 / 最近交付). */
-      .wb-composer-label { font-size:14px; font-weight:650; letter-spacing:-0.005em;
+      .wb-composer-label { font-size:14px; font-weight:600;
         color:var(--wb-ink); }
       .wb-composer-input { width:100%; box-sizing:border-box; min-height:66px;
         font-size:14px; line-height:1.55; padding:10px 12px; }
@@ -1230,8 +1222,8 @@
          auto margin moved from the button to their shared group. */
       .wb-composer-controls .wb-btn-primary { margin-left:0; }
       .wb-composer-send { display:flex; align-items:center; gap:8px; margin-left:auto; }
-      .wb-kbd { font-size:11px; line-height:1; padding:3px 5px; border-radius:5px;
-        border:0.5px solid var(--wb-line-strong); background:var(--wb-surface);
+      .wb-kbd { font-size:11px; line-height:1; padding:3px 5px; border-radius:var(--dsw-radius-sm);
+        border:0.5px solid var(--wb-line-strong); background:var(--wb-surface-2);
         color:var(--wb-ink-faint); white-space:nowrap; }
       .wb-composer-field { display:flex; flex-direction:column; gap:4px;
         flex:0 1 auto; min-width:150px; max-width:250px; }
@@ -1251,7 +1243,7 @@
         to { opacity:1; transform:none; }
       }
       .wb-composer > .wb-composer-error { margin:0; font-size:12px;
-        color:var(--wb-danger, #b0453a);
+        color:var(--wb-danger);
         animation:wb-composer-nudge 160ms ease-out; }
       /* The landing page's lists get the same surface as the composer: before
          this they floated on the canvas while the form was a card, so the page
@@ -1262,12 +1254,12 @@
         background:var(--wb-surface); box-shadow:var(--wb-shadow-sm); }
       .wb-focus-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
       .wb-focus-row { display:flex; align-items:center; gap:10px; padding:10px 2px;
-        border-bottom:0.5px solid var(--wb-line); cursor:pointer; border-radius:8px;
+        border-bottom:0.5px solid var(--wb-line); cursor:pointer; border-radius:var(--dsw-radius-sm);
         transition:background-color .12s ease; }
       .wb-focus-row:last-child { border-bottom:0; }
       /* A review nobody has opened for two days is the row this page exists
          to surface; a left rule carries that without recolouring the title. */
-      .wb-focus-row-overdue { box-shadow:inset 2px 0 0 var(--wb-danger, #b0453a);
+      .wb-focus-row-overdue { box-shadow:inset 2px 0 0 var(--wb-danger);
         padding-left:10px; }
       /* The row is the hover surface, so the timestamp column lights up with
          the title instead of staying a dead patch on the right. Keyboard focus
@@ -1282,16 +1274,15 @@
          sliced the row in two and read like a text field, so the row carries
          the ring, with its own 8px radius. The trailing 审查 keeps its own
          ring: there the ring is about that one button, not the row. */
-      .wb-focus-open:focus-visible { border-radius:6px; }
+      .wb-focus-open:focus-visible { border-radius:var(--dsw-radius-sm); }
       @supports selector(:has(*)) {
         .wb-focus-row:has(.wb-focus-open:focus-visible) {
-          outline:2px solid var(--wb-accent-strong); outline-offset:-1px; }
+          outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:-1px; }
         .wb-focus-row:has(.wb-focus-open:focus-visible) .wb-focus-open:focus-visible {
           outline:none; }
       }
       .wb-focus-open:hover .wb-row-title { text-decoration:none; }
-      .wb-focus-open .wb-row-title { width:100%; font-size:14px; font-weight:550;
-        letter-spacing:-0.005em; }
+      .wb-focus-open .wb-row-title { width:100%; font-size:14px; font-weight:500; }
       .wb-focus-open .wb-small { white-space:normal; }
       .wb-focus-row > .wb-inline { margin-top:0; flex:none; }
       .wb-focus-row > .wb-btn, .wb-focus-row > .wb-small { flex:none; }
@@ -1400,24 +1391,24 @@
       .wb-workbar .wb-link { padding-left:0; font-size:13px; color:var(--wb-ink-soft); }
       .wb-workbar .wb-small { font-size:12px; color:var(--wb-ink-faint); }
       .wb-workbar p { margin:4px 0 0; font-size:12px; max-width:64ch; text-wrap:balance; }
-      .wb-segmented { display:inline-flex; gap:2px; border:0.5px solid var(--wb-line);
-        border-radius:9px; padding:2px; background:var(--wb-surface-2); }
-      .wb-seg { border:0; background:transparent; padding:4px 11px; min-height:28px; cursor:pointer;
-        font-size:12px; color:var(--wb-ink-soft); border-radius:7px;
+      .wb-segmented { display:inline-flex; gap:2px; padding:2px;
+        border-radius:var(--dsw-radius-md); background:var(--wb-surface-2); }
+      .wb-seg { border:0; background:transparent; padding:0 11px; min-height:28px; cursor:pointer;
+        font-size:12px; line-height:18px; color:var(--wb-ink-soft); border-radius:var(--dsw-radius-sm);
         transition:background-color .12s ease, color .12s ease; }
       .wb-seg:hover { color:var(--wb-ink); }
-      .wb-seg-active { background:var(--wb-surface); color:var(--wb-ink); font-weight:600;
-        box-shadow:var(--wb-shadow-sm); }
+      .wb-seg-active { background:var(--dsw-alias-bg-layer-1,#ffffff); color:var(--wb-ink); font-weight:500;
+        box-shadow:var(--dsw-elevation-soft,inset 0 0 0 .5px rgba(0,0,0,.16)); }
       /* No composition bar: one column had a colored rule under its heading and
          four did not, which read as a broken border rather than data. The exact
          state already shows as a badge on the exception card ("草稿" in 就绪). */
       .wb-waiting-reason { font-size:11.5px; color:var(--wb-st-awaiting_input); overflow-wrap:anywhere; }
-      .wb-board-col-title { font-size:12px; font-weight:650; letter-spacing:.01em;
+      .wb-board-col-title { font-size:12px; font-weight:600; letter-spacing:.01em;
         color:var(--wb-ink-soft); margin:0; }
       .wb-board-col[data-accepts="true"] { background:color-mix(in srgb, var(--wb-accent) 5%, var(--wb-surface-2)); }
       .wb-table { width:100%; border-collapse:collapse; font-size:13px; }
-      .wb-table th { text-align:left; font-size:11.5px; letter-spacing:.04em;
-        color:var(--wb-ink-faint); font-weight:600; padding:0 8px 8px;
+      .wb-table th { text-align:left; font-size:12px; line-height:18px;
+        color:var(--wb-ink-soft); font-weight:500; padding:0 8px 8px;
         border-bottom:0.5px solid var(--wb-line-strong); }
       /* The table sits straight on the canvas, so its outer columns line up
          with the page title instead of an invisible 8px gutter. */
@@ -1427,7 +1418,7 @@
         vertical-align:middle; }
       .wb-table tbody tr { cursor:pointer; }
       .wb-table tbody tr:hover { background:var(--wb-tint); }
-      .wb-table tbody tr:focus-visible { outline:2px solid var(--wb-accent); outline-offset:-2px; }
+      .wb-table tbody tr:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:-2px; }
       .wb-table-title { font-weight:600; }
       /* The trailing columns are readable down to about a 500px table; below
          that every name wraps. Under 560 the row keeps title and status, and
@@ -1442,7 +1433,7 @@
         border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit;
         text-transform:inherit; cursor:pointer; }
       .wb-th-sort:hover { color:var(--wb-ink); text-decoration:underline; }
-      .wb-th-sort:focus-visible { outline:2px solid var(--wb-accent); outline-offset:2px; border-radius:3px; }
+      .wb-th-sort:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px; border-radius:var(--dsw-radius-xs); }
       /* Two columns leave no room for a 24px tap target in the header, so under
          560 the three sorts move to one strip that speaks the same
          segmented-control language as the board / list / map switch, and the
@@ -1460,10 +1451,10 @@
           margin-bottom:-8px; }
       }
       .wb-row-link { display:inline-flex; align-items:center; min-height:28px; padding:0;
-        border:0; background:transparent; color:inherit; font:inherit; font-weight:550;
+        border:0; background:transparent; color:inherit; font:inherit; font-weight:500;
         text-align:left; cursor:pointer; }
       .wb-row-link:hover { text-decoration:underline; }
-      .wb-row-link:focus-visible { outline:2px solid var(--wb-accent); outline-offset:2px; border-radius:4px; }
+      .wb-row-link:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px; border-radius:var(--dsw-radius-xs); }
       .wb-cards.wb-team-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
       /* A role card reads as one record: name, what it can do, what it has
          run, then its latest assignment pinned to the foot of the card. */
@@ -1483,15 +1474,15 @@
       /* A detail heading receives focus when its record opens; a UA-default
          blue ring would be the only blue on the page. */
       .wb-team-detail h2:focus-visible,
-      .wb-skill-detail h2:focus-visible { outline:2px solid var(--wb-accent-strong);
-        outline-offset:4px; border-radius:4px; }
+      .wb-skill-detail h2:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));
+        outline-offset:4px; border-radius:var(--dsw-radius-xs); }
       .wb-team-name::after { content:''; position:absolute; inset:0;
         border-radius:var(--wb-radius); }
       /* The global button:focus-visible rule is more specific than the name
          on its own, and it drew a second ring around the 18px strip inside the
          ring around the card. */
       .wb-root .wb-team-name:focus-visible { outline:none; }
-      .wb-team-name:focus-visible::after { outline:2px solid var(--wb-accent-strong);
+      .wb-team-name:focus-visible::after { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));
         outline-offset:-2px; }
       .wb-team-recent { position:relative; z-index:1; }
       .wb-team-card p { margin:0; }
@@ -1501,16 +1492,16 @@
       /* Presence describes the role right now; it is a small state chip, not a
          second title, so it never competes with the name. */
       .wb-team-presence { flex:none; margin-left:auto; font-size:11px; }
-      .wb-team-presence-busy { color:var(--wb-ok,#1a7f37); background:color-mix(in srgb, var(--wb-ok,#1a7f37) 10%, transparent); }
+      .wb-team-presence-busy { color:var(--wb-ok); background:color-mix(in srgb, var(--wb-ok) 10%, transparent); }
       .wb-team-presence-idle { color:var(--wb-ink-soft); }
       .wb-team-presence-offline { color:var(--wb-ink-faint); opacity:.8; }
       .wb-team-current { margin:0 0 6px; }
-      .wb-team-mark { flex:none; width:26px; height:26px; border-radius:8px;
+      .wb-team-mark { flex:none; width:26px; height:26px; border-radius:var(--dsw-radius-sm);
         display:grid; place-items:center; background:var(--wb-tint);
         border:0.5px solid var(--wb-line); color:var(--wb-ink-soft);
         font-size:12px; font-weight:600; line-height:1; }
       .wb-team-name-heading { flex:1 1 auto; min-width:0; margin:0; font-size:14px;
-        font-weight:650; letter-spacing:-0.008em; line-height:1.3; }
+        font-weight:600; line-height:1.3; }
       .wb-team-name { display:flex; align-items:center; justify-content:space-between;
         gap:8px; width:100%; font:inherit; margin:0; padding:0; min-height:0;
         text-align:left; }
@@ -1540,14 +1531,19 @@
         min-height:24px; line-height:24px; color:var(--wb-ink-soft);
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
       .wb-project-create { margin-top:0; }
-      .wb-room-nav { display:flex; gap:26px; border-bottom:0.5px solid var(--wb-line); }
+      .wb-room-nav { display:inline-flex; align-self:flex-start; max-width:100%; box-sizing:border-box;
+        gap:0; padding:4px; border-radius:var(--dsw-radius-lg); background:var(--wb-surface-2); }
       /* The first label sits on the page's left edge, like the title and the
          back link above it. The 12px the tabs used to carry pushed every label
          12px right of everything else and stretched the active underline past
          its word; the space between words is the gap's job. */
-      .wb-room-tab { border:0; background:transparent; padding:7px 0 8px; font-size:13px;
-        cursor:pointer; color:var(--wb-ink-soft); border-bottom:2px solid transparent; }
-      .wb-room-tab-active { color:var(--wb-ink); border-bottom-color:var(--wb-accent); font-weight:600; }
+      .wb-room-tab { flex:0 0 auto; border:0; background:transparent; height:30px; padding:0 12px;
+        font-size:13px; line-height:20px; cursor:pointer; color:var(--wb-ink-soft);
+        border-radius:var(--dsw-radius-md); white-space:nowrap;
+        transition:color .18s ease, background-color .18s ease; }
+      .wb-room-tab-active { color:var(--wb-ink); font-weight:600;
+        background:var(--dsw-alias-bg-layer-3,#ffffff);
+        box-shadow:inset 0 0 0 0.5px var(--dsw-alias-border-l3,rgba(0,0,0,.12)); }
       .wb-room-tab:hover { color:var(--wb-ink); }
       /* The active label is 600. Bolding it at click time made the strip 2px
          wider on every switch, so the tab under the pointer moved. The hidden
@@ -1568,13 +1564,13 @@
          that line and the card it introduces, while the next card sat 14 away.
          R90 did this for the cards inside; the panel had been missed. */
       .wb-room-panel > p { margin:0; }
-      .wb-phase { border:0.5px solid var(--wb-line); border-radius:10px; padding:11px 13px;
+      .wb-phase { border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-md); padding:11px 13px;
         background:var(--wb-surface); display:flex; flex-direction:column; gap:9px; }
       .wb-phase-now { display:flex; align-items:baseline; gap:9px; }
       .wb-phase-now strong { font-size:14px; }
       .wb-phase-list { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
       .wb-phase-step { display:inline-flex; align-items:center; gap:6px; padding:3px 8px;
-        border:0.5px solid var(--wb-line); border-radius:20px; font-size:12px; background:var(--wb-canvas); }
+        border:0.5px solid var(--wb-line); border-radius:999px; font-size:12px; background:var(--wb-canvas); }
       .wb-phase-running { border-color:var(--wb-accent); }
       .wb-phase-completed { opacity:.72; }
       .wb-phase-failed { border-color:color-mix(in srgb, var(--wb-st-blocked) 60%, transparent); }
@@ -1589,7 +1585,7 @@
       .wb-context-preview { white-space:pre-wrap; overflow-wrap:anywhere;
         border-left:2px solid var(--wb-line); padding-left:9px; margin:8px 0 0; }
       .wb-empty-state { display:flex; flex-direction:column; align-items:flex-start; gap:6px;
-        border:0.5px dashed var(--wb-line); border-radius:12px; padding:14px;
+        border:0.5px dashed var(--wb-line); border-radius:var(--dsw-radius-md); padding:14px;
         max-width:640px; }
       .wb-empty-state strong { font-size:14px; }
       .wb-empty-state p { margin:0; font-size:13px; color:var(--wb-ink-soft); max-width:64ch; }
@@ -1691,24 +1687,14 @@
         /* English labels are longer than Chinese ones, so at 390 the six tabs
            overflowed a scroller with no affordance and Settings fell outside
            the screen. Wrap instead: every destination stays visible. */
-        .wb-tabs { padding:4px 8px 0; flex-wrap:wrap; row-gap:0; overflow:visible; }
+        .wb-tabs { margin:0 14px; max-width:calc(100% - 28px); flex-wrap:wrap; }
         .wb-tab-spacer { display:none; }
-        .wb-tab { min-height:44px; padding:7px 9px 9px; }
+        .wb-tab { height:44px; padding:0 12px; }
         /* Quiet-until-hover is a pointer affordance; on touch the row actions
            have to look tappable without a hover to reveal them. */
         .wb-project-actions .wb-btn { border-color:var(--wb-line-strong);
           background:var(--wb-surface); color:var(--wb-ink); }
-        .wb-project-actions .wb-btn-danger { color:#b42318; border-color:rgba(180,35,24,.35); }
-        .wb-root[data-theme="dark"] .wb-project-actions .wb-btn {
-          border-color:var(--wb-line-strong); background:var(--wb-surface); color:var(--wb-ink); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-project-actions .wb-btn{border-color:var(--wb-line-strong); background:var(--wb-surface); color:var(--wb-ink);}
-      }
-        .wb-root[data-theme="dark"] .wb-project-actions .wb-btn-danger {
-          color:#FF9B90; border-color:rgba(255,155,144,.35); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-project-actions .wb-btn-danger{color:#FF9B90; border-color:rgba(255,155,144,.35);}
-      }
+        .wb-project-actions .wb-btn-danger { color:var(--wb-danger); border-color:color-mix(in srgb, var(--wb-danger) 35%, transparent); }
         /* Filters pair up instead of each owning a line: two selects share
            row one, the toggles share row two. */
         .wb-toolbar .wb-input { min-height:40px; }
@@ -1725,10 +1711,13 @@
            the fifth landed alone on a second line where it read as body text;
            the strip now stays one row and scrolls sideways, the same gesture
            the plan map already teaches. */
-        .wb-subtabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;
-          -webkit-overflow-scrolling:touch; }
+        .wb-subtabs { display:inline-flex; align-self:flex-start; max-width:100%; box-sizing:border-box;
+        gap:0; padding:4px; border-radius:var(--dsw-radius-lg); background:var(--wb-surface-2); margin:4px 0 12px; }
         .wb-subtabs::-webkit-scrollbar { display:none; }
-        .wb-subtab { flex:0 0 auto; }
+        .wb-subtab { flex:0 0 auto; border:0; background:transparent; height:30px; padding:0 12px;
+        font-size:13px; line-height:20px; cursor:pointer; color:var(--wb-ink-soft);
+        border-radius:var(--dsw-radius-md); white-space:nowrap;
+        transition:color .18s ease, background-color .18s ease; }
         /* The strip hides its scrollbar, so without a fade the fifth tab
            (中文) or the last two (英文) simply stopped at the card's edge and
            the section they name looked absent. Same edges, same 20px, as the
@@ -1756,16 +1745,15 @@
         /* Title and close stay reachable while the form scrolls; so does the
            primary action, which used to sit below the fold on a short screen. */
         .wb-modal:not(.wb-palette) > .wb-modal-head { position:sticky; top:0; z-index:2;
-          margin:0 -18px; padding:16px 18px 10px; background:var(--wb-surface);
+          margin:0 -24px; padding:16px 24px 10px; background:var(--dsw-alias-bg-layer-2,#ffffff);
           border-bottom:0.5px solid var(--wb-line); }
         .wb-modal > .wb-modal-actions { position:sticky; bottom:0; z-index:2;
-          margin:0 -18px; padding:12px 18px calc(12px + env(safe-area-inset-bottom));
-          background:var(--wb-surface); border-top:0.5px solid var(--wb-line); }
+          margin:0 -24px; padding:12px 24px calc(12px + env(safe-area-inset-bottom));
+          background:var(--dsw-alias-bg-layer-2,#ffffff); border-top:0.5px solid var(--wb-line); }
         /* The discard confirm is its own alert strip, not the form's footer:
            it keeps the accent tint it has on a desktop. */
-        .wb-modal > .wb-modal-actions.wb-discard { background:var(--wb-surface);
-          background-image:linear-gradient(var(--wb-accent-soft),var(--wb-accent-soft));
-          border-top:0.5px solid var(--wb-accent); }
+        .wb-modal > .wb-modal-actions.wb-discard { background:var(--wb-warn-tertiary);
+          border-top:0.5px solid color-mix(in srgb, var(--wb-warn) 40%, transparent); }
         /* The zeroed padding above is the sticky bars' to carry. A dialog with
            no head (the destructive confirm) has no bar, so its first line was
            left touching the top edge — the title sat at the same y as the
@@ -1789,23 +1777,11 @@
         .wb-kv { gap:10px; }
         .wb-kv > div { grid-template-columns:1fr; gap:2px; }
         .wb-settings-fields { grid-template-columns:1fr; max-width:none; }
-        /* English labels are 249px of text; with the 26px gaps the strip
-           needed 353px on a 390 phone's 342px row and — because it was
-           allowed to wrap — 「Plan」 fell to a second line under 「Brief」,
-           its underline 40px above the rule every other tab sits on. One
-           row that scrolls sideways keeps every label on that rule, and 20px
-           fits the whole English row at 390. */
-        .wb-room-nav { flex-wrap:nowrap; gap:20px; overflow-x:auto;
+        /* The English room is wider than a phone, so the strip scrolls
+           sideways rather than wrapping a label onto a second row. */
+        .wb-room-nav { flex-wrap:nowrap; overflow-x:auto;
           overscroll-behavior-x:contain; scrollbar-width:none;
           scroll-padding-inline:4px; }
-        /* The strip's 6px-each-side hit pad was sized against the desk's 26px
-           gap; here the gap is 20, so an 8px strip in the middle of every gap
-           was dead and a thumb landing between 「进展」 and 「交付物」 did
-           nothing. Ten each side makes two neighbours meet in the middle.
-           Only the tap box grows: the labels keep their spacing and their
-           word-hugging underline. */
-        .wb-room-tab { position:relative; }
-        .wb-room-tab::before { content:''; position:absolute; inset:0 -10px; }
         .wb-room-nav::-webkit-scrollbar { display:none; }
         /* overflow-x:auto also clips the 2px ring's 2px offset. */
         .wb-room-nav .wb-room-tab:focus-visible { outline-offset:-2px; }
@@ -1917,13 +1893,14 @@
       /* Command bar. The palette is a keyboard-first surface: one input, one
          list, and every row a real destination. */
       .wb-btn-search { font-variant-numeric:tabular-nums; letter-spacing:.01em; }
-      .wb-btn-on { background:var(--wb-accent-soft); border-color:var(--wb-accent); color:var(--wb-ink); }
+      .wb-btn-on { background:var(--wb-toggle-on); border-color:transparent; color:var(--wb-ink);
+        box-shadow:inset 0 0 0 0.5px var(--wb-toggle-on-stroke); }
       /* A toggle reads as a filter, not as an unlabelled box: a status dot
          before the word fills in when the filter is on. */
       .wb-toolbar > .wb-btn { display:inline-flex; align-items:center; gap:7px; }
       .wb-filter-dot { width:6px; height:6px; border-radius:50%; flex:none;
         background:currentColor; opacity:.3; }
-      .wb-btn-on .wb-filter-dot { opacity:1; background:var(--wb-accent-strong); }
+      .wb-btn-on .wb-filter-dot { opacity:1; background:var(--wb-accent); }
       .wb-palette { width:min(620px,100%); padding:0 0 8px; align-self:flex-start; margin-top:12vh; }
       .wb-palette .wb-modal-head { padding:10px 12px; border-bottom:0.5px solid var(--wb-line); }
       /* The field is the dialog. Left alone a native input sizes itself to
@@ -1949,7 +1926,7 @@
          a stuck caption at 0 left a slit where the previous row's text showed
          through. Pulling the sticky edge up by that padding closes it. */
       .wb-palette-group-label { position:sticky; top:-2px; z-index:1;
-        margin:0 0 2px; padding:7px 9px 2px; background:var(--wb-surface);
+        margin:0 0 2px; padding:7px 9px 2px; background:var(--dsw-alias-bg-layer-2,#ffffff);
         font-size:12px; letter-spacing:.08em; text-transform:uppercase;
         color:var(--wb-ink-soft); }
       /* A result is a task, a project or a capability — the same things the
@@ -1957,9 +1934,9 @@
          16 it was two and a half points bigger than the titles it names, and
          every row stood 37 tall. */
       .wb-palette-row { display:flex; align-items:baseline; gap:10px; width:100%; padding:6px 9px;
-        border:0; border-radius:7px; background:transparent; text-align:left; cursor:pointer;
+        border:0; border-radius:var(--dsw-radius-sm); background:transparent; text-align:left; cursor:pointer;
         color:var(--wb-ink); font:inherit; font-size:14px; }
-      .wb-palette-row-active { background:var(--wb-accent-soft); }
+      .wb-palette-row-active { background:var(--wb-tint); }
       .wb-palette-row-label { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       .wb-palette-row-main { display:flex; align-items:baseline; gap:8px; flex:1 1 auto; min-width:0; }
       /* The page the panel is already showing. A quiet pill, not a highlighted
@@ -1974,8 +1951,8 @@
         font-size:12px; color:var(--wb-ink-soft); }
       /* Why a row matched is part of the answer, especially for a status word
          like 待审查 that only appears in the secondary line. */
-      .wb-palette-hit { background:var(--wb-accent-soft); color:inherit; border-radius:3px;
-        padding:0 1px; box-shadow:0 0 0 1px var(--wb-accent-soft); }
+      .wb-palette-hit { background:color-mix(in srgb, var(--wb-accent) 18%, transparent); color:inherit; border-radius:var(--dsw-radius-xs);
+        padding:0 1px; box-shadow:0 0 0 1px color-mix(in srgb, var(--wb-accent) 18%, transparent); }
       .wb-palette-empty { display:flex; flex-direction:column; align-items:flex-start;
         gap:10px; padding:16px 14px; }
       .wb-palette-empty p { margin:0; }
@@ -2002,9 +1979,9 @@
       /* Answer dialog: the question, the cost of silence, then the reply. */
       .wb-modal-narrow { width:min(560px,100%); }
       .wb-answer-context { display:flex; flex-direction:column; gap:8px; margin:2px 0 10px;
-        padding:10px 12px; border-radius:9px; background:var(--wb-canvas);
+        padding:10px 12px; border-radius:var(--dsw-radius-md); background:var(--wb-canvas);
         border:0.5px solid var(--wb-line); }
-      .wb-answer-work { margin:0; font-size:14px; font-weight:650; }
+      .wb-answer-work { margin:0; font-size:14px; font-weight:600; }
       .wb-answer-block { display:flex; flex-direction:column; gap:2px; }
       .wb-answer-label { font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--wb-ink-soft); }
       .wb-answer-block p { margin:0; font-size:13px; line-height:1.5; }
@@ -2019,10 +1996,10 @@
         width:18px; height:18px; border-radius:50%; border:1px solid var(--wb-line);
         font-size:12px; font-variant-numeric:tabular-nums; }
       .wb-step-active { color:var(--wb-ink); font-weight:600; }
-      .wb-step-active .wb-step-n { background:var(--wb-accent-strong); border-color:var(--wb-accent-strong);
-        color:var(--wb-on-accent,#fff); }
+      .wb-step-active .wb-step-n { background:var(--wb-primary); border-color:var(--wb-primary);
+        color:var(--wb-on-primary); }
       .wb-step-done .wb-step-n { border-color:var(--wb-accent); color:var(--wb-accent-text); }
-      .wb-plan-card { border:0.5px solid var(--wb-line); border-radius:10px; padding:11px 13px;
+      .wb-plan-card { border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-md); padding:11px 13px;
         background:var(--wb-canvas); display:flex; flex-direction:column; gap:8px; }
       .wb-plan-route { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
       .wb-plan-label { font-size:12px; letter-spacing:.07em; text-transform:uppercase;
@@ -2030,7 +2007,7 @@
       .wb-plan-stages { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px; }
       .wb-plan-stage { display:flex; gap:8px; align-items:flex-start; }
       .wb-stage-n { display:inline-flex; align-items:center; justify-content:center; flex:none;
-        width:18px; height:18px; border-radius:5px; background:var(--wb-accent-soft);
+        width:18px; height:18px; border-radius:var(--dsw-radius-sm); background:var(--wb-accent-soft);
         color:var(--wb-accent-text); font-size:12px; font-variant-numeric:tabular-nums; }
       .wb-stage-body { display:flex; flex-direction:column; gap:1px; min-width:0; }
       .wb-plan-card p { margin:0; }
@@ -2043,7 +2020,7 @@
       .wb-board-card { position:relative; }
       .wb-card-order { display:inline-flex; gap:2px; }
       .wb-icon-btn { border:0.5px solid var(--wb-line); background:transparent; color:var(--wb-ink-soft);
-        border-radius:5px; width:26px; height:26px; line-height:1; cursor:pointer; font-size:12px;
+        border-radius:var(--dsw-radius-sm); width:26px; height:26px; line-height:1; cursor:pointer; font-size:12px;
         padding:0; display:inline-flex; align-items:center; justify-content:center; }
       .wb-icon-btn:hover:not([disabled]) { color:var(--wb-ink); border-color:var(--wb-ink-soft); }
       .wb-icon-btn[disabled] { opacity:.35; cursor:default; }
@@ -2052,7 +2029,7 @@
          selection mode opened with a tick floating above its title. Pinned to
          the corner it costs no height and the title keeps its first line. */
       .wb-card-check { position:absolute; top:9px; right:9px; z-index:2; margin:0;
-        width:15px; height:15px; accent-color:var(--wb-accent); cursor:pointer; }
+        width:15px; height:15px; accent-color:var(--wb-check); cursor:pointer; }
       .wb-card-check + .wb-card-row { padding-right:30px; }
       /* A ticked card has to look chosen: the mark alone sat in a 9px corner
          while the rest of the card stayed identical to its neighbours. */
@@ -2067,7 +2044,7 @@
       }
       .wb-card-drop-before { box-shadow:0 -2px 0 0 var(--wb-accent); }
       .wb-batchbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-        padding:8px 12px; border-radius:9px;
+        padding:8px 12px; border-radius:var(--dsw-radius-md);
         /* Opaque, unlike the accent tint it is mixed from: the strip now
            stays put while the board scrolls, so cards pass underneath it. */
         background:color-mix(in srgb, var(--wb-accent) 12%, var(--wb-surface));
@@ -2091,12 +2068,12 @@
       /* Deliverable review */
       .wb-review-chip { display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px;
         font-size:12px; border:0.5px solid var(--wb-line); color:var(--wb-ink-soft); white-space:nowrap; }
-      /* #9A6B12 measured 4.24:1 on its own 8% tint — the one text in the app
-         under AA. Darkening the amber two steps clears it at 4.80:1 without
-         changing the hue the status family uses. */
-      .wb-review-pending { color:#8F6210; border-color:rgba(143,98,16,.45); background:rgba(143,98,16,.08); }
-      .wb-review-accepted { color:#2C6B3F; border-color:rgba(44,107,63,.4); background:rgba(44,107,63,.08); }
-      .wb-review-changes_requested { color:#A33B2B; border-color:rgba(163,59,43,.4); background:rgba(163,59,43,.08); }
+      /* The three review states take the same hues as the status family:
+         amber for waiting on a person, green for accepted, red for changes
+         requested. */
+      .wb-review-pending { color:var(--wb-st-awaiting_input); border-color:color-mix(in srgb, var(--wb-st-awaiting_input) 40%, transparent); background:color-mix(in srgb, var(--wb-st-awaiting_input) 10%, transparent); }
+      .wb-review-accepted { color:var(--wb-st-completed); border-color:color-mix(in srgb, var(--wb-st-completed) 40%, transparent); background:color-mix(in srgb, var(--wb-st-completed) 10%, transparent); }
+      .wb-review-changes_requested { color:var(--wb-st-blocked); border-color:color-mix(in srgb, var(--wb-st-blocked) 40%, transparent); background:color-mix(in srgb, var(--wb-st-blocked) 10%, transparent); }
       .wb-deliverable { align-items:center; padding:10px 4px; }
       /* Files read as one list: a hairline between rows instead of a gap. */
       .wb-deliverables { gap:0; }
@@ -2107,7 +2084,7 @@
       .wb-deliverable-body { display:flex; align-items:baseline; gap:8px; min-width:0;
         flex:1 1 auto; flex-wrap:wrap; }
       .wb-deliverable-note { flex:1 1 100%; }
-      .wb-deliverable-origin { color:var(--wb-muted-color,#63676E); }
+      .wb-deliverable-origin { color:var(--wb-muted-color); }
       /* At 305px the single row wrapped wherever it ran out: "v1" alone on one
          line, the review chip on the next, the timestamp floating between.
          The phone gets a fixed shape — title, then type/size/version with the
@@ -2127,16 +2104,16 @@
       /* A simulator receipt is not a work product; the note has to read as a
          warning at a glance, not as another muted paragraph. */
       .wb-sim-note { display:flex; flex-direction:column; gap:2px; margin:10px 0 0;
-        padding:8px 10px; border-radius:8px; font-size:12px; line-height:1.5;
+        padding:8px 10px; border-radius:var(--dsw-radius-sm); font-size:12px; line-height:1.5;
         color:var(--wb-ink); background:color-mix(in srgb, var(--wb-st-awaiting_input) 8%, transparent);
         border:0.5px solid color-mix(in srgb, var(--wb-st-awaiting_input) 35%, transparent); }
       .wb-sim-note strong { font-weight:600; }
       .wb-deliverable-preview { max-height:64vh; overflow:auto; border:0.5px solid var(--wb-line);
-        border-radius:12px; background:var(--wb-canvas); padding:14px 18px 22px;
+        border-radius:var(--dsw-radius-md); background:var(--wb-canvas); padding:14px 18px 22px;
         overscroll-behavior:contain; scroll-behavior:smooth; }
       .wb-deliverable-content { margin:0; white-space:pre-wrap; overflow-wrap:anywhere;
-        font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; line-height:1.55; }
-      .wb-deliverable-image { max-width:100%; border-radius:6px; display:block; }
+        font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); font-size:12px; line-height:1.55; }
+      .wb-deliverable-image { max-width:100%; border-radius:var(--dsw-radius-sm); display:block; }
       /* Diff review: a file rail beside the lines, so a long change set can be
          walked file by file. Colour is only ever a tint behind the line — the
          + and − markers carry the meaning for anyone who cannot see it. */
@@ -2148,26 +2125,26 @@
       @media (max-width:720px) { .wb-diff-body { grid-template-columns:minmax(0,1fr); } }
       .wb-diff-files { display:flex; flex-direction:column; gap:2px; position:sticky; top:0; }
       .wb-diff-file-link { display:flex; align-items:baseline; gap:6px; width:100%; text-align:left;
-        padding:4px 6px; border:0; border-radius:6px; background:transparent; color:inherit;
+        padding:4px 6px; border:0; border-radius:var(--dsw-radius-sm); background:transparent; color:inherit;
         cursor:pointer; font:inherit; font-size:12px; }
-      .wb-diff-file-link:hover { background:color-mix(in srgb, var(--wb-ink) 6%, transparent); }
-      .wb-diff-status { flex:none; font-size:11px; padding:0 5px; border-radius:4px;
+      .wb-diff-file-link:hover { background:var(--wb-tint); }
+      .wb-diff-status { flex:none; font-size:11px; padding:0 5px; border-radius:var(--dsw-radius-xs);
         border:0.5px solid var(--wb-line); color:var(--wb-ink-soft); white-space:nowrap; }
-      .wb-diff-status-A { color:#2C6B3F; border-color:rgba(44,107,63,.4); }
-      .wb-diff-status-D { color:#A33B2B; border-color:rgba(163,59,43,.4); }
-      .wb-diff-status-R { color:#8F6210; border-color:rgba(143,98,16,.45); }
+      .wb-diff-status-A { color:var(--wb-st-completed); border-color:color-mix(in srgb, var(--wb-st-completed) 40%, transparent); }
+      .wb-diff-status-D { color:var(--wb-st-blocked); border-color:color-mix(in srgb, var(--wb-st-blocked) 40%, transparent); }
+      .wb-diff-status-R { color:var(--wb-st-awaiting_input); border-color:color-mix(in srgb, var(--wb-st-awaiting_input) 40%, transparent); }
       .wb-diff-path { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
-        white-space:nowrap; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+        white-space:nowrap; font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); }
       .wb-diff-stat { flex:none; font-variant-numeric:tabular-nums; color:var(--wb-ink-soft); font-size:11px; }
-      .wb-diff-open { flex:none; font-size:11px; color:#8F6210; }
+      .wb-diff-open { flex:none; font-size:11px; color:var(--wb-st-awaiting_input); }
       .wb-diff-content { display:flex; flex-direction:column; gap:16px; min-width:0; }
       .wb-diff-file { min-width:0; }
       .wb-diff-file-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap;
         padding:6px 0; border-bottom:0.5px solid var(--wb-line); }
       .wb-diff-table { width:100%; border-collapse:collapse; table-layout:fixed;
-        font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; line-height:1.5; }
+        font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); font-size:12px; line-height:1.5; }
       .wb-diff-no { width:44px; padding:0 6px; text-align:right; vertical-align:top;
-        color:var(--wb-muted-color,#63676E); font-variant-numeric:tabular-nums; user-select:none; }
+        color:var(--wb-muted-color); font-variant-numeric:tabular-nums; user-select:none; }
       .wb-diff-mark { width:16px; text-align:center; vertical-align:top; color:var(--wb-ink-soft);
         user-select:none; }
       .wb-diff-text { white-space:pre-wrap; overflow-wrap:anywhere; vertical-align:top; }
@@ -2176,11 +2153,15 @@
          could never fire and a keyboard reader had no way to comment on a
          line. Opacity keeps it focusable and hit-testable while invisible. */
       .wb-diff-add { border:0; background:transparent; color:var(--wb-ink-soft); cursor:pointer;
-        font:inherit; line-height:1; padding:0 4px; border-radius:4px; opacity:0; }
+        font:inherit; line-height:1; padding:0 4px; border-radius:var(--dsw-radius-xs); opacity:0; }
       .wb-diff-line:hover .wb-diff-add, .wb-diff-add:focus,
       .wb-diff-add:focus-visible { opacity:1; }
-      .wb-diff-line-add { background:rgba(44,107,63,.08); }
-      .wb-diff-line-del { background:rgba(163,59,43,.08); }
+      .wb-diff-line-add { background:var(--dsw-alias-file-diff-added-bg,#e6f4e7); }
+      .wb-diff-line-add .wb-diff-no { background:var(--dsw-alias-file-diff-added-gutter,#edf7ed); }
+      .wb-diff-line-add .wb-diff-mark { color:var(--dsw-alias-file-diff-added-marker,#01a201); }
+      .wb-diff-line-del { background:var(--dsw-alias-file-diff-deleted-bg,#fce6e2); }
+      .wb-diff-line-del .wb-diff-no { background:var(--dsw-alias-file-diff-deleted-gutter,#fdece9); }
+      .wb-diff-line-del .wb-diff-mark { color:var(--dsw-alias-file-diff-deleted-marker,#ba2723); }
       .wb-diff-hunk td { padding:2px 6px; color:var(--wb-ink-soft);
         border-top:0.5px solid var(--wb-line); }
       .wb-diff-thread-row td { padding:0; }
@@ -2192,8 +2173,8 @@
         font-family:inherit; font-size:13px; }
       .wb-diff-draft { display:flex; flex-direction:column; gap:6px; }
       .wb-run-merge { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-      .wb-run-merge-cmd { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px;
-        padding:1px 6px; border-radius:6px; border:0.5px solid var(--wb-line); overflow-wrap:anywhere; }
+      .wb-run-merge-cmd { font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); font-size:12px;
+        padding:1px 6px; border-radius:var(--dsw-radius-sm); border:0.5px solid var(--wb-line); overflow-wrap:anywhere; }
       /* Rendered markdown is a reading surface: a document measure, a heading
          hierarchy that starts somewhere, and a rail that says what is below
          the fold. Hairlines instead of boxes; the accent appears only on a
@@ -2222,15 +2203,14 @@
       .wb-doc-outline-link:hover, .wb-doc-outline-link:focus-visible { color:var(--wb-ink); }
       .wb-doc-outline-depth-2 { padding-left:10px; }
       .wb-doc-outline-depth-3 { padding-left:20px; }
-      .wb-md { font-size:15px; line-height:1.78; color:var(--wb-ink); max-width:70ch;
+      .wb-md { font:var(--dsw-font-markdown-base,14px/24px system-ui,sans-serif); color:var(--wb-ink); max-width:70ch;
         overflow-wrap:anywhere; }
       .wb-md > :first-child { margin-top:0; }
-      .wb-md-heading { line-height:1.35; letter-spacing:-0.006em; }
-      .wb-md [data-depth="1"] { font-size:23px; font-weight:650; margin:4px 0 14px; }
-      .wb-md [data-depth="2"] { font-size:19px; font-weight:620; margin:34px 0 12px;
-        padding-top:16px; border-top:0.5px solid var(--wb-line); }
-      .wb-md [data-depth="3"] { font-size:16px; font-weight:620; margin:24px 0 8px; }
-      .wb-md [data-depth="4"] { font-size:14.5px; font-weight:600; margin:18px 0 6px; }
+      .wb-md-heading { line-height:1.35; }
+      .wb-md [data-depth="1"] { font:var(--dsw-font-markdown-h1,700 21px/30px system-ui,sans-serif); margin:4px 0 14px; }
+      .wb-md [data-depth="2"] { font:var(--dsw-font-markdown-h2,700 19px/28px system-ui,sans-serif); margin:34px 0 12px; }
+      .wb-md [data-depth="3"] { font:var(--dsw-font-markdown-h3,700 18px/26px system-ui,sans-serif); margin:24px 0 8px; }
+      .wb-md [data-depth="4"] { font:var(--dsw-font-markdown-h4,600 14px/24px system-ui,sans-serif); margin:18px 0 6px; }
       .wb-md [data-depth="5"], .wb-md [data-depth="6"] { font-size:13.5px; font-weight:600;
         margin:16px 0 6px; color:var(--wb-ink-soft); }
       .wb-md-p { margin:0 0 14px; }
@@ -2239,45 +2219,40 @@
       .wb-md-list li { margin:0 0 6px; padding-left:2px; }
       .wb-md-list li::marker { color:var(--wb-accent-strong); }
       .wb-md-quote { margin:16px 0; padding:10px 15px; border-left:3px solid var(--wb-accent);
-        border-radius:0 9px 9px 0; color:var(--wb-ink-soft);
+        border-radius:0 var(--dsw-radius-md) var(--dsw-radius-md) 0; color:var(--wb-ink-soft);
         background:color-mix(in srgb, var(--wb-accent) 6%, transparent); }
       .wb-md-quote > :last-child { margin-bottom:0; }
-      .wb-md-code { position:relative; margin:16px 0; padding:13px 15px; border-radius:10px;
-        overflow:auto; background:var(--wb-surface); border:0.5px solid var(--wb-line);
-        font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; line-height:1.65; }
+      .wb-md-code { position:relative; margin:16px 0; padding:13px 15px; border-radius:var(--dsw-radius-md);
+        overflow:auto; background:var(--wb-code-bg); border:0;
+        font:var(--dsw-font-markdown-code-block,12px/19px ui-monospace,SFMono-Regular,Menlo,monospace); }
       .wb-md-code[data-lang]::before { content:attr(data-lang); position:absolute; top:6px; right:10px;
         font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--wb-ink-faint); }
       .wb-md-hr { border:0; border-top:0.5px solid var(--wb-line); margin:26px 0; }
-      .wb-md a { color:var(--wb-accent-text); text-decoration:none;
-        border-bottom:0.5px solid color-mix(in srgb, var(--wb-accent) 40%, transparent);
-        padding-bottom:0.5px; }
-      .wb-md a:hover { border-bottom-color:var(--wb-accent-strong); }
+      .wb-md a { color:var(--wb-accent-text); text-decoration:none; }
+      .wb-md a:hover { text-decoration:underline; text-underline-offset:3px; }
       .wb-md a::after { content:'↗'; font-size:.78em; margin-left:2px; opacity:.6; }
-      .wb-md code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px;
-        background:var(--wb-surface); border:0.5px solid var(--wb-line); border-radius:5px;
+      .wb-md code { font:var(--dsw-font-markdown-code,12px/19px ui-monospace,SFMono-Regular,Menlo,monospace);
+        background:var(--dsw-alias-markdown-inline-code,#fafafa); border:0; border-radius:var(--dsw-radius-xs);
         padding:1px 5px; }
       .wb-md-code code { background:none; border:0; padding:0; font-size:inherit; }
-      .wb-md-table-wrap { margin:18px 0; border:0.5px solid var(--wb-line); border-radius:10px;
+      .wb-md-table-wrap { margin:18px 0; border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-md);
         overflow:auto; background:var(--wb-surface); }
       .wb-md-table { border-collapse:collapse; width:100%; font-size:13px; line-height:1.55; }
       /* Auto layout squeezes short verdict columns to one character; a floor
          keeps "满足" / "Met" on one line while the prose column flexes. */
       .wb-md-table th, .wb-md-table td { min-width:5.5em; }
-      .wb-md-table th { text-align:left; font-weight:600; font-size:12px; letter-spacing:.02em;
-        color:var(--wb-ink-soft); background:var(--wb-surface-2); padding:8px 12px;
-        border-bottom:0.5px solid var(--wb-line-strong); }
-      .wb-md-table td { padding:8px 12px; border-top:0.5px solid var(--wb-line); vertical-align:top; }
-      .wb-md-table tbody tr:nth-child(even) {
-        background:color-mix(in srgb, var(--wb-ink) 2.5%, transparent); }
+      .wb-md-table th { text-align:left; font:var(--dsw-font-markdown-table-head,500 13px/22px system-ui,sans-serif);
+        color:var(--wb-ink-soft); background:var(--wb-surface-2); padding:10px 16px;
+        border-bottom:0.5px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12)); }
+      .wb-md-table td { padding:10px 16px; border-bottom:0.5px solid var(--wb-line); vertical-align:top; }
       .wb-md-table tbody tr:hover { background:var(--wb-tint); }
       @media (max-width: 760px) {
         .wb-doc { grid-template-columns:minmax(0,1fr); gap:0; }
         .wb-doc-outline { display:none; }
-        .wb-md { font-size:14.5px; }
         .wb-md-bar { top:-12px; }
       }
       /* The review target is one card; everything else folds away. */
-      .wb-deliverable-primary { margin:10px 0 6px; padding:10px 12px; border-radius:9px;
+      .wb-deliverable-primary { margin:10px 0 6px; padding:10px 12px; border-radius:var(--dsw-radius-md);
         background:var(--wb-surface); border:0.5px solid var(--wb-line); }
       .wb-deliverable-primary-title { margin:0 0 2px; font-size:13px; font-weight:600; }
       .wb-deliverables-more { margin-top:10px; }
@@ -2289,11 +2264,11 @@
       .wb-edge-gate-select { width:auto; min-width:8.5em; padding:2px 6px; font-size:.78rem; }
       .wb-chain-editor { gap:8px; }
       .wb-chain-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px; align-items:center; }
-      .wb-auto-review { border:0.5px solid var(--wb-line); border-radius:9px; padding:12px 14px;
+      .wb-auto-review { border:0.5px solid var(--wb-line); border-radius:var(--dsw-radius-md); padding:12px 14px;
         background:var(--wb-surface); }
       /* The reviewer's conclusion reads first, then one row per criterion:
          verdict pill, criterion, reason. A quiet card, not a second form. */
-      .wb-auto-summary { margin:0 0 10px; padding:10px 13px; border-radius:9px;
+      .wb-auto-summary { margin:0 0 10px; padding:10px 13px; border-radius:var(--dsw-radius-md);
         border-left:3px solid var(--wb-st-awaiting_review);
         background:color-mix(in srgb, var(--wb-st-awaiting_review) 7%, transparent);
         font-size:13px; line-height:1.6; color:var(--wb-ink); }
@@ -2307,13 +2282,16 @@
       .wb-auto-suggest-reason { flex:1 1 220px; min-width:0; overflow:hidden;
         text-overflow:ellipsis; white-space:nowrap; }
       .wb-milestone { display:flex; align-items:center; gap:9px; flex-wrap:wrap;
-        padding:8px 12px; border-radius:9px; background:var(--wb-surface);
+        padding:8px 12px; border-radius:var(--dsw-radius-md); background:var(--wb-surface);
         border:0.5px solid var(--wb-line); }
       /* Project sub-navigation and forms */
       .wb-subtabs { display:flex; gap:2px; border-bottom:0.5px solid var(--wb-line); margin:4px 0 12px; }
       .wb-subtab { border:0; background:transparent; padding:7px 10px; font-size:12px; cursor:pointer;
         color:var(--wb-ink-soft); border-bottom:2px solid transparent; white-space:nowrap; }
-      .wb-subtab-active { color:var(--wb-ink); border-bottom-color:var(--wb-accent); font-weight:600; }
+      .wb-subtab-active { color:var(--wb-ink); font-weight:600;
+        background:var(--dsw-alias-bg-layer-3,#ffffff);
+        box-shadow:inset 0 0 0 0.5px var(--dsw-alias-border-l3,rgba(0,0,0,.12)); }
+      .wb-subtab:hover { color:var(--wb-ink); }
       /* One form language for "record something here": labelled fields whose
          action sits at the foot, instead of three 1000px-wide placeholder
          strips and a full-width button that read as a banner. The form belongs
@@ -2321,8 +2299,7 @@
          dashed 560px box that read as scaffolding with half the card blank. */
       .wb-form-card { display:grid; grid-template-columns:1fr; gap:10px; margin-top:18px;
         padding-top:16px; border-top:0.5px solid var(--wb-line); }
-      .wb-form-head { margin:0 0 2px; font-size:14px; font-weight:650;
-        letter-spacing:-0.005em; color:var(--wb-ink); }
+      .wb-form-head { margin:0 0 2px; font-size:14px; font-weight:600; color:var(--wb-ink); }
       /* Text keeps a readable measure even when the shelf is 1130 wide; the
          action lines up with the fields instead of floating at the far edge. */
       .wb-form-card .wb-form-field, .wb-form-card .wb-form-actions { max-width:640px; }
@@ -2369,9 +2346,9 @@
       /* These five words are the only anchors in a 2,500px document. At 13px
          muted they were the same size and weight as the body they label. */
       .wb-principles-body h4 { font-size:12px; margin:22px 0 8px; text-transform:uppercase;
-        color:var(--wb-muted-color,#63676E); letter-spacing:.06em; }
+        color:var(--wb-muted-color); letter-spacing:.06em; }
       .wb-principles-body p { margin:6px 0; }
-      .wb-principles-body strong { font-weight:650; }
+      .wb-principles-body strong { font-weight:600; }
       .wb-principles-list { margin:6px 0; padding-left:20px; display:flex; flex-direction:column; gap:6px; }
       .wb-principles-toggle { margin-top:8px; }
       /* The library is reference data: one aligned table per section, ruled
@@ -2396,7 +2373,7 @@
       .wb-lib-list .wb-row { border-radius:0; padding:9px 4px; box-sizing:border-box;
         border-bottom:0.5px solid var(--wb-line); }
       .wb-lib-list li:last-child .wb-row { border-bottom:0; }
-      .wb-lib-list .wb-row:hover { background:color-mix(in srgb, var(--wb-ink) 3.5%, transparent); }
+      .wb-lib-list .wb-row:hover { background:var(--wb-tint); }
       .wb-skill-row:hover .wb-skill-name { text-decoration:underline; text-underline-offset:2px; }
       .wb-skill-row, .wb-playbook-row { display:grid; grid-template-columns:180px minmax(0, 1fr);
         gap:14px; align-items:baseline; }
@@ -2414,7 +2391,7 @@
       .wb-lib-go { position:absolute; right:2px; top:50%; transform:translateY(-50%);
         color:var(--wb-ink-faint); font-size:15px; line-height:1; }
       .wb-skill-row-open, .wb-skill-row-open:hover {
-        background:color-mix(in srgb, var(--wb-ink) 5%, transparent); }
+        background:var(--wb-tint); }
       .wb-skill-row-open .wb-skill-name { font-weight:600; }
       /* A pack opens its stages in place, so its hairline moves below the
          stages and the expanded row reads as one block instead of a row with
@@ -2424,12 +2401,12 @@
       .wb-pack-stages { gap:7px; padding:1px 4px 11px;
         border-bottom:0.5px solid var(--wb-line); }
       .wb-lib-list li:last-child .wb-pack-stages { border-bottom:0; }
-      .wb-playbook-name { font-size:13px; font-weight:600; letter-spacing:-0.005em; }
+      .wb-playbook-name { font-size:13px; font-weight:600; }
       /* A row is a name, not a file path. The playbooks below had human
          titles while the skills showed their handles, so half the page read
          as runtime internals; the handle moved to the tooltip and the
          detail header, which already spells it. */
-      .wb-skill-name { font-size:13px; font-weight:600; letter-spacing:-0.005em;
+      .wb-skill-name { font-size:13px; font-weight:600;
         color:var(--wb-ink); }
       .wb-skill-desc { text-align:left; overflow:hidden; text-overflow:ellipsis;
         font-size:13px; color:var(--wb-ink-soft); }
@@ -2447,19 +2424,20 @@
       .wb-bell { display:inline-flex; align-items:center; gap:6px; }
       .wb-bell-badge { display:inline-flex; align-items:center; justify-content:center;
         min-width:17px; height:17px; padding:0 4px; border-radius:999px;
-        background:var(--wb-accent-strong); color:var(--wb-on-accent,#fff);
+        background:var(--wb-primary); color:var(--wb-on-primary);
         font-size:12px; font-variant-numeric:tabular-nums; }
       /* Placement is measured in JS (see NotificationBell): a CSS anchor
          either runs off the left of a phone or covers the header. */
       .wb-notif-panel { position:absolute; right:0; top:calc(100% + 6px); z-index:40;
         width:min(440px, 92vw); max-height:min(70vh, 560px);
-        background:var(--wb-surface); border:0.5px solid var(--wb-line); border-radius:11px;
-        box-shadow:0 12px 32px rgba(20,18,15,.18); padding:0;
+        background:var(--dsw-alias-bg-layer-2,#ffffff); border:0; border-radius:var(--dsw-radius-lg);
+        --dsw-elevation-stroke-color:var(--dsw-alias-border-l2,rgba(0,0,0,.10));
+        box-shadow:var(--dsw-elevation-prominent,0 0 0 .5px rgba(0,0,0,.16), 0 3px 8px rgba(0,0,0,.04), 0 0 20px rgba(0,0,0,.05)); padding:0;
         display:flex; flex-direction:column; outline:none; }
       .wb-notif-panel-head { display:flex; align-items:center; justify-content:space-between;
         gap:8px; padding:11px 12px 8px; }
       .wb-notif-panel-title { font-size:13px; font-weight:600; }
-      .wb-notif-close { width:24px; height:24px; border-radius:7px; font-size:15px; line-height:1; }
+      .wb-notif-close { width:24px; height:24px; border-radius:var(--dsw-radius-sm); font-size:15px; line-height:1; }
       /* Counts double as filters: a bare sentence made "3 reviews" unactionable. */
       /* The rule under the header belongs to the first thing below it, not to
          the chips: with the strip gone (one category) the header still needs a
@@ -2469,8 +2447,8 @@
         background:transparent; color:var(--wb-ink-soft); border-radius:999px; padding:2px 9px;
         font-size:12px; cursor:pointer; min-height:24px; }
       .wb-notif-filter:hover { color:var(--wb-ink); border-color:var(--wb-ink-soft); }
-      .wb-notif-filter-on { background:var(--wb-accent-soft); border-color:var(--wb-accent);
-        color:var(--wb-accent-text); font-weight:600; }
+      .wb-notif-filter-on { background:var(--wb-toggle-on); border-color:transparent;
+        color:var(--wb-ink); box-shadow:inset 0 0 0 0.5px var(--wb-toggle-on-stroke); font-weight:600; }
       .wb-notif-filter-zero { opacity:.55; }
       .wb-notif-filter-count { font-variant-numeric:tabular-nums; font-weight:600; }
       .wb-notif-list { overflow:auto; padding:2px 12px; margin:0;
@@ -2485,7 +2463,7 @@
       .wb-notif-empty { padding:12px; display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
       .wb-notif-empty p { margin:0; }
       .wb-notif-row { padding:9px 2px; border-bottom:0.5px solid var(--wb-line);
-        cursor:pointer; border-radius:8px; transition:background-color .12s ease; }
+        cursor:pointer; border-radius:var(--dsw-radius-sm); transition:background-color .12s ease; }
       .wb-notif-row:last-child { border-bottom:0; }
       /* The row is the hover surface, so the timestamp and the action light up
          with the title rather than staying a dead patch at the bottom. */
@@ -2495,7 +2473,7 @@
       .wb-notif-kind { flex:none; font-size:12px; color:var(--wb-ink-soft);
         border:0.5px solid var(--wb-line); border-radius:999px; padding:0 7px; }
       .wb-notif-kind-decision { color:var(--wb-accent-text); border-color:var(--wb-accent-text); }
-      .wb-notif-kind-attention { color:var(--wb-danger, #b0453a); }
+      .wb-notif-kind-attention { color:var(--wb-danger); }
       /* When and what to do share the second line: as two lines they cost 40px
          of a 97px row to say one short phrase each. Not "-foot": that name is
          the panel's own footer bar two screens down. */
@@ -2528,15 +2506,16 @@
          like two different components. It is one small stack everywhere now,
          right-aligned because that is where the 更多 that opened it sits. */
       .wb-notif-menu-list { display:flex; flex-direction:column; gap:2px;
-        width:max-content; min-width:168px; margin:8px 0 0 auto; padding:4px;
-        border:0.5px solid var(--wb-line); border-radius:9px;
-        background:var(--wb-surface-2); }
+        width:max-content; min-width:168px; margin:8px 0 0 auto; padding:4px; border:0; border-radius:var(--dsw-radius-lg);
+        background:var(--dsw-alias-bg-layer-2,#ffffff);
+        --dsw-elevation-stroke-color:var(--dsw-alias-border-l1,rgba(0,0,0,.04));
+        box-shadow:var(--dsw-elevation-panel,0 0 0 .5px rgba(0,0,0,.16), 0 3px 8px rgba(0,0,0,.03), 0 0 16px rgba(0,0,0,.02)); }
       .wb-notif-menu-item { display:block; box-sizing:border-box; width:100%;
-        border:0; background:transparent; padding:7px 10px; border-radius:6px;
+        border:0; background:transparent; padding:7px 10px; border-radius:var(--dsw-radius-sm);
         font:inherit; font-size:12px; color:var(--wb-ink); text-align:left;
         cursor:pointer; min-height:32px; }
       .wb-notif-menu-item:hover { background:var(--wb-tint-strong); }
-      .wb-notif-menu-item:focus-visible { outline:2px solid var(--wb-accent); outline-offset:-1px; }
+      .wb-notif-menu-item:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:-1px; }
       .wb-notif-go { font-weight:600; }
       /* These rules live beside the notification CSS, not in the general mobile
          block: a later base rule at equal specificity would win over an earlier
@@ -2578,10 +2557,10 @@
          function; dragging only updates their visual offset, never the edges. */
       .wb-pmap-toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
       .wb-pmap-pick { display:inline-flex; align-items:center; gap:8px; padding:5px 9px;
-        border-radius:8px; background:var(--wb-accent-soft); border:0.5px solid var(--wb-accent);
+        border-radius:var(--dsw-radius-sm); background:var(--wb-accent-soft); border:0.5px solid var(--wb-accent);
         font-size:12px; }
       .wb-pmap-scroll { overflow:auto; max-height:70vh; border:0.5px solid var(--wb-line);
-        border-radius:10px; background:var(--wb-canvas); }
+        border-radius:var(--dsw-radius-md); background:var(--wb-canvas); }
       .wb-pmap-canvas { position:relative; }
       /* The label sits in the gap above the first loose task: without it the
          block reads as part of the graph that simply lost its arrows. */
@@ -2598,13 +2577,13 @@
          height, and padding added on top of it would make rows overlap. */
       .wb-pmap-node { position:absolute; left:0; top:0; display:flex; flex-direction:column;
         justify-content:center;
-        box-sizing:border-box; gap:4px; padding:9px 11px; border-radius:9px;
-        background:var(--wb-surface); border:0.5px solid var(--wb-line);
-        box-shadow:0 1px 2px rgba(20,18,15,.06);
+        box-sizing:border-box; gap:4px; padding:9px 11px; border-radius:var(--dsw-radius-lg);
+        background:var(--dsw-alias-bg-layer-1,#ffffff); border:0;
+        box-shadow:var(--dsw-elevation-panel,0 0 0 .5px rgba(0,0,0,.16), 0 3px 8px rgba(0,0,0,.03), 0 0 16px rgba(0,0,0,.02));
         cursor:grab; user-select:none; touch-action:none; }
-      .wb-pmap-node:focus-visible { outline:2px solid var(--wb-accent); outline-offset:2px; }
+      .wb-pmap-node:focus-visible { outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); outline-offset:2px; }
       .wb-pmap-node-picked { border-color:var(--wb-accent);
-        box-shadow:0 0 0 2px var(--wb-accent-soft); }
+        box-shadow:0 0 0 var(--dsw-focus-ring-width,2px) var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary)); }
       /* While a prerequisite is picked, every other node is a candidate target. */
       .wb-pmap-candidate { border-style:dashed; border-color:var(--wb-accent); cursor:crosshair; }
       .wb-pmap-candidate:hover { background:var(--wb-accent-soft); }
@@ -2623,7 +2602,7 @@
       .wb-pmap-meta { display:flex; align-items:center; gap:6px; }
       .wb-pmap-pick-btn { position:absolute; right:6px; top:6px; border:0.5px solid var(--wb-line);
         background:var(--wb-surface); color:var(--wb-ink-soft); font-size:12px;
-        border-radius:5px; padding:2px 5px; cursor:pointer; opacity:0; transition:opacity .12s;
+        border-radius:var(--dsw-radius-sm); padding:2px 5px; cursor:pointer; opacity:0; transition:opacity .12s;
         min-height:24px; min-width:24px; display:inline-flex; align-items:center;
         justify-content:center; }
       .wb-pmap-node:hover .wb-pmap-pick-btn,
@@ -2648,99 +2627,77 @@
            width; a full label pushed the last character onto a second line. */
         .wb-pmap-title { padding-right:34px; }
       }
-      /* Dark theme: explicit choice wins, otherwise follow the OS. The host may
-         force a light surface, so this only rewrites Workbench's own tokens. */
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) { --wb-canvas:#171614; --wb-surface:#201F1D;
-          --wb-surface-2:#262421; --wb-ink:#F0EDE6;
-          --wb-ink-soft:#A9A399; --wb-ink-faint:#948D80;
-          --wb-line:rgba(240,237,230,.10); --wb-line-strong:rgba(240,237,230,.18);
-          --wb-shadow-sm:0 1px 2px rgba(0,0,0,.35);
-          --wb-shadow-md:0 12px 32px -14px rgba(0,0,0,.65), 0 2px 6px rgba(0,0,0,.35);
-          --wb-accent:#E08363; --wb-accent-soft:rgba(224,131,99,.16);
-          --wb-accent-strong:#E08363; --wb-on-accent:#1B1A18; --wb-accent-text:#F0A184;
-          --wb-st-draft:#B4AEA3; --wb-st-ready:#8FB4E8; --wb-st-queued:#A9A8E0;
-          --wb-st-in_progress:#E0AE63; --wb-st-awaiting_review:#C3A6F0;
-          --wb-st-awaiting_input:#E5A76A; --wb-st-blocked:#F09A8E;
-          --wb-st-completed:#7FC79E; --wb-st-canceled:#8E887D; --wb-st-archived:#8E887D;
-          --wb-muted-color:#A9A399; color-scheme:dark; }
-        .wb-root:not([data-theme="light"]) .wb-card,
-        .wb-root:not([data-theme="light"]) .wb-modal,
-        .wb-root:not([data-theme="light"]) .wb-input,
-        .wb-root:not([data-theme="light"]) .wb-segmented,
-        .wb-root:not([data-theme="light"]) .wb-notif-panel { background:var(--wb-surface); }
-        .wb-root:not([data-theme="light"]) .wb-card,
-        .wb-root:not([data-theme="light"]) .wb-modal { border-color:var(--wb-line); }
-        .wb-root:not([data-theme="light"]) .wb-board-stage { background:rgba(224,131,99,.18); color:#F0B49B; }
-        .wb-root:not([data-theme="light"]) .wb-btn-danger { color:#FF9B90; border-color:rgba(255,155,144,.35); }
-      }
-      .wb-root[data-theme="dark"] { --wb-canvas:#171614; --wb-surface:#201F1D;
-        --wb-surface-2:#262421; --wb-ink:#F0EDE6;
-        --wb-ink-soft:#A9A399; --wb-ink-faint:#948D80;
-        --wb-line:rgba(240,237,230,.10); --wb-line-strong:rgba(240,237,230,.18);
-        --wb-shadow-sm:0 1px 2px rgba(0,0,0,.35);
-        --wb-shadow-md:0 12px 32px -14px rgba(0,0,0,.65), 0 2px 6px rgba(0,0,0,.35);
-        --wb-accent:#E08363; --wb-accent-soft:rgba(224,131,99,.16);
-        --wb-accent-strong:#E08363; --wb-on-accent:#1B1A18; --wb-accent-text:#F0A184;
-        --wb-st-draft:#B4AEA3; --wb-st-ready:#8FB4E8; --wb-st-queued:#A9A8E0;
-        --wb-st-in_progress:#E0AE63; --wb-st-awaiting_review:#C3A6F0;
-        --wb-st-awaiting_input:#E5A76A; --wb-st-blocked:#F09A8E;
-        --wb-st-completed:#7FC79E; --wb-st-canceled:#8E887D; --wb-st-archived:#8E887D;
-        --wb-muted-color:#A9A399; color-scheme:dark; }
-      .wb-root[data-theme="dark"] .wb-card,
-      .wb-root[data-theme="dark"] .wb-modal,
-      .wb-root[data-theme="dark"] .wb-input,
-      .wb-root[data-theme="dark"] .wb-segmented,
-      .wb-root[data-theme="dark"] .wb-notif-panel { background:var(--wb-surface); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-card,
-      .wb-root:not([data-theme="light"]) .wb-modal,
-      .wb-root:not([data-theme="light"]) .wb-input,
-      .wb-root:not([data-theme="light"]) .wb-segmented,
-      .wb-root:not([data-theme="light"]) .wb-notif-panel{background:var(--wb-surface);}
-      }
-      .wb-root[data-theme="dark"] .wb-notif-kind-attention { color:#FF9B90; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-notif-kind-attention{color:#FF9B90;}
-      }
-      /* #b0453a on the dark surface is 2.96:1 — the composer's "write a goal
-         first" hint was the one danger-toned line that never got lifted, so on
-         dark it read as a faded caption rather than as a correction. */
-      .wb-root[data-theme="dark"] .wb-composer > .wb-composer-error { color:#FF9B90; }
-      @media (prefers-color-scheme: dark) {
-        /* #b0453a on the dark surface is 2.96:1 — the composer's "write a goal
-         first" hint was the one danger-toned line that never got lifted, so on
-         dark it read as a faded caption rather than as a correction. */
-      .wb-root:not([data-theme="light"]) .wb-composer > .wb-composer-error{color:#FF9B90;}
-      }
-      .wb-root[data-theme="dark"] .wb-card,
-      .wb-root[data-theme="dark"] .wb-modal { border-color:var(--wb-line); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-card,
-      .wb-root:not([data-theme="light"]) .wb-modal{border-color:var(--wb-line);}
-      }
-      .wb-root[data-theme="dark"] .wb-board-stage { background:rgba(224,131,99,.18); color:#F0B49B; }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-board-stage{background:rgba(224,131,99,.18); color:#F0B49B;}
-      }
-      /* The review chips are the only place a deliverable says accepted or
-         rejected, and their three colours were picked for white paper:
-         on the dark surface 已接受 measured 2.57:1. Same hues, lifted. */
-      .wb-root[data-theme="dark"] .wb-review-pending { color:#E8C583; border-color:rgba(232,197,131,.45); background:rgba(232,197,131,.12); }
-      @media (prefers-color-scheme: dark) {
-        /* The review chips are the only place a deliverable says accepted or
-         rejected, and their three colours were picked for white paper:
-         on the dark surface 已接受 measured 2.57:1. Same hues, lifted. */
-      .wb-root:not([data-theme="light"]) .wb-review-pending{color:#E8C583; border-color:rgba(232,197,131,.45); background:rgba(232,197,131,.12);}
-      }
-      .wb-root[data-theme="dark"] .wb-review-accepted { color:#7FC79A; border-color:rgba(127,199,154,.42); background:rgba(127,199,154,.12); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-review-accepted{color:#7FC79A; border-color:rgba(127,199,154,.42); background:rgba(127,199,154,.12);}
-      }
-      .wb-root[data-theme="dark"] .wb-review-changes_requested { color:#FF9B90; border-color:rgba(255,155,144,.42); background:rgba(255,155,144,.12); }
-      @media (prefers-color-scheme: dark) {
-        .wb-root:not([data-theme="light"]) .wb-review-changes_requested{color:#FF9B90; border-color:rgba(255,155,144,.42); background:rgba(255,155,144,.12);}
-      }
+      /* 浅色 / 深色 pinned in the panel's own settings. The host resolves its
+         palette on <body> and a panel cannot change that, so a pinned panel
+         re-declares on itself the host tokens it reads, with the host's own
+         values for that theme (DSH 0.2.2 ui-theme, design-platform.css).
+         跟随系统 declares nothing here and takes whatever the host resolved;
+         a host that ships no theme plugin gets the light fallbacks written
+         into each var() above. */
+      .wb-root[data-theme="light"] { color-scheme:light;
+        --dsw-alias-bg-base:rgb(255,255,255); --dsw-alias-bg-layer-1:rgb(255,255,255);
+        --dsw-alias-bg-layer-2:rgb(255,255,255); --dsw-alias-bg-layer-3:rgb(255,255,255);
+        --dsw-alias-bg-mask-1:rgba(0,0,0,0.24); --dsw-alias-bg-module-platform:rgb(245,246,247);
+        --dsw-alias-border-l1:rgba(0,0,0,0.04); --dsw-alias-border-l2:rgba(0,0,0,0.1);
+        --dsw-alias-border-l3:rgba(0,0,0,0.12); --dsw-alias-border-l4:rgba(0,0,0,0.16);
+        --dsw-alias-brand-primary:rgb(15,17,21);
+        --dsw-alias-button-ghost-active-border:rgb(151,157,166);
+        --dsw-alias-button-ghost-active-fill:rgb(235,238,242);
+        --dsw-alias-button-primary-dimmed:rgb(235,238,242);
+        --dsw-alias-button-primary-fill:rgb(15,17,21); --dsw-alias-button-primary-hover:rgb(67,69,74);
+        --dsw-alias-file-diff-added-bg:rgb(230,244,231);
+        --dsw-alias-file-diff-added-gutter:rgb(237,247,237);
+        --dsw-alias-file-diff-added-marker:rgb(1,162,65);
+        --dsw-alias-file-diff-deleted-bg:rgb(252,230,226);
+        --dsw-alias-file-diff-deleted-gutter:rgb(253,236,233);
+        --dsw-alias-file-diff-deleted-marker:rgb(186,39,35);
+        --dsw-alias-interactive-bg-active:rgba(38,49,72,0.1);
+        --dsw-alias-interactive-bg-hover:rgba(38,49,72,0.06);
+        --dsw-alias-interactive-bg-hover-danger:rgba(236,19,19,0.05);
+        --dsw-alias-label-dimmed:rgb(225,229,238); --dsw-alias-label-primary:rgb(15,17,21);
+        --dsw-alias-label-primary-foreground:rgb(255,255,255);
+        --dsw-alias-label-secondary:rgb(97,102,107); --dsw-alias-label-tertiary:rgb(129,133,140);
+        --dsw-alias-link:rgb(65,118,230); --dsw-alias-markdown-code-block:rgb(249,250,251);
+        --dsw-alias-markdown-inline-code:rgb(250,250,250);
+        --dsw-alias-state-business-primary:rgb(65,118,230);
+        --dsw-alias-state-business-tertiary:rgb(228,237,253);
+        --dsw-alias-state-done-primary:rgb(124,58,237); --dsw-alias-state-error-primary:rgb(236,19,19);
+        --dsw-alias-state-success-primary:rgb(34,197,94); --dsw-alias-state-warn-label:rgb(221,134,41);
+        --dsw-alias-state-warn-tertiary:rgb(254,245,231);
+        --dsw-elevation-stroke-color:var(--dsw-alias-border-l4); --dsh-scrollbar-thumb:rgb(229,229,229);
+        --dsh-scrollbar-thumb-hover:rgb(212,212,212); }
+      .wb-root[data-theme="dark"] { color-scheme:dark;
+        --dsw-alias-bg-base:rgb(21,21,23); --dsw-alias-bg-layer-1:rgb(35,35,36);
+        --dsw-alias-bg-layer-2:rgb(44,44,46); --dsw-alias-bg-layer-3:rgb(53,54,56);
+        --dsw-alias-bg-mask-1:rgba(0,0,0,0.5); --dsw-alias-bg-module-platform:rgb(53,54,56);
+        --dsw-alias-border-l1:rgba(255,255,255,0.06); --dsw-alias-border-l2:rgba(255,255,255,0.12);
+        --dsw-alias-border-l3:rgba(255,255,255,0.16); --dsw-alias-border-l4:rgba(255,255,255,0.2);
+        --dsw-alias-brand-primary:rgb(249,250,251);
+        --dsw-alias-button-ghost-active-border:rgb(129,133,140);
+        --dsw-alias-button-ghost-active-fill:rgb(67,69,74);
+        --dsw-alias-button-primary-dimmed:rgb(67,69,74);
+        --dsw-alias-button-primary-fill:rgb(249,250,251);
+        --dsw-alias-button-primary-hover:rgb(235,238,242); --dsw-alias-file-diff-added-bg:rgb(31,49,36);
+        --dsw-alias-file-diff-added-gutter:rgb(19,32,22);
+        --dsw-alias-file-diff-added-marker:rgb(65,201,119);
+        --dsw-alias-file-diff-deleted-bg:rgb(60,31,27);
+        --dsw-alias-file-diff-deleted-gutter:rgb(40,19,14);
+        --dsw-alias-file-diff-deleted-marker:rgb(250,66,62);
+        --dsw-alias-interactive-bg-active:rgba(255,255,255,0.14);
+        --dsw-alias-interactive-bg-hover:rgba(255,255,255,0.08);
+        --dsw-alias-interactive-bg-hover-danger:rgba(242,90,90,0.15);
+        --dsw-alias-label-dimmed:rgb(67,69,74); --dsw-alias-label-primary:rgb(249,250,251);
+        --dsw-alias-label-primary-foreground:rgb(15,17,21);
+        --dsw-alias-label-secondary:rgb(207,211,214); --dsw-alias-label-tertiary:rgb(173,178,184);
+        --dsw-alias-link:rgb(122,170,255); --dsw-alias-markdown-code-block:rgb(27,27,28);
+        --dsw-alias-markdown-inline-code:rgb(41,41,41);
+        --dsw-alias-state-business-primary:rgb(122,170,255);
+        --dsw-alias-state-business-tertiary:rgb(52,65,91);
+        --dsw-alias-state-done-primary:rgb(167,139,250); --dsw-alias-state-error-primary:rgb(242,90,90);
+        --dsw-alias-state-success-primary:rgb(34,197,94); --dsw-alias-state-warn-label:rgb(221,134,41);
+        --dsw-alias-state-warn-tertiary:rgb(39,36,31);
+        --dsw-elevation-stroke-color:var(--dsw-alias-border-l4); --dsh-scrollbar-thumb:rgb(60,60,61);
+        --dsh-scrollbar-thumb-hover:rgb(84,85,87); }
       @media (prefers-reduced-motion: reduce) {
         .wb-root *, .wb-root *::before, .wb-root *::after {
           transition-duration:0.01ms !important; animation-duration:0.01ms !important;
@@ -2754,13 +2711,10 @@
          40 would read as a button, not a count. */
       @media (max-width:560px) {
         .wb-row { min-height:40px; }
-        .wb-subtab { min-height:40px; }
-        /* The room's five tabs are the same kind of control and were the one
-           group left at their 36px desk height. The hit pad that widens them
-           lives in the room-nav block above, where the 20px phone gap it fills
-           is defined; repeating a 6px pad here would win and leave a dead
-           strip in the middle of every gap again. */
-        .wb-room-tab { min-height:40px; position:relative; }
+        .wb-subtab { height:40px; }
+        /* The room's tabs are the same kind of control: 30px at a desk, 40px
+           for a thumb. */
+        .wb-room-tab { height:40px; }
         /* A thumb gets the full 40 on the plan disclosure too; the desk's
            negative vertical margins would let this box overlap the revision
            above it, so on a phone the row grows instead. */
@@ -2793,14 +2747,13 @@
         .wb-modal { max-height:calc(100vh - 32px); padding-top:0; padding-bottom:0;
           scroll-padding-bottom:184px; }
         .wb-modal:not(.wb-palette) > .wb-modal-head { position:sticky; top:0; z-index:2;
-          margin:0 -18px; padding:16px 18px 10px; background:var(--wb-surface);
+          margin:0 -24px; padding:16px 24px 10px; background:var(--dsw-alias-bg-layer-2,#ffffff);
           border-bottom:0.5px solid var(--wb-line); }
         .wb-modal > .wb-modal-actions { position:sticky; bottom:0; z-index:2;
-          margin:0 -18px; padding:12px 18px calc(12px + env(safe-area-inset-bottom));
-          background:var(--wb-surface); border-top:0.5px solid var(--wb-line); }
-        .wb-modal > .wb-modal-actions.wb-discard { background:var(--wb-surface);
-          background-image:linear-gradient(var(--wb-accent-soft),var(--wb-accent-soft));
-          border-top:0.5px solid var(--wb-accent); }
+          margin:0 -24px; padding:12px 24px calc(12px + env(safe-area-inset-bottom));
+          background:var(--dsw-alias-bg-layer-2,#ffffff); border-top:0.5px solid var(--wb-line); }
+        .wb-modal > .wb-modal-actions.wb-discard { background:var(--wb-warn-tertiary);
+          border-top:0.5px solid color-mix(in srgb, var(--wb-warn) 40%, transparent); }
         .wb-modal > :first-child:not(.wb-modal-head) { margin-top:18px; }
       }
       /* Touch sizing follows the finger, not the width. A phone held sideways
