@@ -1,0 +1,337 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { withWorkbench, readyItem } from './fixtures.js'
+
+const revisionOf = (service, id) => service.getWorkItem(id).workItem.revision
+const verifyAll = (service, id) => {
+  let detail = service.getWorkItem(id)
+  for (const criterion of detail.workItem.acceptanceCriteria) {
+    detail = service.getWorkItem(id)
+    service.verifyCriterion({
+      id,
+      criterionId: criterion.id,
+      status: 'passed',
+      note: 'checked',
+      expectedRevision: detail.workItem.revision,
+    }, 'human:local')
+  }
+}
+
+test('a run has one reviewable delivery; the rest is evidence', () => {
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, { title: 'One delivery' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    drain()
+
+    const artifacts = service.getWorkItem(item.id).artifacts
+    const primaries = artifacts.filter((artifact) => artifact.role === 'primary')
+    assert.equal(primaries.length, 1, 'exactly one delivery carries the decision')
+    assert.ok(artifacts.filter((artifact) => artifact.role === 'receipt').length >= 1)
+    assert.ok(artifacts.every((artifact) => artifact.role !== undefined))
+
+    const evidence = artifacts.find((artifact) => artifact.role !== 'primary')
+    assert.throws(
+      () => service.acceptDeliverable({ id: evidence.id }, 'human:local'),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'not_primary_deliverable',
+    )
+    assert.throws(
+      () => service.requestChanges({
+        id: item.id,
+        expectedRevision: revisionOf(service, item.id),
+        artifactId: evidence.id,
+        note: 'look closer',
+      }, 'human:local'),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'not_primary_deliverable',
+    )
+  })
+})
+
+test('an accepted gate holds a queued dependent until the prerequisite is accepted', () => {
+  withWorkbench(({ service, drain }) => {
+    const a = readyItem(service, { title: 'Prerequisite' })
+    const b = readyItem(service, { title: 'Dependent' })
+    service.addDependency({
+      workItemId: b.id,
+      dependsOnId: a.id,
+      expectedRevision: b.revision,
+      gate: 'accepted',
+    })
+    service.transition({
+      id: b.id, to: 'queued', expectedRevision: revisionOf(service, b.id),
+    }, 'human:local')
+
+    // Queued is not executable while the edge is open.
+    assert.equal(service.dispatch({ limit: 10 }).claimed, 0)
+    const held = service.getWorkItem(b.id)
+    assert.equal(held.workItem.status, 'queued')
+    assert.ok(held.events.some((event) => event.type === 'work_item.dispatch_held'))
+    assert.throws(
+      () => service.startRun({ workItemId: b.id }, 'human:local'),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'dependencies_unmet',
+    )
+
+    service.transition({
+      id: a.id, to: 'queued', expectedRevision: revisionOf(service, a.id),
+    }, 'human:local')
+    drain()
+    verifyAll(service, a.id)
+    assert.equal(service.getWorkItem(b.id).workItem.status, 'queued', 'a completed run is not an accepted delivery')
+
+    const primary = service.getWorkItem(a.id).artifacts.find((artifact) => artifact.role === 'primary')
+    const accepted = service.acceptDeliverable({ id: primary.id, note: 'good' }, 'human:local')
+    assert.equal(accepted.completed, true)
+    assert.equal(service.getWorkItem(a.id).workItem.status, 'completed')
+
+    drain()
+    assert.ok(['in_progress', 'awaiting_review'].includes(service.getWorkItem(b.id).workItem.status),
+      'the dependent was released and ran')
+    assert.ok(service.getWorkItem(b.id).events.some((event) => event.type === 'run.started'))
+  })
+})
+
+test('verifying the last criterion after accepting the delivery completes the task', () => {
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, { title: 'Close on the last verdict' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+
+    const detail = service.getWorkItem(item.id)
+    assert.equal(detail.workItem.status, 'awaiting_review')
+    const primary = detail.artifacts.find((artifact) => artifact.role === 'primary')
+    // The delivery decision can land first; it does not complete a rubric that
+    // still has unjudged criteria.
+    const accepted = service.acceptDeliverable({ id: primary.id, complete: false }, 'human:local')
+    assert.equal(accepted.completed, false)
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'awaiting_review')
+
+    // The last verdict closes the task, whichever half the reviewer does last.
+    const criterion = detail.workItem.acceptanceCriteria[0]
+    service.verifyCriterion({
+      id: item.id,
+      criterionId: criterion.id,
+      status: 'passed',
+      expectedRevision: service.getWorkItem(item.id).workItem.revision,
+    }, 'human:local')
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'completed')
+  })
+})
+
+test('a passing rubric does not complete a task whose delivery is unread', () => {
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, { title: 'Read before closing' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+
+    verifyAll(service, item.id)
+    const detail = service.getWorkItem(item.id)
+    assert.equal(detail.workItem.status, 'awaiting_review', 'the rubric alone is not a delivery decision')
+    const primary = detail.artifacts.find((artifact) => artifact.role === 'primary')
+    assert.equal(primary.reviewStatus, 'pending')
+
+    const accepted = service.acceptDeliverable({ id: primary.id }, 'human:local')
+    assert.equal(accepted.completed, true)
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'completed')
+  })
+})
+
+test('an artifact gate releases the dependent as soon as the prerequisite delivers', () => {
+  withWorkbench(({ service, drain }) => {
+    const a = readyItem(service, { title: 'Produces output' })
+    const b = readyItem(service, { title: 'Consumes output' })
+    service.addDependency({
+      workItemId: b.id,
+      dependsOnId: a.id,
+      expectedRevision: b.revision,
+      gate: 'artifact',
+      inputs: ['primary'],
+    })
+    service.transition({ id: b.id, to: 'queued', expectedRevision: revisionOf(service, b.id) }, 'human:local')
+    service.transition({ id: a.id, to: 'queued', expectedRevision: revisionOf(service, a.id) }, 'human:local')
+
+    drain()
+    const aDetail = service.getWorkItem(a.id)
+    assert.equal(aDetail.workItem.status, 'awaiting_review')
+    assert.ok(aDetail.artifacts.some((artifact) => artifact.role === 'primary'))
+    // The delivery exists even though nobody accepted it yet.
+    assert.ok(['in_progress', 'awaiting_review'].includes(service.getWorkItem(b.id).workItem.status))
+    assert.ok(service.getWorkItem(b.id).events.some((event) => event.type === 'run.started'))
+
+    const dependency = service.getWorkItem(b.id).dependencies[0]
+    assert.equal(dependency.gate, 'artifact')
+    assert.deepEqual(dependency.inputs, ['primary'])
+    assert.equal(dependency.met, true)
+  })
+})
+
+test('a chain creates child nodes and gated edges in one plan revision', () => {
+  withWorkbench(({ service }) => {
+    const root = readyItem(service, { title: 'Root' })
+    const applied = service.applyPlan({
+      id: root.id,
+      expectedRevision: root.revision,
+      summary: 'Ship in two follow-up steps',
+      patch: {
+        chain: {
+          nodes: [
+            { key: 'n1', title: 'Draft the release note' },
+            { key: 'n2', title: 'Publish the release note' },
+          ],
+          edges: [
+            { from: 'self', to: 'n1', gate: 'accepted' },
+            { from: 'n1', to: 'n2', gate: 'artifact', inputs: ['primary'] },
+          ],
+        },
+      },
+    }, 'human:local')
+
+    assert.equal(applied.chain.nodes.length, 2)
+    assert.equal(applied.chain.edges.length, 2)
+    const items = service.listWorkItems({ limit: 50 })
+    const children = items.filter((item) => item.parentId === root.id)
+    assert.equal(children.length, 2)
+    assert.deepEqual(children.map((item) => item.title).sort(),
+      ['Draft the release note', 'Publish the release note'])
+    const n1 = children.find((item) => item.title === 'Draft the release note')
+    const n2 = children.find((item) => item.title === 'Publish the release note')
+
+    const n1Detail = service.getWorkItem(n1.id)
+    assert.equal(n1Detail.dependencies[0].id, root.id)
+    assert.equal(n1Detail.dependencies[0].gate, 'accepted')
+    assert.equal(n1Detail.dependencies[0].met, false)
+    const n2Detail = service.getWorkItem(n2.id)
+    assert.equal(n2Detail.dependencies[0].id, n1.id)
+    assert.equal(n2Detail.dependencies[0].gate, 'artifact')
+    assert.deepEqual(n2Detail.dependencies[0].inputs, ['primary'])
+
+    const graph = service.dependencyGraph()
+    const edge = graph.edges.find((entry) => entry.workItemId === n1.id && entry.dependsOnId === root.id)
+    assert.equal(edge.gate, 'accepted')
+  })
+})
+
+test('a brief outside the workspace stops for a mount and requeues when it is added', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'dsh-wb-outside-'))
+  writeFileSync(join(outside, 'notes.txt'), 'outside the workspace')
+  try {
+    withWorkbench(({ service, drain }) => {
+      const item = readyItem(service, {
+        title: `Read ${outside}`,
+        objective: `Summarize ${join(outside, 'notes.txt')}`,
+      })
+      service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+
+      // Queued is fine; starting is where the missing mount is discovered.
+      drain()
+      const blocked = service.getWorkItem(item.id)
+      assert.equal(blocked.workItem.status, 'awaiting_input')
+      assert.match(blocked.workItem.waitingReason, /^workspace_scope::/)
+      assert.ok(blocked.events.some((event) => event.type === 'work_item.workspace_scope_blocked'))
+      assert.ok(!blocked.events.some((event) => event.type === 'run.started'))
+
+      const saved = service.updateWorkItem({
+        id: item.id,
+        expectedRevision: blocked.workItem.revision,
+        patch: { mounts: [outside] },
+      }, 'human:local')
+      assert.equal(saved.status, 'queued')
+      const detail = service.getWorkItem(item.id)
+      assert.ok(detail.events.some((event) => event.type === 'work_item.workspace_scope_cleared'))
+
+      drain()
+      assert.ok(['in_progress', 'awaiting_review'].includes(service.getWorkItem(item.id).workItem.status))
+      assert.ok(service.getWorkItem(item.id).events.some((event) => event.type === 'run.started'))
+    })
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('paths inside the workspace do not need a mount', () => {
+  withWorkbench(({ service, drain, dir }) => {
+    const item = readyItem(service, {
+      title: 'Read the local notes',
+      objective: `Summarize ${join(dir, 'notes.txt')}`,
+    })
+    writeFileSync(join(dir, 'notes.txt'), 'inside')
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+    assert.ok(['in_progress', 'awaiting_review'].includes(service.getWorkItem(item.id).workItem.status))
+  })
+})
+
+test('a path that only appears inside a URL is not a read request', () => {
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, {
+      title: 'Review https://example.test/Users/you/Downloads',
+      objective: 'Read the linked page, not the local directory with the same suffix.',
+    })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+    assert.ok(['in_progress', 'awaiting_review'].includes(service.getWorkItem(item.id).workItem.status))
+  })
+})
+
+test('workspace policy is stored and task mounts are explicit and read-only', () => {
+  withWorkbench(({ service }) => {
+    const saved = service.updateWorkspacePolicy({
+      policy: {
+        readRoots: ['/tmp/read-a', '/tmp/read-b'],
+        writeRoots: [],
+        network: 'none',
+        maxAutonomy: 'assisted',
+      },
+    }, 'human:local')
+    assert.deepEqual(saved.policy.readRoots, ['/tmp/read-a', '/tmp/read-b'])
+    assert.equal(saved.policy.network, 'none')
+
+    const settings = service.settings()
+    assert.equal(settings.workspace.policy.maxAutonomy, 'assisted')
+    assert.equal(settings.workspace.policy.network, 'none')
+
+    const item = readyItem(service, { title: 'Cross-workspace read' })
+    const updated = service.updateWorkItem({
+      id: item.id,
+      expectedRevision: item.revision,
+      patch: { mounts: ['/Users/example/Downloads'] },
+    }, 'human:local')
+    assert.deepEqual(updated.mounts, [{ path: '/Users/example/Downloads', mode: 'read' }])
+    assert.equal(service.getWorkItem(item.id).workItem.mounts[0].mode, 'read')
+
+    assert.throws(
+      () => service.updateWorkItem({
+        id: item.id,
+        expectedRevision: updated.revision,
+        patch: { mounts: [{ path: '/tmp/x', mode: 'write' }] },
+      }, 'human:local'),
+      (error) => error.code === 'VALIDATION',
+    )
+  })
+})
+
+test('a new task starts at the workspace default autonomy unless it says otherwise', () => {
+  withWorkbench(({ service }) => {
+    service.updateWorkspacePolicy({ policy: { defaultAutonomy: 'bounded_auto' } }, 'human:local')
+    const inherited = readyItem(service, { title: 'Inherits the default' })
+    assert.equal(inherited.autonomy, 'bounded_auto', 'the default is where a new task starts')
+
+    const explicit = readyItem(service, { title: 'Chooses its own', autonomy: 'manual' })
+    assert.equal(explicit.autonomy, 'manual', 'an explicit choice wins over the default')
+
+    // The default is still a ceiling's subject: it cannot raise it.
+    service.updateWorkspacePolicy({ policy: { maxAutonomy: 'manual' } }, 'human:local')
+    const capped = readyItem(service, { title: 'Capped at run time' })
+    assert.equal(capped.autonomy, 'bounded_auto')
+    assert.equal(service.settings().workspace.policy.maxAutonomy, 'manual')
+
+    service.updateWorkspacePolicy({ policy: { defaultAutonomy: null } }, 'human:local')
+    assert.equal(readyItem(service, { title: 'Back to assisted' }).autonomy, 'assisted')
+
+    assert.throws(
+      () => service.updateWorkspacePolicy({ policy: { defaultAutonomy: 'yolo' } }, 'human:local'),
+      (error) => error.code === 'VALIDATION',
+    )
+  })
+})

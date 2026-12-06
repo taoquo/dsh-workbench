@@ -1,0 +1,81 @@
+{
+  "id": "feature",
+  "version": "2",
+  "title": "Feature",
+  "description": "Plan, build, self-check and hand off a software change.",
+  "stages": [
+    {
+      "id": "plan",
+      "title": "Plan the change",
+      "agentProfile": "engineer",
+      "objective": "Name the files, the behaviour change, and the test that proves it.",
+      "capabilities": [
+        "read",
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "shape-work-item",
+      "principles": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        11
+      ]
+    },
+    {
+      "id": "implement",
+      "title": "Implement",
+      "agentProfile": "engineer",
+      "objective": "Make the smallest coherent change that satisfies the plan.",
+      "capabilities": [
+        "write",
+        "edit",
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "implement-feature",
+      "principles": [
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "id": "self-check",
+      "title": "Self-check",
+      "agentProfile": "engineer",
+      "objective": "Run the tests and the real path; record commands and output.",
+      "capabilities": [
+        "read",
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "verify-behavior",
+      "principles": [
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "id": "handoff",
+      "title": "Hand off",
+      "agentProfile": "engineer",
+      "objective": "Summarise the diff, evidence, risks and anything left unverified.",
+      "capabilities": [
+        "write"
+      ],
+      "protectedActions": [],
+      "playbook": "handoff-brief",
+      "principles": [
+        21,
+        23,
+        24
+      ]
+    }
+  ]
+}

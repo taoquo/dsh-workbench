@@ -1,0 +1,37 @@
+# Workbench bundle.
+#
+# One server plugin: domain store (SQLite), HTTP query/command API, model tools,
+# and the methodology skill provider. The browser half is declared by
+# `dsh.client` in package.json and loads client.js.
+- insert:
+    - id: workbench
+      name: 'dsh-workbench'
+      # One real DSH agent per stage. A run is refused when this host cannot
+      # create agents, rather than started on the local simulator. Stages may
+      # use read-only web tools by default; file and command tools are granted
+      # only to a stage whose manifest says it may use them, and only inside a
+      # worktree the run owns.
+      config:
+        runtime: dsh
+        # Read-only tools. A stage runs unattended: an approval-requiring tool
+        # would park the turn forever. `read`/`glob`/`grep`/`read_image` let it
+        # check the workspace and the two web tools check current public
+        # facts. `workbench_file_info` is deliberately not here: it stats any
+        # absolute path, and a stage has no business probing outside its roots.
+        # The Web surface disables the global tool packages and hands them to
+        # each session through an Agent preset, so every stage mounts the
+        # profile default preset (pin one with `agentPreset: standard`) before
+        # this allowlist is applied.
+        runtimeTools: [read, glob, grep, read_image, workbench_web_search, workbench_web_fetch]
+        # The host's file and command tools. Candidates only: the stage needs
+        # the `edit` / `execute` capability and a worktree before either class
+        # is granted, and a name this host does not expose is dropped.
+        writableTools: [write, edit, apply_patch, str_replace_editor]
+        shellTools: [bash]
+        # One attached file, at most.
+        maxAttachmentBytes: 10485760
+        # A brief is enough to start: when no criteria are supplied the
+        # workbench drafts them, and a task that becomes ready is queued
+        # without a second click.
+        autoCriteria: true
+        autoDispatch: true

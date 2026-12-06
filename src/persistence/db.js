@@ -1,0 +1,126 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { migrate, SCHEMA_VERSION } from './migrations.js'
+import { integrityOf } from './integrity.js'
+import { applyPendingRestore } from './store-recovery.js'
+
+/** What the integrity check said when each connection was opened. */
+const health = new WeakMap()
+
+/**
+ * Whether the store behind a connection may be used. A connection that was not
+ * opened by `openDatabase` has not been checked and counts as healthy.
+ */
+export function storeHealth(db) {
+  return health.get(db) ?? { ok: true, result: 'ok', checkedAt: null, restore: null }
+}
+
+/**
+ * Open the Workbench database.
+ *
+ * WAL keeps readers from blocking the agent loop's short writes. The busy
+ * timeout covers the one supported multi-process case (the desktop app and a
+ * `dsh web` instance sharing $DSH_HOME); there is still exactly one writer at
+ * a time, enforced by SQLite.
+ *
+ * A staged restore is carried out first, while nothing has the file open. Then
+ * the store is checked: one that fails is still opened and returned, so the
+ * caller can say so, but nothing is migrated on it and it must not be written
+ * to. `storeHealth(db)` is how the caller asks.
+ */
+export function openDatabase(dbPath) {
+  mkdirSync(dirname(dbPath), { recursive: true })
+  const restore = applyPendingRestore(dbPath)
+  const db = new DatabaseSync(dbPath)
+  const checkedAt = new Date().toISOString()
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    db.exec('PRAGMA journal_mode = WAL')
+    db.exec('PRAGMA foreign_keys = ON')
+    db.exec('PRAGMA synchronous = NORMAL')
+    const check = integrityOf(db)
+    if (!check.ok) {
+      health.set(db, { ...check, checkedAt, restore })
+      return db
+    }
+  } catch (error) {
+    const result = error instanceof Error ? error.message : String(error)
+    health.set(db, { ok: false, result, checkedAt, restore })
+    return db
+  }
+  // A store written by a newer plugin is not a damaged one, and a migration
+  // that fails leaves the store as it was: both are refusals the caller has to
+  // see, not a health record.
+  migrate(db)
+  health.set(db, { ok: true, result: 'ok', checkedAt, restore })
+  return db
+}
+
+/** How deep each connection is inside `transaction`. */
+const depth = new WeakMap()
+
+/**
+ * Run `fn` inside one short write transaction. Never put model calls, file
+ * downloads, or other long IO inside — this runs on the harness process.
+ *
+ * A call made while this connection is already inside a transaction joins
+ * that transaction: SQLite has no nested transactions, and a savepoint would
+ * still commit into the outer one. The outermost caller commits, or rolls
+ * everything back.
+ */
+export function transaction(db, fn) {
+  const current = depth.get(db) ?? 0
+  if (current > 0) {
+    // A nested call gets a savepoint: its writes are part of the outer
+    // transaction, and an error inside it undoes its own writes and nothing
+    // else. That is what lets a caller try something that may fail, record
+    // the failure, and commit the record without the half-finished attempt.
+    const name = `wb_sp_${current}`
+    db.exec(`SAVEPOINT ${name}`)
+    depth.set(db, current + 1)
+    try {
+      const value = fn()
+      db.exec(`RELEASE ${name}`)
+      return value
+    } catch (error) {
+      try {
+        db.exec(`ROLLBACK TO ${name}`)
+        db.exec(`RELEASE ${name}`)
+      } catch {
+        // A rollback failure must not mask the original error.
+      }
+      throw error
+    } finally {
+      depth.set(db, current)
+    }
+  }
+  db.exec('BEGIN IMMEDIATE')
+  depth.set(db, 1)
+  try {
+    const value = fn()
+    db.exec('COMMIT')
+    return value
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      // A rollback failure must not mask the original error.
+    }
+    throw error
+  } finally {
+    depth.set(db, 0)
+  }
+}
+
+export function databaseInfo(db, dbPath) {
+  const journal = db.prepare('PRAGMA journal_mode').get()
+  const userVersion = db.prepare('PRAGMA user_version').get()
+  return {
+    path: dbPath,
+    schemaVersion: Number(userVersion?.user_version ?? 0),
+    expectedSchemaVersion: SCHEMA_VERSION,
+    journalMode: journal?.journal_mode ?? 'unknown',
+    foreignKeys: Number(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys ?? 0) === 1,
+  }
+}

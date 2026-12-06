@@ -1,0 +1,224 @@
+# Release Notes and Operations
+
+Version **0.2.0**, schema **v12**, verified against DSH `0.2.2-rc.5` (profile
+`web`). Evidence for every claim here is in
+[VERIFICATION.md](VERIFICATION.md).
+
+## 1. What changed in 0.2.0
+
+| Area | Before (0.1.0) | Now |
+|---|---|---|
+| Execution | outbox rows written and left `pending` | outbox dispatcher + runtime port + assignment lifecycle + boot recovery |
+| Workflow | tasks moved by hand | 6 manifests and a deterministic router; runs with stage progress |
+| Governance | completion needed verified criteria | plus execution grants, human-only approvals bound to an action hash, and verification runs where agent verdicts are evidence only; a closed task refuses new verdicts until it is reopened, and an auto review is applied only while the task is in review |
+| UI | 总览 / 任务 / 待审查 / 设置 | adds 看板, run/stage progress, approval actions, verification records, runtime adapters, outbox counters, backup |
+| Schema | v1 | v12 (`ALTER TABLE` migrations, new tables and indexes, see §4) |
+| Tests | 27 | 540, including a seeded property walk, chaos/backoff, backup, staged restore and restart |
+
+## 2. Backup
+
+```bash
+curl -s -X POST -H 'content-type: application/json' -d '{}' \
+  http://127.0.0.1:3080/workbench/api/commands/backup
+```
+
+```json
+{ "ok": true, "value": { "path": "~/.dsh/workbench/backups/workbench-2026-12-06T09-15-42.318Z-4821-0001.sqlite",
+                         "size": 266240, "at": "2026-12-06T09:15:42.318Z", "pruned": 0 } }
+```
+
+The copy is made with `VACUUM INTO`, so it is a self-contained database with the
+WAL already folded in — a plain `cp` of a live WAL store is not a valid backup.
+The 设置 tab has a 立即备份 button that calls the same command. On a host with a
+`connection` service the `curl` form above answers `401 UNAUTHORIZED` — a
+terminal has no browser session — so there the button is the way to take a
+backup ([COMPATIBILITY.md](COMPATIBILITY.md) §7).
+
+The file name carries the millisecond, the process id and a counter, so two
+backups taken in the same millisecond are still two files. Only the newest ten
+are kept, and `pruned` says how many older ones this backup removed.
+`GET /queries/backups` lists them, newest first.
+
+Verify a backup before relying on it:
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1]);console.log(db.prepare('PRAGMA integrity_check').get());console.log(db.prepare('PRAGMA user_version').get())" ~/.dsh/workbench/backups/workbench-2026-12-06T09-15-42.318Z-4821-0001.sqlite
+```
+
+## 3. Restore
+
+A restore never touches the store that is running. It is staged, and the next
+start of the host carries it out.
+
+1. Stage a backup by name (`GET /queries/backups` lists them, newest first):
+
+   ```bash
+   curl -s -X POST -H 'content-type: application/json' \
+     -d '{"name":"workbench-2026-12-06T09-15-42.318Z-4821-0001.sqlite"}' \
+     http://127.0.0.1:3080/workbench/api/commands/restore
+   ```
+
+   The command takes a person. The name must be a file in the store's
+   `backups` directory, and the backup is opened read-only and checked: its
+   integrity check passes, it has the workbench tables, and its schema is not
+   newer than this plugin's. Anything else is refused with the reason and
+   nothing is staged. On success a marker is written beside the store
+   (`workbench.sqlite.restore`) and the answer says `restartRequired: true`.
+   There is no settings form for this yet, and on a host with a `connection`
+   service the `curl` form answers `401 UNAUTHORIZED` like the backup command.
+2. Restart the host. Before the store is opened, the marker is honoured: the
+   current file is moved aside to `workbench.sqlite.replaced-<stamp>` together
+   with its `-wal` and `-shm` files, and the backup takes its place. A backup
+   that no longer passes the check is dropped rather than kept as a boot loop.
+3. Check `GET /workbench/api/queries/integrity` → `{"ok":true,"result":"ok"}`,
+   then `GET /queries/settings` for the schema version and row counts. The
+   store that was replaced is still there, beside the new one.
+
+A store that cannot be opened at all — it is not a database, or its integrity
+check fails — still loads the plugin: only `/health`, `/queries/integrity`,
+`/queries/backups` and `/commands/restore` answer, so the same restore is the
+way out. `tests/release.test.js` performs the equivalent in-process: it writes a
+backup, stages it, reopens the store and compares rows.
+
+## 4. Upgrade and rollback
+
+Migrations are versioned by `PRAGMA user_version`. Each one runs
+once, in order, inside its own transaction; a failing step rolls back and stops
+the boot rather than leaving a half-migrated store.
+
+| Version | What it adds |
+|---|---|
+| v1 | the core domain: workspace, project, work item, dependency, event, outbox, and the orchestration and governance tables |
+| v2 | stage runs; assignment, approval, verification and outbox columns |
+| v3 | board ordering, artifact content and review, plan revisions, project context / knowledge / decisions, notification state, saved views |
+| v4 | delivery roles, dependency gates and inputs, task mounts, workspace policy |
+| v5 | `waiting_since` |
+| v6 | queued and steered work-item commands |
+| v7 | external triggers |
+| v8 | command delivery state, run attribution, the trigger-run ledger, wakeup rule state |
+| v9 | run workspaces (worktrees), the unified activity stream, diff review comments |
+| v10 | the `commit_failed` run-workspace state and the outbox lease (`claimed_at`, `claimed_by`, `lease_until`) |
+| v11 | read-model indexes: a task's runs, runs by status, assignments by run, item and profile, events by aggregate and by type, artifacts by assignment and run, the outbox in order |
+| v12 | drops two columns nothing reads: `workspace.config_json` and `notification_snooze.created_at` |
+
+v12 is the one migration that removes anything: two columns that were written
+and never read. Everything else is added. An older plugin refuses a newer store
+outright (see below), so rollback means restoring a backup taken before the
+upgrade, not downgrading the code in place.
+
+### A store newer than the plugin
+
+Opening a store whose `user_version` is **higher** than the plugin's
+`SCHEMA_VERSION` is refused, never migrated down. The older code does not know
+the newer columns, so it would read them as absent and write rows the newer
+plugin cannot read back. `openDatabase()` throws before it changes anything:
+
+```
+Error: workbench store schema v13 is newer than this plugin supports (v12); upgrade the plugin or restore a backup
+  code: 'ERR_WORKBENCH_STORE_TOO_NEW'
+```
+
+Nothing is written — no table is created and the version is left as it was — so
+the store is exactly as the newer plugin left it. The operator has two choices:
+install the plugin version that wrote the store, or restore a backup taken
+before the upgrade (§3). `GET /queries/settings` is not available in that
+state, because the host never gets a service; the message above is the whole
+diagnosis. `tests/persistence.test.js` pins both halves: a v1 store migrates up
+to `SCHEMA_VERSION` with its rows intact, and a store one version ahead is
+refused with that code.
+
+To roll back:
+
+1. Stop the host.
+2. Replace `workbench.sqlite` with the pre-upgrade backup (§3).
+3. Install the previous bundle version into the profile and start again.
+
+## 5. Operational configuration
+
+Configuration is the plugin's bundle config object (`cordis.patch.yml` / profile
+`dsh.profile.bundles` entry), resolved by `src/config.js`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `runtime` | `local` | `local` (deterministic, no model) or `dsh` (adapter enabled; it still reports unavailable until a session factory is wired) |
+| `runtimeStepMs` | `900` | delay between a stage's simulated steps in the local runtime; `0` in tests |
+| `runtimeTimeoutMs` | `900000` | how long one `dsh` stage, or one fan-out slice, may run before its agent is given up on |
+| `dispatcherIntervalMs` | `1500` | outbox dispatcher tick |
+| `recoveryStaleMs` | `5000` | boot recovery treats a live assignment older than this with no session as lost |
+| `autoDispatch` | `true` | a task that reaches `ready` is queued without a manual drag |
+| `autoCriteria` | `true` | a brief drafts its acceptance criteria |
+| `criteriaDraftTimeoutMs` | `60000` | how long the drafting model may take before the deterministic fallback is used |
+| `autoReviewOnFinish` | `true` | a finished run gets a first independent review without anyone clicking |
+| `dbPath` / `workbenchDir` | `~/.dsh/workbench/…` | store location (honours `DSH_HOME`) |
+| `rootPath` | `~/.dsh` | store home: artifacts, attachments and backups live under it (honours `DSH_HOME`) |
+| `workspaceRoot` | `~/.dsh/workspace` | where a stage with no worktree of its own starts; never the store |
+| `worktreesDir` | `<workbenchDir>/worktrees` | where a writable run's worktree is created, one directory per run |
+| `scriptTimeoutMs` | `600000` | how long a worktree setup or cleanup script may run |
+| `maxBodyBytes` | `1048576` | request body cap (`/commands/attach-file` gets the envelope of the largest attachment instead) |
+| `maxAttachmentBytes` | `10485760` | size cap of one attachment |
+| `runtimeTools` | `[]` | read-class tools a stage may use; the bundle sets the read-only file, metadata and web tools |
+| `writableTools` | `[]` | host tools that change files; a stage gets them only with the `edit` capability and a worktree. A `workbench_*` name is never accepted here |
+| `shellTools` | `[]` | host tools that run commands; a stage gets them only with the `execute` capability and a worktree |
+| `agentPreset` | `""` | agent preset a stage mounts before narrowing its tools; empty is the profile default |
+| `stageModels` | `{}` | per-profile or per-stage model routes (`provider/model[/effort]`) |
+| `reviewModel` | `""` | the independent reviewer's model route; empty is the profile default, and the reviewer then says it is not independent |
+
+An unusable value is never fatal: it is replaced by the default and reported as
+a warning, and the plugin logs every warning when it starts. A path that is not
+absolute is refused, and the refusal names the key. When the configured runtime
+is unavailable, a run is refused with `runtime_unavailable` rather than started
+on another adapter.
+
+The workspace policy (设置 → 工作区与权限, or `POST /commands/update-workspace-policy`)
+carries `writeRoots`, which is the daily switch for writable execution: a run whose
+execution root is not covered by `writeRoots` runs read-only and says so. The same
+policy accepts `scripts: { setup, cleanup, envPassthrough }` for the scripts a
+worktree runs around its stages; those are API-only, there is no settings form for
+them yet.
+
+There is no environment switch to disable the dispatcher; `POST
+/commands/dispatch` drains it synchronously, which is what the tests use.
+
+Health checks, in order:
+
+```bash
+curl -s http://127.0.0.1:3080/workbench/api/health
+curl -s http://127.0.0.1:3080/workbench/api/queries/runtime
+curl -s http://127.0.0.1:3080/workbench/api/queries/integrity
+```
+
+`/health` is the one route a terminal can reach on a host with a `connection`
+service; the other two need the owner's browser session, so read them in 设置.
+
+## 6. Known limits
+
+1. **Authentication is the host's, not the workbench's.** On a host with a
+   `connection` service every route but `/health` and `/hooks/trigger` needs the
+   owner's signed browser session ([COMPATIBILITY.md](COMPATIBILITY.md) §7). On
+   a host without it, `/workbench/api` is loopback-only in intent but not
+   token-protected and the actor header (`x-workbench-actor`) is a claim a local
+   process can forge. Do not expose the port beyond loopback.
+2. **A stage is one model turn with an allowlist.** The `dsh` adapter creates a
+   real agent per stage and stores its assistant text as `deliverable.md`. A
+   read-only stage gets the configured read tools; a stage of a writable run may
+   also get the configured write and command tools, but only when its manifest
+   declares the capability and the run has a worktree. The prompt marks
+   unverified claims 「待确认」. The `local` adapter is the offline path.
+3. **Writable execution never merges and never pushes.** Accepting a diff commits
+   it on the run's branch (`workbench/<run-id>`); merging is a command a person
+   runs. A worktree with uncommitted changes, or a working tree no run claims,
+   is kept by the boot sweep and reported as a stray. A commit that keeps
+   failing leaves the accepted work in place, and the run stays in
+   `commit_failed` until a person retries it or gives the worktree up.
+4. **No dynamic planning.** A run follows the manifest of the chosen workflow;
+   the router's choice is deterministic and recorded.
+5. **One local user.** No per-user authorization, quotas or rate limits.
+6. **No task deletion.** Tasks are canceled/archived so the event log stays
+   complete; archived rows still appear under 全部状态.
+7. **Stale outbox rows are kept** as `skipped`/`failed` rather than deleted;
+   their counts are visible in 设置. `pruneOutbox` forgets delivered and skipped
+   rows after 30 days by default, but no route or timer calls it yet.
+8. **The panel is not restored after a reload** — this is host behaviour, see
+   [COMPATIBILITY.md](COMPATIBILITY.md) §3.
+9. **There is no restore form in the UI.** `POST /commands/restore` is the only
+   way to stage a restore (§3), and `pruneOutbox` has no route at all.

@@ -1,0 +1,79 @@
+{
+  "id": "shipping",
+  "version": "2",
+  "title": "Shipping",
+  "description": "Preflight, package, publish and announce a release.",
+  "stages": [
+    {
+      "id": "preflight",
+      "title": "Preflight",
+      "agentProfile": "release-manager",
+      "objective": "Confirm tests, changelog and rollback path; list blockers.",
+      "capabilities": [
+        "read",
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "verify-behavior",
+      "principles": [
+        6,
+        7,
+        8,
+        13
+      ]
+    },
+    {
+      "id": "package",
+      "title": "Package",
+      "agentProfile": "release-manager",
+      "objective": "Build the artifact and record its hash and version.",
+      "capabilities": [
+        "write",
+        "edit",
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "ship-release",
+      "principles": [
+        3,
+        14,
+        20
+      ]
+    },
+    {
+      "id": "publish",
+      "title": "Publish",
+      "agentProfile": "release-manager",
+      "objective": "Publish the package to its channel. This stage pauses for approval: the run waits in waiting_approval until a person approves the publish action.",
+      "capabilities": [
+        "publish"
+      ],
+      "protectedActions": [
+        "publish"
+      ],
+      "playbook": "request-approval",
+      "principles": [
+        16,
+        19
+      ]
+    },
+    {
+      "id": "announce",
+      "title": "Announce",
+      "agentProfile": "release-manager",
+      "objective": "Announce the release with version, highlights and known issues. This stage pauses for approval: the run waits in waiting_approval until a person approves the announce action.",
+      "capabilities": [
+        "announce"
+      ],
+      "protectedActions": [
+        "announce"
+      ],
+      "playbook": "request-approval",
+      "principles": [
+        21,
+        22,
+        23
+      ]
+    }
+  ]
+}

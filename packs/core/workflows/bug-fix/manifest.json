@@ -1,0 +1,77 @@
+{
+  "id": "bug-fix",
+  "version": "2",
+  "title": "Bug fix",
+  "description": "Reproduce, diagnose, fix and prove the fix.",
+  "stages": [
+    {
+      "id": "reproduce",
+      "title": "Reproduce",
+      "agentProfile": "engineer",
+      "objective": "Capture a minimal reproduction and its exact failure output.",
+      "capabilities": [
+        "read",
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "reproduce-bug",
+      "principles": [
+        12,
+        9,
+        10
+      ]
+    },
+    {
+      "id": "diagnose",
+      "title": "Diagnose",
+      "agentProfile": "engineer",
+      "objective": "Find the first point where reality diverges from intent; state the cause.",
+      "capabilities": [
+        "read",
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "diagnose-root-cause",
+      "principles": [
+        10,
+        12,
+        18
+      ]
+    },
+    {
+      "id": "fix",
+      "title": "Fix",
+      "agentProfile": "engineer",
+      "objective": "Change the cause, not the symptom; keep the reproduction green.",
+      "capabilities": [
+        "write",
+        "edit",
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "implement-feature",
+      "principles": [
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "id": "verify",
+      "title": "Verify",
+      "agentProfile": "engineer",
+      "objective": "Re-run the reproduction and the regression suite; record both outputs.",
+      "capabilities": [
+        "execute"
+      ],
+      "protectedActions": [],
+      "playbook": "verify-behavior",
+      "principles": [
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  ]
+}

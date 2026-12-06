@@ -1,0 +1,279 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { withWorkbench, readyItem } from './fixtures.js'
+import { createDshRuntime } from '../src/runtime/dsh.js'
+import { createGit } from '../src/application/git.js'
+import { createWorkspaceManager } from '../src/application/run-workspace.js'
+
+// The whole writable path against real git: a run that may change files gets
+// its own worktree, the stages write and run commands in it, the last stage
+// hands the diff to the review, accepting commits to the run's branch, and
+// closing the task removes the worktree and keeps the branch. Without git
+// there is nothing to test.
+const gitAvailable = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0
+const skip = gitAvailable ? false : 'git --version failed'
+
+const HOST_TOOLS = ['read', 'glob', 'grep', 'write', 'edit', 'bash']
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+/**
+ * A host whose agent does what a real one does in a writable stage: it writes
+ * files and runs a command in the directory its session was created in. Every
+ * host call the DSH runtime makes is answered the way the real host answers.
+ */
+function writingHost() {
+  const seen = { prompts: [], appended: [], cwds: [], restricted: [] }
+  const turns = new Map()
+  const agents = {
+    factory: {},
+    async create(options) {
+      const cwd = options.meta?.cwd
+      seen.cwds.push(cwd)
+      const messages = []
+      const events = []
+      const listeners = new Map()
+      let lastReply = ''
+      const session = {
+        get seq() { return events.length },
+        eventAt: (seq) => events[seq],
+        deriveMessages: () => [
+          ...messages,
+          { role: 'assistant', content: [{ type: 'text', text: lastReply }] },
+        ],
+        append(type, data) { seen.appended.push({ type, data, cwd }) },
+      }
+      const append = (type, data) => {
+        const event = { seq: events.length, type, data }
+        events.push(event)
+        for (const listener of [...(listeners.get('session/event') ?? [])]) listener(session, event)
+      }
+      const ctx = {
+        tools: {
+          schemas: () => HOST_TOOLS.map((name) => ({ name })),
+          restrict(filter) { seen.restricted.push(filter) },
+        },
+      }
+      await options.setup?.(ctx, { id: 'fake-agent' })
+      return {
+        agent: {
+          followup(message) {
+            messages.push(message)
+            seen.prompts.push(message)
+            const turn = (turns.get(cwd) ?? 0) + 1
+            turns.set(cwd, turn)
+            append('turn/start', { turn })
+            // The work of the stage, in the session's own directory.
+            writeFileSync(join(cwd, `stage-${turn}.txt`), `written by turn ${turn}\n`)
+            if (turn === 2) {
+              appendFileSync(join(cwd, 'README.md'), 'changed by the agent\n')
+              mkdirSync(join(cwd, 'src'), { recursive: true })
+              writeFileSync(join(cwd, 'src', 'added.js'), 'export const added = true\n')
+            }
+            if (turn === 3) {
+              const command = 'echo made-by-shell > shell-made.txt'
+              spawnSync('sh', ['-c', command], { cwd })
+              append('tool/call', { turn, step: 1, callId: `call_${turn}`, name: 'bash', arguments: JSON.stringify({ command }) })
+              append('tool/result', {
+                turn, step: 1, callId: `call_${turn}`,
+                message: { role: 'tool', name: 'bash', callId: `call_${turn}`, content: [{ type: 'text', text: '' }] },
+              })
+            }
+            lastReply = `第 ${turn} 阶段完成`
+            append('assistant/message', { turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: lastReply }] } })
+            append('turn/end', { turn, reason: 'end_turn' })
+          },
+          whenIdle: () => Promise.resolve(),
+          cancel() {},
+          model: { current: () => ({ provider: 'fake', model: 'fake-model' }) },
+          session,
+          ctx: {
+            on(type, listener) {
+              const ofType = listeners.get(type) ?? new Set()
+              ofType.add(listener)
+              listeners.set(type, ofType)
+              return () => ofType.delete(listener)
+            },
+          },
+        },
+        async dispose() {},
+      }
+    },
+  }
+  return {
+    seen,
+    getService(name) {
+      if (name === 'agents') return agents
+      if (name === 'sessions') return { create() {}, list() {} }
+      return undefined
+    },
+  }
+}
+
+/** A repository with one commit, a worktrees directory and the real manager. */
+function withRepo(run) {
+  const root = mkdtempSync(join(tmpdir(), 'wb-e2e-'))
+  const repo = join(root, 'repo')
+  const home = join(root, 'home')
+  const worktreesDir = join(root, 'worktrees')
+  for (const dir of [repo, home, worktreesDir]) mkdirSync(dir, { recursive: true })
+  const env = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(root, 'xdg'), GIT_CONFIG_NOSYSTEM: '1' }
+  const raw = (...args) => {
+    const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8', env })
+    assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`)
+    return result.stdout
+  }
+  raw('init', '-q')
+  raw('symbolic-ref', 'HEAD', 'refs/heads/main')
+  raw('config', 'user.name', 'Fixture')
+  raw('config', 'user.email', 'fixture@localhost')
+  raw('config', 'commit.gpgsign', 'false')
+  writeFileSync(join(repo, 'README.md'), '# fixture\n')
+  raw('add', '-A')
+  raw('commit', '-q', '--no-verify', '-m', 'base')
+  const workspaces = createWorkspaceManager({ worktreesDir, git: createGit({ env }) })
+  return run({ root, repo, worktreesDir, workspaces, raw }).finally(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+}
+
+/** Drive the outbox and the agents until the run has stopped moving. */
+async function settle(service, drain, drainAsync, runId) {
+  for (let round = 0; round < 200; round += 1) {
+    drain()
+    await drainAsync()
+    await tick()
+    const run = service.getRun(runId).run
+    if (['completed', 'awaiting_review', 'failed', 'blocked', 'canceled'].includes(run.status)) return run
+  }
+  const last = service.getRun(runId).run
+  throw new Error(`run ${runId} did not settle: ${JSON.stringify({
+    status: last.status, waiting: last.waitingReason,
+    stages: last.stages?.map((entry) => [entry.stageId, entry.status]),
+    outbox: service.listOutbox(20).map((row) => [row.kind, row.status, row.attempts, row.lastError]),
+    activity: service.listActivity({ runId, limit: 40 }).entries.map((entry) => [entry.kind, JSON.stringify(entry.payload).slice(0, 160)]),
+  })}`)
+}
+
+const CHANGED = ['README.md', 'shell-made.txt', 'src/added.js', 'stage-1.txt', 'stage-2.txt', 'stage-3.txt', 'stage-4.txt']
+
+test('a writable run works in its own worktree, is reviewed as a diff, commits on acceptance, and leaves the main tree alone', { skip }, async () => {
+  await withRepo(async ({ repo, worktreesDir, workspaces, raw }) => {
+    const host = writingHost()
+    const runtime = createDshRuntime({
+      getService: host.getService, enabled: true, timeoutMs: 5000, workspace: workspaces,
+      // The lists the live plugin configures; the host exposes them all.
+      tools: ['read', 'glob', 'grep'],
+      writableTools: ['write', 'edit'],
+      shellTools: ['bash'],
+    })
+    const serviceDir = mkdtempSync(join(tmpdir(), 'wb-e2e-home-'))
+    try {
+      await withWorkbench(async ({ service, db, drain, drainAsync }) => {
+        // The workspace is the repository; the workbench's own files live elsewhere.
+        db.prepare('UPDATE workspace SET root_path = ?').run(repo)
+        service.updateWorkspacePolicy({ policy: { writeRoots: [repo] } }, 'human:local')
+        const head = raw('rev-parse', 'HEAD').trim()
+
+        const item = readyItem(service, { title: 'Add the thing' })
+        service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+        drain()
+        const run1 = service.listRunsForItem(item.id)[0]
+        assert.equal(run1.isolation.kind, 'worktree')
+        assert.equal(service.getRun(run1.id).workspace.status, 'creating', 'no stage runs before the worktree exists')
+        assert.equal(service.getRun(run1.id).stages.length, 0)
+
+        const finished = await settle(service, drain, drainAsync, run1.id)
+        assert.equal(finished.status, 'completed', JSON.stringify(finished.waitingReason ?? ''))
+        const work1 = service.getRun(run1.id).workspace
+        assert.equal(work1.status, 'ready')
+        assert.equal(work1.path, join(worktreesDir, run1.id))
+        assert.equal(work1.branch, `workbench/${run1.id}`)
+        assert.equal(work1.baseCommit, head)
+        assert.deepEqual(host.seen.cwds, [work1.path, work1.path, work1.path, work1.path], 'every stage ran inside the worktree')
+        assert.ok(host.seen.appended.some((entry) => entry.type === 'sandbox/mode' && entry.data.mode === 'workspace-write'))
+        assert.ok(host.seen.appended.some((entry) => entry.type === 'approval/policy' && entry.data.policy === 'never'))
+
+        // The user's working tree was never touched.
+        assert.equal(raw('status', '--porcelain'), '')
+        assert.equal(raw('rev-parse', 'HEAD').trim(), head)
+        assert.equal(readFileSync(join(work1.path, 'src', 'added.js'), 'utf8'), 'export const added = true\n')
+
+        // What the review gets: the diff of the run, as the primary deliverable.
+        const detail = service.getWorkItem(item.id)
+        assert.equal(detail.workItem.status, 'awaiting_review')
+        const primary = detail.artifacts.find((artifact) => artifact.role === 'primary')
+        assert.equal(primary.uri, `workbench://run/${run1.id}/diff.json`)
+        assert.equal(primary.mime, 'application/json')
+        const document = JSON.parse(service.artifactContent({ id: primary.id }).content)
+        assert.deepEqual(document.files.map((file) => file.path).sort(), [...CHANGED].sort())
+        assert.equal(document.stats.files, CHANGED.length)
+        assert.equal(document.base, head)
+        assert.equal(document.branch, `workbench/${run1.id}`)
+        const patch = detail.artifacts.find((artifact) => artifact.uri.endsWith('/diff.patch'))
+        assert.match(service.artifactContent({ id: patch.id }).content, /^diff --git a\/README\.md b\/README\.md$/m)
+
+        // Sent back with a comment: the next run starts from the last accepted
+        // state, and the unaccepted changes stay where they are.
+        service.addReviewComment({ artifactId: primary.id, path: 'README.md', line: 2, body: '这行换个说法' })
+        const sentBack = service.requestChanges({ id: item.id, expectedRevision: detail.workItem.revision, note: '重做' })
+        assert.equal(sentBack.comments, 1)
+        const run2 = service.startRun({ workItemId: item.id }).run
+        assert.notEqual(run2.id, run1.id)
+        const again = await settle(service, drain, drainAsync, run2.id)
+        assert.equal(again.status, 'completed')
+        const work2 = service.getRun(run2.id).workspace
+        assert.equal(work2.baseCommit, head, 'not from the unaccepted work of the first run')
+        assert.equal(readFileSync(join(work1.path, 'stage-4.txt'), 'utf8'), 'written by turn 4\n', 'the first worktree keeps its changes')
+        assert.equal(existsSync(join(work2.path, 'stage-4.txt')), true)
+        const brief = host.seen.prompts.at(-4)
+        assert.match(brief.content[0].text, /人工要求修改：[\s\S]*- README\.md:2 — 这行换个说法/)
+        const primary2 = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+        assert.equal(primary2.uri, `workbench://run/${run2.id}/diff.json`)
+
+        // Accepting commits to the run's branch. It is not a merge.
+        const accepted = service.acceptDeliverable({ id: primary2.id, note: '可以' }, 'human:local')
+        assert.equal(accepted.commitQueued, true)
+        assert.equal(accepted.completed, false, 'the acceptance criterion is still unverified')
+        await drainAsync()
+        const committed = service.getRun(run2.id).workspace
+        assert.equal(committed.status, 'committed')
+        assert.equal(raw('rev-parse', `workbench/${run2.id}`).trim(), committed.commit.sha)
+        assert.equal(raw('log', '-1', '--format=%s', `workbench/${run2.id}`).trim(), committed.commit.message)
+        assert.match(committed.commit.message, new RegExp(`^workbench: Add the thing \\(run ${run2.id}\\)$`))
+        assert.deepEqual(raw('show', '--name-only', '--format=', committed.commit.sha).trim().split('\n').sort(), [...CHANGED].sort())
+        assert.equal(raw('rev-parse', `workbench/${run1.id}`).trim(), head, 'work that was sent back was never committed')
+        assert.equal(raw('status', '--porcelain'), '')
+        assert.equal(raw('rev-parse', 'HEAD').trim(), head, 'main did not move')
+
+        // Closing the task removes both worktrees and keeps both branches.
+        const criterion = service.getWorkItem(item.id).acceptanceCriteria?.[0]
+          ?? detail.workItem.acceptanceCriteria?.[0]
+        const current = service.getWorkItem(item.id).workItem
+        service.verifyCriterion({
+          id: item.id, criterionId: criterion.id, status: 'passed', expectedRevision: current.revision,
+        }, 'human:local')
+        const completed = service.getWorkItem(item.id).workItem
+        assert.equal(completed.status, 'completed')
+        service.transition({ id: item.id, to: 'archived', expectedRevision: completed.revision })
+        await drainAsync()
+        assert.equal(existsSync(work1.path), false)
+        assert.equal(existsSync(work2.path), false)
+        assert.equal(service.getRun(run1.id).workspace.status, 'removed')
+        assert.equal(service.getRun(run2.id).workspace.status, 'removed')
+        assert.equal(raw('worktree', 'list', '--porcelain').match(/^worktree /gm).length, 1)
+        assert.deepEqual(raw('branch', '--list', '--format=%(refname:short)', 'workbench/*').trim().split('\n').sort(),
+          [`workbench/${run1.id}`, `workbench/${run2.id}`].sort())
+        assert.equal(raw('status', '--porcelain'), '')
+
+        // And a boot afterwards finds nothing left to do.
+        assert.deepEqual(await service.sweepWorkspaces(), { requeued: [], removed: [], orphans: [], pruned: [repo], strays: [] })
+      }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
+    } finally {
+      rmSync(serviceDir, { recursive: true, force: true })
+    }
+  })
+})

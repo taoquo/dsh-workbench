@@ -1,0 +1,76 @@
+{
+  "id": "document",
+  "version": "1",
+  "title": "Document",
+  "description": "Outline, draft, review and publish a document.",
+  "stages": [
+    {
+      "id": "outline",
+      "title": "Outline",
+      "agentProfile": "writer",
+      "objective": "Fix the audience, the promises, and the section order before writing.",
+      "capabilities": [
+        "read",
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "shape-work-item",
+      "principles": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "id": "draft",
+      "title": "Draft",
+      "agentProfile": "writer",
+      "objective": "Write the draft; every claim must be traceable to evidence.",
+      "capabilities": [
+        "write"
+      ],
+      "protectedActions": [],
+      "playbook": "write-document",
+      "principles": [
+        21,
+        23
+      ]
+    },
+    {
+      "id": "review",
+      "title": "Review",
+      "agentProfile": "writer",
+      "objective": "Check structure, accuracy and omissions; list what changed.",
+      "capabilities": [
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "review-artifact",
+      "principles": [
+        6,
+        7,
+        8,
+        20
+      ]
+    },
+    {
+      "id": "publish",
+      "title": "Publish",
+      "agentProfile": "writer",
+      "objective": "Publish the reviewed document to its destination. This stage pauses for approval: the run waits in waiting_approval until a person approves the publish action.",
+      "capabilities": [
+        "publish"
+      ],
+      "protectedActions": [
+        "publish"
+      ],
+      "playbook": "request-approval",
+      "principles": [
+        16,
+        19,
+        20
+      ]
+    }
+  ]
+}

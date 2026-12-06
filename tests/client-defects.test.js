@@ -1,0 +1,304 @@
+// Regression guards for the browser defects found in the Phase 5 review
+// (docs/REFACTOR_PLAN.md §3-G). `client.js` is one 18k-line closure, so most of
+// these are shape assertions on the bundle: they are cheap, they fail on the
+// pre-fix source, and no other test in the suite can see the browser at all.
+// The behavioural half (polling order, dialog focus, the dictionary helpers)
+// lives in tests/client-hooks.test.js, which evaluates the same sources.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+const source = readFileSync(path.join(root, 'client.js'), 'utf8')
+const lines = source.split('\n')
+
+const dictRange = (name) => {
+  const start = lines.findIndex((line) => line.startsWith(`    const ${name} = {`))
+  assert.notEqual(start, -1, `dictionary ${name} not found`)
+  let end = -1
+  for (let i = start + 1; i < lines.length; i++) if (lines[i] === '    }') { end = i; break }
+  return [start, end]
+}
+const [zhStart, zhEnd] = dictRange('zh')
+const [enStart, enEnd] = dictRange('en')
+const keyRe = /^      (?:'([^']+)'|([A-Za-z_$][\w$]*)):\s/
+const keysOf = (start, end) => {
+  const out = []
+  for (let i = start + 1; i < end; i++) {
+    const match = keyRe.exec(lines[i])
+    if (match) out.push(match[1] ?? match[2])
+  }
+  return out
+}
+const zhKeys = keysOf(zhStart, zhEnd)
+const enKeys = keysOf(enStart, enEnd)
+const cssStart = lines.findIndex((line) => line.startsWith('    const CSS = `'))
+let cssEnd = -1
+for (let i = cssStart + 1; i < lines.length; i++) if (lines[i] === '    `') { cssEnd = i; break }
+const css = lines.slice(cssStart + 1, cssEnd).join('\n')
+const body = lines
+  .map((line, index) => ((index > zhStart && index < zhEnd)
+    || (index > enStart && index < enEnd)
+    || (index > cssStart && index < cssEnd) ? '' : line))
+  .join('\n')
+
+const count = (needle) => source.split(needle).length - 1
+const dictLines = lines.filter((_, index) => (index > zhStart && index < zhEnd)
+  || (index > enStart && index < enEnd))
+const definedTwice = (key) => {
+  const pattern = new RegExp(`^\\s{6}'?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'?:`)
+  const found = dictLines.filter((line) => pattern.test(line))
+  assert.equal(found.length, 2, `${key} is defined once per language`)
+}
+
+test('G1: commandPlaceholder is defined once per language', () => {
+  assert.equal(count('commandPlaceholder:'), 2)
+  assert.equal(count('palettePlaceholder:'), 2)
+  // The command bar keeps the search text, the run's steer box keeps its own.
+  assert.match(source, /'data-testid': 'command-input',\n\s+placeholder: t\('palettePlaceholder'\)/)
+  assert.match(source, /placeholder: t\('commandPlaceholder'\)/)
+})
+
+test('G2: a warning whose `unmet` is a list renders names, never [object Object]', () => {
+  assert.match(source, /Array\.isArray\(entry\.unmet\)/)
+  assert.doesNotMatch(source, /n: entry\.unmet \?\?/)
+  definedTwice('transitionWarn_dependencies.unmetNames')
+})
+
+test('G3: the diff row comment button stays reachable from the keyboard', () => {
+  const rule = /\.wb-diff-add \{[^}]*\}/.exec(css)?.[0] ?? ''
+  assert.notEqual(rule, '', '.wb-diff-add rule exists')
+  assert.doesNotMatch(rule, /visibility:hidden/)
+  assert.match(rule, /opacity:0/)
+  assert.match(css, /\.wb-diff-add:focus-visible \{ opacity:1; \}/)
+})
+
+test('G4: trackScrollEdges gives back the cleanup nothing used to call', () => {
+  const start = lines.findIndex((line) => line.startsWith('    function trackScrollEdges(node)'))
+  const end = lines.findIndex((line, index) => index > start && line === '    }')
+  const fn = lines.slice(start, end + 1).join('\n')
+  assert.match(fn, /observer\.disconnect\(\)/)
+  assert.match(fn, /mutations\.disconnect\(\)/)
+  assert.match(fn, /node\.removeEventListener\('scroll', sync\)/)
+  assert.match(fn, /window\.removeEventListener\('resize', sync\)/)
+  assert.match(fn, /delete node\.__wbEdges/)
+  // Both strips go through the hook, which calls it on unmount.
+  assert.match(source, /function useScrollEdges\(\)/)
+  assert.equal(count('useScrollEdges()'), 3, 'defined once, used by the board and the project strip')
+  assert.doesNotMatch(source, /React\.useCallback\(trackScrollEdges/)
+})
+
+test('G5: no poll may write a payload a newer request already replaced', () => {
+  assert.match(source, /function useRequestSeq\(\)/)
+  assert.match(source, /function usePolling\(task, intervalMs, enabled = true, nextTicket = null\)/)
+  assert.match(source, /const guard = takeTicket\(\)/)
+  assert.match(source, /if \(live && guard\.isCurrent\(\) && typeof write === 'function'\) write\(\)/)
+  assert.match(source, /if \(!guard\.isCurrent\(\)\) return/)
+  assert.match(source, /if \(guard\.isCurrent\(\)\) setOverview\(next\)/)
+  assert.match(source, /if \(guard\.isCurrent\(\)\) setItems\(next\)/)
+  assert.match(source, /selectedIdRef\.current === id && own\.isCurrent\(\)/)
+  // The full refresh no longer depends on a filter it never read, which
+  // restarted the 10s interval on every filter change.
+  assert.doesNotMatch(source, /\}, \[projectFilter\]\)\n\n      const createProject/)
+})
+
+test('G6: list queries carry an explicit limit and say when they are cut off', () => {
+  assert.match(source, /const LIST_LIMIT = 500/)
+  assert.match(source, /params\.set\('limit', String\(limit\)\)/)
+  assert.match(source, /'data-testid': 'work-truncated'/)
+  definedTwice('listTruncated')
+  assert.match(source, /\(boardItems \?\? \[\]\)\.length < LIST_LIMIT \? null/)
+})
+
+test('G7: a refused submit keeps what was typed', () => {
+  assert.match(source, /const sent = await delegate\(\{/)
+  assert.match(source, /if \(sent === true\) setObjective\(''\)/)
+  assert.match(source, /t\('planRevised'\)\)\.then\(\(saved\) => \{ if \(saved === true\) onClose\(\) \}\)/)
+  assert.doesNotMatch(source, /\}\), t\('planRevised'\)\)\n\s+onClose\(\)/)
+})
+
+test('G8: the server-side criteria.drafted effect has a label in both languages', () => {
+  definedTwice('transitionEffect_criteria.drafted')
+})
+
+test('G10: every dark override also applies when the theme follows the system', () => {
+  const compact = css.replace(/\s+/g, ' ')
+  const explicit = [...css.matchAll(/\.wb-root\[data-theme="dark"\]([^{]*)\{/g)]
+    .flatMap((match) => match[1].split(','))
+    .map((selector) => selector.trim())
+    .filter((selector) => selector !== '' && !selector.startsWith('.wb-root[data-theme="dark"]'))
+  assert.ok(explicit.length >= 8, `found ${explicit.length} scoped dark overrides`)
+  for (const selector of explicit) {
+    assert.ok(
+      compact.includes(`.wb-root:not([data-theme="light"]) ${selector}`),
+      `no prefers-color-scheme mirror for ${selector}`,
+    )
+  }
+  // The eight the review named, spelled out.
+  for (const selector of [
+    '.wb-tag', '.wb-tag-danger', '.wb-failed-hint', '.wb-project-actions .wb-btn-danger',
+    '.wb-btn-danger-solid', '.wb-project-attention', '.wb-btn-danger', '.wb-revision-details',
+  ]) {
+    assert.ok(
+      compact.includes(`.wb-root:not([data-theme="light"]) ${selector}`),
+      `${selector} follows the system theme`,
+    )
+  }
+})
+
+test('G11: the two dictionaries stay in step and carry nothing dead', () => {
+  assert.deepEqual(zhKeys.filter((key) => !enKeys.includes(key)), [], 'no zh-only keys')
+  assert.deepEqual(enKeys.filter((key) => !zhKeys.includes(key)), [], 'no en-only keys')
+  assert.equal(new Set(zhKeys).size, zhKeys.length, 'no duplicate zh keys')
+  assert.equal(new Set(enKeys).size, enKeys.length, 'no duplicate en keys')
+
+  // A key is alive when the panel spells it, when it belongs to a family the
+  // panel builds at runtime, or when the server hands it to the panel.
+  const prefixes = new Set()
+  for (const match of body.matchAll(/(?:t|localeRef|dictLabel|text|hostT|fallbackT)\(\s*`([A-Za-z0-9_.-]*)\$\{/g)) {
+    prefixes.add(match[1])
+  }
+  const families = ['route_keyword_', 'transitionWarn_', 'transitionEffect_']
+  const walk = (dir, out = []) => {
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry)
+      if (statSync(full).isDirectory()) walk(full, out)
+      else if (/\.(js|mjs|json|md|yml)$/.test(entry)) out.push(full)
+    }
+    return out
+  }
+  const server = [...walk(path.join(root, 'src')), path.join(root, 'index.js'), ...walk(path.join(root, 'packs'))]
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n')
+  const dead = zhKeys.filter((key) => {
+    if (body.includes(key)) return false
+    if ([...prefixes].some((prefix) => prefix.length >= 2
+      && key.startsWith(prefix) && key.length > prefix.length)) return false
+    if (families.some((family) => key.startsWith(family))) return false
+    return !server.includes(key)
+  })
+  assert.deepEqual(dead, [], 'no dictionary key without a reader')
+})
+
+test('G11: no stylesheet class is left without an element', () => {
+  const classes = new Set()
+  for (const match of css.matchAll(/\.((?:wb|dsh)-[A-Za-z0-9_-]+)/g)) classes.add(match[1])
+  const dynamic = new Set()
+  for (const match of body.matchAll(/`((?:wb|dsh)-[A-Za-z0-9_-]*)\$\{/g)) dynamic.add(match[1])
+  for (const match of body.matchAll(/'((?:wb|dsh)-[A-Za-z0-9_-]*)' *\+/g)) dynamic.add(match[1])
+  for (const match of body.matchAll(/\b((?:wb|dsh)-[A-Za-z0-9_-]*)\$\{/g)) dynamic.add(match[1])
+  const dead = [...classes].filter((name) => !body.includes(name)
+    && ![...dynamic].some((prefix) => name.startsWith(prefix) && name.length > prefix.length))
+  assert.deepEqual(dead, [], 'no CSS class without an element')
+})
+
+test('G11: the page keeps its main landmark', () => {
+  assert.match(source, /h\('main', \{ className: 'wb-main' \},/)
+  assert.doesNotMatch(source, /h\('main', \{\n\s+className: 'wb-main',\n\s+role: 'tabpanel'/)
+  assert.match(source, /className: 'wb-main-panel',\n\s+role: 'tabpanel'/)
+})
+
+test('G11: board lanes are keyed by the group id, not by its title', () => {
+  assert.match(source, /key: `project:\$\{project\.id\}`/)
+  assert.match(source, /key: `priority:\$\{item\.priority\}`/)
+  assert.doesNotMatch(source, /lanes\.find\(\(entry\) => entry\.key === label\)/)
+})
+
+test('G11: a batch move reports what failed and keeps those cards selected', () => {
+  definedTwice('batchFailedSome')
+  assert.match(source, /setSelected\(Object\.fromEntries\(failed\.map/)
+  assert.doesNotMatch(source, /catch \{ \/\* a stale card keeps its state/)
+})
+
+test('G11: the roster is only read on the tab that shows it', () => {
+  assert.match(source, /if \(tab !== 'team'\) return undefined\n\s+let live = true\n\s+queries\.team\(\)/)
+})
+
+test('G11: scripted jumps honour prefers-reduced-motion', () => {
+  assert.match(source, /function scrollBehavior\(\)/)
+  assert.equal(count("behavior: scrollBehavior(), block: 'start'"), 2)
+  assert.doesNotMatch(source, /behavior: 'smooth'/)
+})
+
+test('S5-1b: a commit_failed workspace offers retry and an explicit abandon', () => {
+  definedTwice('runWorkspaceStatus_commit_failed')
+  definedTwice('retryWorkspaceCommit')
+  definedTwice('abandonWorkspace')
+  assert.match(source, /retryWorkspaceCommit: \(body\) => call\('\/commands\/retry-workspace-commit', body\)/)
+  assert.match(source, /const commitFailed = workspace\?\.status === 'commit_failed'/)
+  assert.match(source, /commands\.retryWorkspaceCommit\(\{ runId: run\.id \}\)/)
+  assert.match(source, /commands\.cleanupWorkspace\(\{ runId, force: true \}\)/)
+  assert.match(source, /'data-testid': `run-workspace-abandon-\$\{run\.id\}`/)
+  assert.match(source, /testid: 'abandon-workspace-confirm'/)
+  // The plain remove would answer 409, so it is not offered at all.
+  assert.match(source, /commitFailed \|\| workspace\.status === 'removed' \|\| !workspaceTerminal \? null/)
+  // The error the workspace carries is shown, not just the status word.
+  assert.match(source, /typeof workspace\.error === 'string' && workspace\.error !== ''/)
+})
+
+test('S5-1c: the Library lists the method playbooks by phase', () => {
+  assert.match(source, /playbooks: \(\) => call\('\/queries\/playbooks'\)/)
+  assert.match(source, /function methodPhases\(list\)/)
+  assert.match(source, /'data-testid': 'library-methods'/)
+  assert.match(source, /'data-testid': `library-method-phase-\$\{phase\}`/)
+  assert.match(source, /'data-testid': `library-method-toggle-\$\{entry\.id\}`/)
+  assert.match(source, /renderMarkdown\(entry\.content \?\? ''/)
+  assert.match(source, /entry\.referencedBy/)
+  definedTwice('libraryMethods')
+  definedTwice('playbookReferencedBy')
+  definedTwice('playbookUnreferenced')
+})
+
+test('an unauthenticated panel session says so instead of "出错了"', () => {
+  assert.match(source, /error\.code = 'PANEL_UNAUTHENTICATED'/)
+  assert.match(source, /function isAuthError\(error\)/)
+  assert.match(source, /response\.status === 401 \|\| response\.status === 403/)
+  assert.match(source, /'data-testid': 'panel-auth'/)
+  assert.match(source, /'data-testid': 'auth-banner'/)
+  definedTwice('authTitle')
+  definedTwice('authBody')
+  assert.match(source, /if \(isAuthError\(error\)\) return t\('authTitle'\)/)
+})
+
+test('the trigger form can set a secret and never reads one back', () => {
+  assert.match(source, /type: 'password', value: form\.secret, 'data-testid': 'trigger-secret'/)
+  assert.match(source, /\.\.\.\(form\.secret === '' \? \{\} : \{ secret: form\.secret \}\)/)
+  assert.match(source, /trigger\.hasSecret === true/)
+  definedTwice('triggerSecret')
+  definedTwice('triggerHasSecret')
+  assert.doesNotMatch(source, /trigger\.secret\b/)
+})
+
+test('S5-3: the palette list is built once per change, not once per poll', () => {
+  assert.match(source, /const paletteEntries = React\.useMemo\(\(\) => \{/)
+  assert.match(source, /return entries\n\s+\}, \[boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab\]\)/)
+  // The actions it closes over have to be stable, or the memo rebuilds anyway.
+  assert.match(source, /const openTask = React\.useCallback\(\(id\) => \{/)
+})
+
+test('S5-3: the three shared hooks exist and are each used', () => {
+  assert.match(source, /function useWorkbenchData\(\)/)
+  assert.match(source, /function usePolling\(task, intervalMs, enabled = true, nextTicket = null\)/)
+  assert.match(source, /function useDialog\(\{ onClose, openerSelector, fallbackSelector, confirmedRef = null \}\)/)
+  assert.equal(count('useWorkbenchData()'), 2, 'defined once, used once')
+  assert.equal(count('usePolling('), 5, 'defined once, used by the four polls')
+  assert.match(source, /usePolling\(loadAll, 10000, true, nextTicket\)/)
+  assert.match(source, /usePolling\(loadOverview, 2000, true, nextTicket\)/)
+  assert.match(source, /usePolling\(loadItems, 2500, tab === 'work'/)
+  assert.match(source, /usePolling\(async \(guard\) => \{/)
+  assert.equal(count('useDialog({'), 3, 'defined once, used by both confirmation dialogs')
+})
+
+test('S5-3: every room tab is its own component', () => {
+  for (const room of ['Brief', 'Progress', 'Deliverables', 'Evidence', 'Plan']) {
+    assert.match(source, new RegExp(`function ${room}Room\\(props\\)`))
+  }
+  assert.match(source, /const roomBody = room === 'brief' \? h\(BriefRoom, rooms\)/)
+  assert.match(source, /: h\(PlanRoom, rooms\)/)
+  assert.match(source, /function roomLayout\(id, children, rail\)/)
+  // The five trees are no longer built side by side in the room.
+  assert.doesNotMatch(source, /room === 'brief' \? withRail\('brief'/)
+})

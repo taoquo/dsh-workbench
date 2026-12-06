@@ -1,0 +1,41 @@
+# Runtime data never belongs to the package. The workbench store defaults to
+# ~/.dsh/workbench (or $DSH_HOME/workbench); these entries are a tripwire in
+# case a launch or a test is ever pointed at the repository by mistake.
+*.sqlite
+*.sqlite-*
+*.sqlite-journal
+*.db
+*.db-*
+workbench/
+artifacts/
+
+# Local installs and build output
+node_modules/
+dist/
+coverage/
+.nyc_output/
+
+# Secrets and local environment
+.env
+.env.*
+*.pem
+*.key
+*.p12
+
+# Logs and scratch files
+*.log
+tmp/
+
+# The author's own audit logs of this repository. They are kept on disk, not
+# published: they quote real task titles and store identifiers.
+docs/ux-audit/
+
+# Local notes on the DSH host's source. Not part of the project.
+docs/UPSTREAM_KERNEL_AUDIT.md
+
+# Editor, agent and OS files
+.claude/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

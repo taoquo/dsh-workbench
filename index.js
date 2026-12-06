@@ -1,0 +1,367 @@
+/**
+ * DSH Workbench — server half.
+ *
+ * Responsibilities in this slice:
+ *   - own the SQLite business store (WorkItems, projects, dependencies, events, outbox)
+ *   - expose a JSON command/query API to the browser half
+ *   - register model tools so Chat-to-Task goes through the same domain rules
+ *   - publish the methodology skills under packs/core/skills
+ *
+ * It intentionally does not import DSH packages: the bundle stays loadable from
+ * a linked checkout without a build step. DSH-specific seams are reached only
+ * through `ctx` services, each behind an optional inject so a partial profile
+ * degrades instead of failing to boot.
+ */
+
+import { openDatabase, storeHealth } from './src/persistence/db.js'
+import { listBackups, stageRestore } from './src/persistence/store-recovery.js'
+import { createWorkbenchService } from './src/application/service.js'
+import { requireOperator } from './src/application/actors.js'
+import { registerSkills } from './src/adapters/skills.js'
+import { registerTools } from './src/adapters/tools.js'
+import { createHttpHandler, API_PREFIX } from './src/adapters/http.js'
+import { resolveConfig } from './src/config.js'
+import { createLocalRuntime } from './src/runtime/local.js'
+import { createDshRuntime } from './src/runtime/dsh.js'
+import { createRuntimeRegistry } from './src/runtime/port.js'
+import { createGit } from './src/application/git.js'
+import { createWorkspaceManager } from './src/application/run-workspace.js'
+
+export const name = 'workbench'
+
+const PLUGIN_VERSION = '0.2.0'
+
+const reasonOf = (error) => (error instanceof Error ? error.message : String(error))
+
+/**
+ * The host does not take a plugin's prefix handler away when that plugin is
+ * disposed, and a reload applies the plugin again beside it. So the handler
+ * that survives a reload has to be able to find the service the newest run
+ * built. This slot lives on globalThis, keyed by a symbol, for one reason: it
+ * has to outlive a re-import of this module as well as a re-apply of the
+ * plugin. Without it the surviving handler kept answering from a service whose
+ * database disposal had already closed — every query then failed with
+ * "statement has been finalized" until the whole host was restarted.
+ */
+const LIVE_SLOT = Symbol.for('dsh.workbench.live')
+
+function liveSlot() {
+  const global = globalThis
+  if (!global[LIVE_SLOT]) global[LIVE_SLOT] = { service: null, recovery: null }
+  return global[LIVE_SLOT]
+}
+
+/** No hard dependency: every capability is attached through an optional inject. */
+export const inject = []
+
+/**
+ * Which host services this context can actually reach. The runtime bridge
+ * (VS3) selects its adapter from this list instead of assuming a profile
+ * composition; a missing service degrades to the local runtime.
+ */
+function probeServices(ctx) {
+  const candidates = [
+    'webServer', 'skills', 'tools', 'agents', 'agent', 'sessions', 'session',
+    'models', 'workflowEngine', 'workflow', 'jobs', 'commands', 'files',
+    'terminal', 'sandbox', 'agentRuntime', 'agentTeam',
+  ]
+  const resolved = []
+  const api = {}
+  for (const name of candidates) {
+    try {
+      const value = typeof ctx.get === 'function' ? ctx.get(name) : ctx[name]
+      if (value === undefined || value === null) continue
+      resolved.push(name)
+      const proto = Object.getPrototypeOf(value)
+      api[name] = [...new Set([
+        ...Object.getOwnPropertyNames(value),
+        ...(proto === null ? [] : Object.getOwnPropertyNames(proto)),
+      ])].filter((key) => key !== 'constructor').slice(0, 40)
+    } catch {
+      // Not registered (yet) in this profile; the name stays missing.
+    }
+  }
+  return { supported: typeof ctx.get === 'function', resolved, candidates, api }
+}
+
+export function apply(ctx, config = {}) {
+  const warn = (message) => ctx.logger?.warn?.(`workbench: ${message}`)
+  const cfg = resolveConfig(config)
+  // Every value that could not be used as configured, said once each.
+  for (const message of cfg.warnings) warn(`config: ${message}`)
+
+  // Two adapters, one port. `local` is the deterministic simulator (no model
+  // call); `dsh` creates one real agent per stage. The registry hands a
+  // dispatch the configured adapter and refuses when it is unavailable — the
+  // simulator is a test double, never a stand-in for the real thing.
+  const hostService = (name) => {
+    try {
+      return typeof ctx.get === 'function' ? ctx.get(name) : ctx[name]
+    } catch {
+      return undefined
+    }
+  }
+  // A run that may change files gets a git worktree of its own. Nothing here
+  // talks to git at boot: a host without git still starts, and those runs
+  // degrade to read-only with the reason on the record.
+  const workspaces = createWorkspaceManager({
+    worktreesDir: cfg.worktreesDir,
+    scriptTimeoutMs: cfg.scriptTimeoutMs,
+    git: createGit(),
+    warn,
+  })
+  const localRuntime = createLocalRuntime({ stepMs: cfg.runtimeStepMs })
+  const dshRuntime = createDshRuntime({
+    getService: hostService,
+    enabled: cfg.runtime === 'dsh',
+    rootPath: cfg.rootPath,
+    workspaceRoot: cfg.workspaceRoot,
+    timeoutMs: cfg.runtimeTimeoutMs,
+    tools: cfg.runtimeTools,
+    writableTools: cfg.writableTools,
+    shellTools: cfg.shellTools,
+    agentPreset: cfg.agentPreset,
+    stageModels: cfg.stageModels,
+    reviewModel: cfg.reviewModel,
+    workspace: workspaces,
+    warn,
+  })
+
+  const registry = createRuntimeRegistry({ warn, preferred: cfg.runtime })
+  registry.register(localRuntime)
+  registry.register(dshRuntime)
+
+  // A store that cannot be opened is not a reason for the plugin to fail to
+  // load: the API answers 503, the backups stay reachable, and a restore can
+  // be staged for the next start of the host.
+  let db = null
+  let service = null
+  let storeError = null
+  try {
+    db = openDatabase(cfg.dbPath)
+    service = createWorkbenchService({
+      db,
+      dbPath: cfg.dbPath,
+      rootPath: cfg.rootPath,
+      workspaceRoot: cfg.workspaceRoot,
+      pluginVersion: PLUGIN_VERSION,
+      registry,
+      dispatcherIntervalMs: cfg.dispatcherIntervalMs,
+      autoCriteria: cfg.autoCriteria,
+      autoReviewOnFinish: cfg.autoReviewOnFinish,
+      criteriaDraftTimeoutMs: cfg.criteriaDraftTimeoutMs,
+      autoDispatch: cfg.autoDispatch,
+      maxAttachmentBytes: cfg.maxAttachmentBytes,
+      workspaces,
+      worktreesDir: cfg.worktreesDir,
+      warn,
+    })
+  } catch (error) {
+    storeError = error
+  }
+
+  const health = () => (db === null ? { ok: false, result: reasonOf(storeError) } : storeHealth(db))
+  const restore = db === null ? null : storeHealth(db).restore
+  if (restore?.applied === true) {
+    ctx.logger?.info?.(`workbench: restored the store from ${restore.from}`)
+  } else if (restore?.failed !== undefined) {
+    ctx.logger?.warn?.(`workbench: the staged restore did not happen: ${restore.failed}`)
+  }
+
+  // Filled in when the matching service is available; the HTTP handler reads
+  // them lazily so registration order does not matter.
+  const catalogs = { skills: undefined, tools: undefined, services: () => probeServices(ctx) }
+
+  const optional = (services, attach, label) => {
+    if (typeof ctx.inject !== 'function') {
+      ctx.logger?.warn?.(`workbench: ctx.inject unavailable, skipping ${label}`)
+      return
+    }
+    ctx.inject(services, (scoped) => {
+      try {
+        attach(scoped)
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: ${label} registration failed: ${error.message}`)
+      }
+    })
+  }
+
+  const registerApi = () => optional(['webServer'], (scoped) => {
+    const connection = hostService('connection')
+    if (connection === undefined || typeof connection.admit !== 'function') {
+      ctx.logger?.warn?.(
+        'workbench: this host exposes no connection service; the API falls back to the loopback '
+        + 'fence and trusts the x-workbench-actor header (see docs/COMPATIBILITY.md)',
+      )
+    }
+    scoped.webServer.register({
+      kind: 'prefix',
+      path: API_PREFIX,
+      handler: createHttpHandler(() => liveSlot().service, {
+        maxBodyBytes: cfg.maxBodyBytes,
+        maxAttachmentBytes: cfg.maxAttachmentBytes,
+        catalogs,
+        getConnection: () => hostService('connection'),
+        getRecovery: () => liveSlot().recovery ?? null,
+      }),
+    })
+    ctx.logger?.info?.(`workbench: API at ${API_PREFIX}`)
+  }, 'http api')
+
+  const registerSkillProvider = () => optional(['skills'], (scoped) => {
+    const info = registerSkills(scoped, cfg)
+    catalogs.skills = async () => {
+      const list = await scoped.skills.list()
+      return list
+        .filter((skill) => skill.provider === info.provider)
+        .map((skill) => ({
+          name: skill.name,
+          description: skill.description,
+          whenToUse: skill.whenToUse,
+          invocation: skill.invocation,
+          provider: skill.provider,
+          source: skill.source,
+        }))
+    }
+    ctx.logger?.info?.(`workbench: ${info.count} methodology skills registered`)
+  }, 'skill provider')
+
+  if (service === null) {
+    ctx.logger?.warn?.(
+      `workbench: the store at ${cfg.dbPath} could not be opened (${health().result}); every route `
+      + 'answers 503 until it is restored or repaired and the host is restarted',
+    )
+    const slot = liveSlot()
+    slot.service = null
+    slot.recovery = {
+      version: PLUGIN_VERSION,
+      integrity: health,
+      listBackups: () => listBackups(cfg.rootPath),
+      // Same rule as the service's own restore: an unnamed caller is this
+      // process, a named one has to be a person.
+      restore: (input, actor) => {
+        const stagedBy = requireOperator(actor, 'restoring a backup')
+        return stageRestore({ rootPath: cfg.rootPath, dbPath: cfg.dbPath }, input?.name, stagedBy)
+      },
+    }
+    registerApi()
+    registerSkillProvider()
+    return { service: null, db, config: cfg }
+  }
+
+  // Boot recovery runs before the first dispatch: anything the previous process
+  // was holding is lost, and gets a fresh attempt from its last checkpoint.
+  try {
+    const recovered = service.recover({ staleMs: cfg.recoveryStaleMs })
+    if (recovered.recovered.length > 0) {
+      ctx.logger?.info?.(`workbench: recovered ${recovered.recovered.length} lost assignment(s)`)
+    } else if (recovered.reason === 'runtime_unavailable') {
+      ctx.logger?.warn?.(
+        `workbench: boot recovery skipped: the configured runtime "${recovered.runtime}" is unavailable `
+        + `(${recovered.detail}); live assignments are left as they are`,
+      )
+    }
+  } catch (error) {
+    ctx.logger?.warn?.(`workbench: boot recovery failed: ${error.message}`)
+  }
+  // Closed tasks keep nothing: the streams of archived and canceled tasks are
+  // dropped here, so the store does not grow with evidence nobody will read.
+  try {
+    const pruned = service.pruneActivity()
+    if (pruned.deleted > 0) {
+      ctx.logger?.info?.(`workbench: pruned ${pruned.deleted} activity entr${pruned.deleted === 1 ? 'y' : 'ies'} of closed tasks`)
+    }
+  } catch (error) {
+    ctx.logger?.warn?.(`workbench: activity prune failed: ${error.message}`)
+  }
+  // The same goes for the files a person handed to those tasks: the record of
+  // what was attached stays, the copies a stage could have read are deleted.
+  try {
+    const swept = service.sweepAttachments()
+    if (swept.removed.length > 0) {
+      ctx.logger?.info?.(`workbench: removed the attachment copies of ${swept.removed.length} closed task(s)`)
+    }
+  } catch (error) {
+    ctx.logger?.warn?.(`workbench: attachment sweep failed: ${error.message}`)
+  }
+  // The workspace rows and the disk are reconciled once at boot: a preparation
+  // the previous process never finished is queued again, a closed task's
+  // worktree is queued for removal, and a worktree git still has without a row
+  // is removed. The dispatcher starts only when that has finished — its
+  // preparations must not race the sweep's own view of the disk.
+  let disposed = false
+  const startDispatcher = () => {
+    if (disposed) return
+    service.startDispatcher({ intervalMs: cfg.dispatcherIntervalMs })
+  }
+  try {
+    service.sweepWorkspaces().then((swept) => {
+      const queued = swept.requeued.length
+      const orphans = swept.orphans.length + swept.strays.length
+      if (queued > 0 || orphans > 0) {
+        ctx.logger?.info?.(`workbench: workspace sweep queued ${queued} step(s), found ${orphans} stray worktree(s)`)
+      }
+    }).catch((error) => {
+      ctx.logger?.warn?.(`workbench: workspace sweep failed: ${error.message}`)
+    }).finally(startDispatcher)
+  } catch (error) {
+    ctx.logger?.warn?.(`workbench: workspace sweep failed: ${error.message}`)
+    startDispatcher()
+  }
+  // A message the previous process was working on when it stopped still
+  // carries that process's lease until it runs out. Releasing the expired ones
+  // here lets the first tick take them instead of waiting out the lease.
+  try {
+    const released = service.reclaimOutboxLeases()
+    if (released > 0) {
+      ctx.logger?.info?.(`workbench: released ${released} expired outbox lease(s)`)
+    }
+  } catch (error) {
+    ctx.logger?.warn?.(`workbench: outbox lease reclaim failed: ${error.message}`)
+  }
+
+  // Published after the service is fully built, before any handler can be
+  // reached: a handler registered by an earlier run reads this on every
+  // request, so from here on it answers from this run's service.
+  const slot = liveSlot()
+  slot.service = service
+  slot.recovery = null
+
+  ctx.effect(() => () => {
+    // A sweep still running must not start the dispatcher after this.
+    disposed = true
+    // The timers stop at once (the first thing shutdown does). The rest of the
+    // unload — stopping what the runtime still holds, waiting for a workspace
+    // step, releasing the workspace manager — is asynchronous, and is not
+    // allowed to keep the host waiting on a git command.
+    service.shutdown().catch((error) => {
+      ctx.logger?.warn?.(`workbench: shutdown failed: ${error.message}`)
+    })
+    // The database is deliberately left open. Disposal is not the same thing
+    // as the process ending: the host keeps this plugin's prefix handler and
+    // may still send it requests, and closing the store underneath turned
+    // every one of them into 500 "statement has been finalized". A later apply
+    // opens its own connection (SQLite's WAL mode is built for that), the
+    // dispatcher above is already stopped so nothing is still writing, and the
+    // process exit is what finally closes both.
+  }, 'workbench: dispatcher')
+
+  registerApi()
+  registerSkillProvider()
+
+  optional(['tools'], (scoped) => {
+    const names = registerTools(scoped, service, { getWeb: () => hostService('web') })
+    catalogs.tools = () => {
+      const schemas = scoped.tools.schemas()
+      return (Array.isArray(schemas) ? schemas : [])
+        .map((schema) => schema?.name)
+        .filter((name) => typeof name === 'string' && name.startsWith('workbench_'))
+        .map((name) => ({ name }))
+    }
+    ctx.logger?.info?.(`workbench: ${names.length} tools registered (${names.join(', ')})`)
+  }, 'model tools')
+
+  ctx.logger?.info?.(`workbench: store at ${cfg.dbPath}`)
+
+  return { service, db, config: cfg }
+}

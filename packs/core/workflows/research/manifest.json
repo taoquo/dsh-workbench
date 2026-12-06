@@ -1,0 +1,79 @@
+{
+  "id": "research",
+  "version": "1",
+  "title": "Research",
+  "description": "Survey external sources and compare them on stated criteria.",
+  "stages": [
+    {
+      "id": "frame",
+      "title": "Define the question",
+      "agentProfile": "researcher",
+      "objective": "State the decision, the criteria for comparing options, and the source budget.",
+      "capabilities": [
+        "read"
+      ],
+      "protectedActions": [],
+      "playbook": "shape-work-item",
+      "principles": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "id": "sources",
+      "title": "Collect sources",
+      "agentProfile": "researcher",
+      "objective": "Gather primary sources; record author, date, and what each one supports.",
+      "capabilities": [
+        "read"
+      ],
+      "protectedActions": [],
+      "playbook": "source-research",
+      "principles": [
+        6,
+        9,
+        10,
+        24
+      ],
+      "fanout": {
+        "count": 3,
+        "label": "source slice"
+      }
+    },
+    {
+      "id": "compare",
+      "title": "Compare options",
+      "agentProfile": "researcher",
+      "objective": "Compare on the stated criteria; separate facts from vendor claims.",
+      "capabilities": [
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "compare-options",
+      "principles": [
+        10,
+        18,
+        21
+      ]
+    },
+    {
+      "id": "report",
+      "title": "Write the survey",
+      "agentProfile": "researcher",
+      "objective": "Deliver a comparison with a recommendation and its confidence.",
+      "capabilities": [
+        "write"
+      ],
+      "protectedActions": [],
+      "playbook": "write-document",
+      "principles": [
+        21,
+        22,
+        23,
+        24
+      ]
+    }
+  ]
+}

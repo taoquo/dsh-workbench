@@ -1,0 +1,79 @@
+{
+  "id": "investigation",
+  "version": "1",
+  "title": "Investigation",
+  "description": "Turn an open question into a bounded, evidenced answer.",
+  "stages": [
+    {
+      "id": "frame",
+      "title": "Frame the question",
+      "agentProfile": "analyst",
+      "objective": "State the question, the decision it feeds, and what would count as an answer.",
+      "capabilities": [
+        "read"
+      ],
+      "protectedActions": [],
+      "playbook": "investigate-unknown",
+      "principles": [
+        1,
+        2,
+        4,
+        17
+      ]
+    },
+    {
+      "id": "gather",
+      "title": "Gather evidence",
+      "agentProfile": "analyst",
+      "objective": "Collect the minimum evidence needed; record where each fact came from.",
+      "capabilities": [
+        "read"
+      ],
+      "protectedActions": [],
+      "playbook": "collect-evidence",
+      "principles": [
+        9,
+        10,
+        22,
+        24
+      ],
+      "fanout": {
+        "count": 3,
+        "label": "evidence slice"
+      }
+    },
+    {
+      "id": "synthesize",
+      "title": "Synthesize",
+      "agentProfile": "analyst",
+      "objective": "Weigh the evidence, name uncertainty, and state the answer plainly.",
+      "capabilities": [
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "diagnose-root-cause",
+      "principles": [
+        10,
+        18,
+        21
+      ]
+    },
+    {
+      "id": "report",
+      "title": "Write the report",
+      "agentProfile": "analyst",
+      "objective": "Produce a report artifact with findings, evidence, and open questions.",
+      "capabilities": [
+        "write"
+      ],
+      "protectedActions": [],
+      "playbook": "write-document",
+      "principles": [
+        21,
+        22,
+        23,
+        24
+      ]
+    }
+  ]
+}
