@@ -68,7 +68,15 @@ export function createRunCommands(ctx) {
       .filter((entry) => !inStore(entry))
     const policyReadRoots = (Array.isArray(policy.readRoots) ? policy.readRoots : [])
       .filter((entry) => !inStore(entry))
-    const policyWriteRoots = Array.isArray(policy.writeRoots) ? policy.writeRoots : []
+    // A workspace nobody has written a write policy for is writable where it
+    // stands: the default is the workbench's own workspace, so a fresh install
+    // can run a workflow that changes files. A policy that was written is
+    // taken as written — an empty list denies, and that is what the settings
+    // switch writes when it is turned off. A caller with no workspace of its
+    // own (the store home) keeps the deny-by-default it always had.
+    const policyWriteRoots = Array.isArray(policy.writeRoots)
+      ? policy.writeRoots
+      : (typeof workspaceRoot === 'string' && workspaceRoot !== '' ? [base] : [])
     const readRoots = [...new Set([
       base,
       ...policyReadRoots,

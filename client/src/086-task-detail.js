@@ -577,7 +577,15 @@
         ]),
         h('div', { key: 'type' }, [
           h('dt', { key: 'label' }, t('type')),
-          h('dd', { key: 'value', title: item.type }, typeLabel(item.type)),
+          // A type the workbench decided is marked as such, with the reason it
+          // gave; a type a person chose or changed carries no mark.
+          h('dd', { key: 'value', title: detail.typeReason ?? item.type }, [
+            typeLabel(item.type),
+            detail.typeSource === 'agent' || detail.typeSource === 'heuristic'
+              ? h('span', { key: 'source', className: 'wb-muted wb-small' },
+                ` · ${typeSourceLabel(detail.typeSource, t)}`)
+              : null,
+          ]),
         ]),
         h('div', { key: 'updated' }, [
           h('dt', { key: 'label' }, t('updated')),

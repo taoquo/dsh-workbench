@@ -167,6 +167,9 @@ export function resolveConfig(config = {}) {
   // An operator who set `rootPath` explicitly meant that directory as the
   // workspace, so it stays the default for them.
   const defaultWorkspaceRoot = config.rootPath === undefined ? join(dshHome, 'workspace') : rootPath
+  const workspaceRootIsDefault = config.rootPath === undefined
+    && (config.workspaceRoot === undefined
+      || (typeof config.workspaceRoot === 'string' && config.workspaceRoot.trim() === ''))
   const workspaceRoot = typeof config.workspaceRoot === 'string' && config.workspaceRoot.trim() === ''
     ? (warnings.push(`workspaceRoot: blank; using ${defaultWorkspaceRoot}`), defaultWorkspaceRoot)
     : pathOf(config.workspaceRoot, 'workspaceRoot', defaultWorkspaceRoot, config.rootPath === undefined ? 'DSH_HOME' : 'rootPath')
@@ -208,6 +211,10 @@ export function resolveConfig(config = {}) {
     skillsDir,
     rootPath,
     workspaceRoot,
+    // True when `workspaceRoot` is the workbench's own default directory and
+    // not a place an operator named. Only that directory is created and
+    // initialised for a run that changes files (see workspace-bootstrap.js).
+    workspaceRootIsDefault,
     // Where a writable run's worktree lives: one directory per run, outside
     // the repository, so a run never sees its own checkout as a nested one.
     worktreesDir: pathOf(config.worktreesDir, 'worktreesDir', join(workbenchDir, 'worktrees'), 'workbenchDir'),

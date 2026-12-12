@@ -248,6 +248,12 @@ export function createRepositories(db) {
     listEventsFor: db.prepare(
       'SELECT * FROM domain_event WHERE aggregate_id = ? ORDER BY seq DESC LIMIT ?',
     ),
+    latestTypeEventFor: db.prepare(
+      `SELECT * FROM domain_event
+       WHERE aggregate_type = 'work_item' AND aggregate_id = ?
+         AND type IN ('work_item.type_inferred', 'work_item.type_changed')
+       ORDER BY seq DESC LIMIT 1`,
+    ),
     listRecentEvents: db.prepare('SELECT * FROM domain_event ORDER BY seq DESC LIMIT ?'),
     insertOutbox: db.prepare(
       `INSERT INTO outbox_message (
@@ -823,6 +829,15 @@ export function createRepositories(db) {
       return { id, occurredAt }
     },
     listEventsFor: (aggregateId, limit = 50) => q.listEventsFor.all(aggregateId, limit).map(mapEvent),
+    /**
+     * The newest event that says where a task's type came from, or null when
+     * its type is the one it was created with. The two events are rare, so
+     * this is one indexed lookup instead of a scan of the task's history.
+     */
+    latestTypeEventFor: (aggregateId) => {
+      const row = q.latestTypeEventFor.get(aggregateId)
+      return row === undefined ? null : mapEvent(row)
+    },
     listEventsByType: (type, limit = 50) => q.listEventsByType.all(type, limit).map(mapEvent),
     listRecentEvents: (limit = 30) => q.listRecentEvents.all(limit).map(mapEvent),
 

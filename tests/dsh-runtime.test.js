@@ -1552,3 +1552,36 @@ test('a fan-out stage does not finish on the slices that heard the instruction w
   assert.match(failed.payload.error.message, /interrupted_not_delivered/)
   assert.deepEqual(runtime.pending(), [])
 })
+
+test('the drafter answers with a type when the brief names none, and with none when it does', async () => {
+  const answer = (type) => `{"type":${JSON.stringify(type)},"typeReason":"要改的是 README 里的错别字","criteria":[{"description":"README 第 3 行是 receive","required":true}]}`
+  const draft = async (reply, type) => {
+    const host = fakeHost({ reply })
+    const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000 })
+    const drafted = await runtime.draftCriteria({ brief: { title: '修复 README 里的错别字', objective: 'recieve → receive', type } })
+    return { drafted, prompt: host.seen.prompts.at(-1).content[0].text }
+  }
+
+  const open = await draft(answer('engineering'), 'general')
+  assert.equal(open.drafted.type, 'engineering')
+  assert.equal(open.drafted.typeReason, '要改的是 README 里的错别字')
+  assert.deepEqual(open.drafted.criteria, [{ description: 'README 第 3 行是 receive', required: true }])
+  assert.match(open.prompt, /类型：未指定，由你判断/)
+  assert.match(open.prompt, /"type":/)
+
+  // A brief that names a type is not asked for one, and an answer that
+  // volunteers one anyway is not taken.
+  const declared = await draft(answer('document'), 'engineering')
+  assert.equal(declared.drafted.type, null)
+  assert.equal(declared.drafted.typeReason, null)
+  assert.match(declared.prompt, /类型：engineering/)
+  assert.doesNotMatch(declared.prompt, /"type":/)
+
+  // An answer that is not one of the types has decided nothing.
+  for (const type of ['mystery', 'general']) {
+    const unusable = await draft(answer(type), 'general')
+    assert.equal(unusable.drafted.type, null)
+    assert.equal(unusable.drafted.typeReason, null)
+    assert.equal(unusable.drafted.criteria.length, 1)
+  }
+})

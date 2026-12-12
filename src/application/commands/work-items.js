@@ -18,6 +18,7 @@ import {
   nextStatuses,
 } from '../../domain/state-machine.js'
 import { draftCriteria } from '../../domain/criteria.js'
+import { DECIDABLE_TYPES, inferTaskType } from '../../domain/task-type.js'
 import { conflict, forbidden, notFound, validation } from '../../domain/errors.js'
 import {
   AUTONOMY,
@@ -247,6 +248,42 @@ export function createWorkItemCommands(ctx) {
   }
 
   /**
+   * The type a task is created with, and where it came from. A type the
+   * caller chose stands — `general` is the one that means nobody chose — so
+   * an inferred type is only ever an answer to an open question. The drafting
+   * agent answers it when there was one; the rules answer it otherwise, and
+   * for every door that has no model at all.
+   */
+  function resolveType(requested, { title, objective }, inference = null) {
+    if (requested !== 'general') return { type: requested, source: 'human', reason: null }
+    if (inference !== null && inference !== undefined
+      && DECIDABLE_TYPES.includes(inference.type)
+      && (inference.source === 'agent' || inference.source === 'heuristic')) {
+      return {
+        type: inference.type,
+        source: inference.source,
+        reason: typeof inference.reason === 'string' && inference.reason !== '' ? inference.reason : null,
+      }
+    }
+    const guess = inferTaskType({ title, objective })
+    return guess.type === 'general'
+      ? { type: 'general', source: null, reason: null }
+      : { type: guess.type, source: 'heuristic', reason: guess.reason }
+  }
+
+  /** Record where an inferred type came from, once, at creation. */
+  function recordTypeInference(item, resolved, by, actor) {
+    if (resolved.source !== 'agent' && resolved.source !== 'heuristic') return
+    repo.appendEvent({
+      aggregateType: 'work_item',
+      aggregateId: item.id,
+      type: 'work_item.type_inferred',
+      payload: { type: resolved.type, source: resolved.source, reason: resolved.reason, by },
+      actor: actorOf(actor),
+    })
+  }
+
+  /**
    * A chain is a set of child nodes plus typed edges, created in one
    * transaction. Nodes become ordinary work items (the same status machine,
    * the same criteria gate); the edges decide when each may actually run.
@@ -273,7 +310,8 @@ export function createWorkItemCommands(ctx) {
       const objective = typeof node?.objective === 'string' && node.objective.trim() !== ''
         ? node.objective
         : title
-      const type = oneOf(node?.type, TYPES, 'type', 'general')
+      const resolved = resolveType(oneOf(node?.type, TYPES, 'type', 'general'), { title, objective })
+      const type = resolved.type
       const provided = normalizeCriteria(node?.acceptanceCriteria ?? [], [])
       const acceptanceCriteria = provided.length > 0
         ? provided
@@ -304,6 +342,7 @@ export function createWorkItemCommands(ctx) {
           title: item.title,
           status: item.status,
           type: item.type,
+          typeSource: resolved.source,
           projectId: item.projectId,
           parentId: parent.id,
           chain: true,
@@ -311,6 +350,7 @@ export function createWorkItemCommands(ctx) {
         },
         actor,
       })
+      recordTypeInference(item, resolved, 'system:heuristic', actor)
       if (provided.length === 0 && acceptanceCriteria.length > 0) {
         recordCriteriaDraft(item, 'system:heuristic', item.acceptanceCriteria.length, actor)
       }
@@ -345,10 +385,11 @@ export function createWorkItemCommands(ctx) {
   }
 
   /** Create a WorkItem exactly as given. The drafting path lands here too. */
-  function createWorkItemNow(input = {}, actor) {
+  function createWorkItemNow(input = {}, actor, inference = null) {
     const title = requireString(input.title, 'title', { max: 300 })
     const objective = requireString(input.objective, 'objective', { max: 8000 })
-    const type = oneOf(input.type, TYPES, 'type', 'general')
+    const resolved = resolveType(oneOf(input.type, TYPES, 'type', 'general'), { title, objective }, inference)
+    const type = resolved.type
     const priority = oneOf(input.priority, PRIORITIES, 'priority', 'normal')
     const autonomy = oneOf(
       input.autonomy ?? repo.workspaceInfo()?.policy?.defaultAutonomy,
@@ -364,7 +405,7 @@ export function createWorkItemCommands(ctx) {
     // The sync path has no model to ask, so it writes the deterministic draft
     // itself; the drafting entry point passes richer criteria in.
     const drafted = autoCriteria && provided.length === 0
-      ? normalizeCriteria(draftCriteria(input), [])
+      ? normalizeCriteria(draftCriteria({ ...input, type }), [])
       : null
     const acceptanceCriteria = drafted ?? provided
     const draftedBy = typeof input.draftedBy === 'string'
@@ -400,11 +441,18 @@ export function createWorkItemCommands(ctx) {
           title: item.title,
           status: item.status,
           type: item.type,
+          typeSource: resolved.source,
           projectId: item.projectId,
           acceptanceCriteria: item.acceptanceCriteria.length,
         },
         actor: resolvedActor,
       })
+      recordTypeInference(
+        item,
+        resolved,
+        resolved.source === 'agent' ? (draftedBy ?? 'agent') : 'system:heuristic',
+        resolvedActor,
+      )
       if (draftedBy !== null) {
         recordCriteriaDraft(item, draftedBy, item.acceptanceCriteria.length, resolvedActor)
       }
@@ -426,10 +474,12 @@ export function createWorkItemCommands(ctx) {
 
     /**
      * The path the UI and the model tools use: when the caller gives no
-     * criteria, one agent reads the brief and writes the rubric, and the
-     * deterministic draft is the fallback. Stays one HTTP round trip: a task
-     * is only created once its criteria are known, so auto-dispatch never
-     * starts a run against an empty rubric.
+     * criteria, one agent reads the brief and writes the rubric — and, when
+     * the brief names no type, says which type the task is. The deterministic
+     * answers are the fallback for both. Stays one HTTP round trip: a task
+     * is only created once its criteria and its type are known, so
+     * auto-dispatch never starts a run against an empty rubric or a type
+     * nobody looked at.
      */
     async createWorkItemDrafting(input = {}, actor) {
       const provided = Array.isArray(input.acceptanceCriteria)
@@ -445,8 +495,12 @@ export function createWorkItemCommands(ctx) {
         type: typeof input.type === 'string' ? input.type : 'general',
         scope: Array.isArray(input.scope) ? input.scope : [],
       }
+      // A type the caller chose is never second-guessed: the agent is not
+      // asked for one, and an answer it volunteers anyway is not used.
+      const undecided = !DECIDABLE_TYPES.includes(brief.type)
       let drafted = null
       let draftedBy = null
+      let inference = null
       // Drafting is not a run: when the configured adapter cannot be reached
       // the deterministic draft is still the right answer, and it is recorded
       // as such on the task. Nothing is started on another adapter.
@@ -468,16 +522,23 @@ export function createWorkItemCommands(ctx) {
             }))
             draftedBy = typeof result.model === 'string' ? result.model : 'agent'
           }
+          if (undecided && DECIDABLE_TYPES.includes(result?.type)) {
+            inference = { type: result.type, source: 'agent', reason: result.typeReason ?? null }
+          }
         } catch (error) {
           // A slow or unavailable model must not stop the task from existing.
           warn(`workbench: criteria drafting failed: ${error?.message ?? error}`)
         }
       }
       if (drafted === null) {
-        drafted = draftCriteria(brief)
+        // The rubric's last criterion is about the type, so the rules answer
+        // the type first and the rubric is written for it.
+        const resolved = resolveType('general', brief, inference)
+        drafted = draftCriteria({ ...brief, type: resolved.type })
         draftedBy = 'system:heuristic'
+        inference = resolved.source === null ? null : resolved
       }
-      return createWorkItemNow({ ...input, acceptanceCriteria: drafted, draftedBy }, actor)
+      return createWorkItemNow({ ...input, acceptanceCriteria: drafted, draftedBy }, actor, inference)
     },
 
     updateWorkItem: command({ tx: true, cas: 'id' }, (input = {}, actor, { item, event }) => {
@@ -509,6 +570,15 @@ export function createWorkItemCommands(ctx) {
       }, {
         actor: resolvedActor,
       })
+      // A type that is changed after creation is somebody's decision, and the
+      // log says whose: nothing infers over it later.
+      if (patch.type !== undefined && saved.type !== item.type) {
+        event('work_item.type_changed', {
+          from: item.type,
+          to: saved.type,
+          source: resolvedActor.startsWith('human:') ? 'human' : 'agent',
+        }, { actor: resolvedActor })
+      }
       // Adding a mount is the answer to a scope stop. When the new roots
       // cover every path the brief named, the task goes back to the queue in
       // the same command instead of waiting for a second click.

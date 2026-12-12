@@ -9,8 +9,10 @@
 
 import { createHash } from 'node:crypto'
 import { conflict, validation } from '../domain/errors.js'
+import { TASK_TYPES } from '../domain/task-type.js'
 
-export const TYPES = ['research', 'engineering', 'document', 'analysis', 'automation', 'review', 'general']
+/** The task types, owned by the domain; re-exported under the name commands already use. */
+export const TYPES = TASK_TYPES
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent']
 export const AUTONOMY = ['manual', 'assisted', 'bounded_auto']
 

@@ -616,8 +616,15 @@ export function createQueries(ctx) {
       // this work happen, and could it write at all?".
       const shownRun = activeRun ?? runsForItem[0] ?? null
       const model = readModel([item])
+      // Who decided the type: the drafting agent, the rules, or a person (or
+      // an agent) who changed it afterwards. Null is a task that was created
+      // with its type and never had it inferred.
+      const typeEvent = repo.latestTypeEventFor(id)
+      const inferred = typeEvent?.type === 'work_item.type_inferred'
       return {
         workItem: item,
+        typeSource: typeEvent === null ? null : (inferred ? typeEvent.payload?.source ?? null : typeEvent.payload?.source ?? 'human'),
+        typeReason: inferred ? typeEvent.payload?.reason ?? null : null,
         nextStatuses: nextStatuses(item.status),
         runWorkspace: shownRun === null ? null : ro.getRunWorkspace(shownRun.id),
         isolation: shownRun?.isolation ?? { kind: 'none' },

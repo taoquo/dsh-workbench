@@ -471,6 +471,11 @@
       return type ? dictLabel(`type_${type}`, type, t) : ''
     }
 
+    /** Who decided a task's type: the drafting agent or the rules. */
+    function typeSourceLabel(source, t = localeRef) {
+      return source ? dictLabel(`typeSource_${source}`, source, t) : ''
+    }
+
     function decisionLabel(decision, t = localeRef) {
       return decision ? dictLabel(`decision_${decision}`, decision, t) : ''
     }
@@ -925,6 +930,14 @@
           return text('event_work_item_criteria_drafted',
             `drafted ${payload.count ?? 0} acceptance criteria`,
             { count: payload.count ?? 0 }, t)
+        case 'work_item.type_inferred':
+          return text('event_work_item_type_inferred',
+            `type inferred as ${payload.type ?? ''} (${payload.source ?? ''})`,
+            { type: typeLabel(payload.type, t), source: typeSourceLabel(payload.source, t) }, t)
+        case 'work_item.type_changed':
+          return text('event_work_item_type_changed',
+            `type changed from ${payload.from ?? ''} to ${payload.to ?? ''}`,
+            { from: typeLabel(payload.from, t), to: typeLabel(payload.to, t) }, t)
         case 'work_item.criteria_reset':
           return text('event_work_item_criteria_reset',
             `reset ${(payload.criteria ?? []).length} earlier verdict(s) for the new run`,

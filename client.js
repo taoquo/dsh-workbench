@@ -707,6 +707,8 @@ window.__ModuleLoader__.load({
       type_analysis: '分析',
       type_automation: '自动化',
       type_review: '评审',
+      typeSource_agent: 'AI 判断',
+      typeSource_heuristic: '规则判断',
       workflow_investigation: '调查',
       workflow_research: '研究',
       workflow_feature: '功能开发',
@@ -856,6 +858,8 @@ window.__ModuleLoader__.load({
       nwBack: '返回修改',
       nwBrief: 'Brief',
       nwRoute: '路由',
+      nwTypeGuess: '预计类型',
+      nwTypeGuessHint: '按规则预判，创建时由 AI 复核',
       nwRouterNote: '计划由本地路由器按标题、目标和类型匹配工作流；阶段不可手改，目标与验收可以。',
       nwPlaybookLabel: '清单：{name}',
       nwCriteriaAutoHint: '可以留空：创建时由 AI 根据标题、目标与范围起草验收标准，创建后仍可修改。',
@@ -1276,6 +1280,8 @@ window.__ModuleLoader__.load({
       event_work_item_auto_reviewed: '自动审查给出了 {count} 条建议',
       event_work_item_criteria_auto_verified: '自动审查填写了 {count} 条判定',
       event_work_item_criteria_drafted: '自动起草了 {count} 条验收标准',
+      event_work_item_type_inferred: '自动判断类型为「{type}」（{source}）',
+      event_work_item_type_changed: '类型由「{from}」改为「{to}」',
       event_work_item_criteria_reset: '新的运行开始，重置了 {count} 条旧判定',
       event_work_item_project_moved: '已移动到其他项目',
       event_work_item_command_queued: '指令已排队，将在下一阶段送达',
@@ -1999,6 +2005,8 @@ window.__ModuleLoader__.load({
       type_analysis: 'Analysis',
       type_automation: 'Automation',
       type_review: 'Review',
+      typeSource_agent: 'AI-inferred',
+      typeSource_heuristic: 'rule-inferred',
       workflow_investigation: 'Investigation',
       workflow_research: 'Research',
       workflow_feature: 'Feature',
@@ -2148,6 +2156,8 @@ window.__ModuleLoader__.load({
       nwBack: 'Back to edit',
       nwBrief: 'Brief',
       nwRoute: 'Route',
+      nwTypeGuess: 'Likely type',
+      nwTypeGuessHint: 'guessed by the rules; AI confirms it when the task is created',
       nwRouterNote: 'The plan is matched locally by title, objective and type. Stages are fixed by the workflow; objective and acceptance are yours to edit.',
       nwPlaybookLabel: 'Checklist: {name}',
       nwCriteriaAutoHint: 'Optional: the workbench drafts acceptance criteria from the title, objective and scope, and you can edit them afterwards.',
@@ -2557,6 +2567,8 @@ window.__ModuleLoader__.load({
       event_work_item_auto_reviewed: 'Automatic review suggested {count} verdict(s)',
       event_work_item_criteria_auto_verified: 'Automatic review filled {count} verdict(s)',
       event_work_item_criteria_drafted: 'Drafted {count} acceptance criteria',
+      event_work_item_type_inferred: 'Type inferred as {type} ({source})',
+      event_work_item_type_changed: 'Type changed from {from} to {to}',
       event_work_item_criteria_reset: 'The new run reset {count} earlier verdict(s)',
       event_work_item_project_moved: 'Moved to another project',
       event_work_item_command_queued: 'Instruction queued for the next stage',
@@ -3253,6 +3265,11 @@ window.__ModuleLoader__.load({
       return type ? dictLabel(`type_${type}`, type, t) : ''
     }
 
+    /** Who decided a task's type: the drafting agent or the rules. */
+    function typeSourceLabel(source, t = localeRef) {
+      return source ? dictLabel(`typeSource_${source}`, source, t) : ''
+    }
+
     function decisionLabel(decision, t = localeRef) {
       return decision ? dictLabel(`decision_${decision}`, decision, t) : ''
     }
@@ -3707,6 +3724,14 @@ window.__ModuleLoader__.load({
           return text('event_work_item_criteria_drafted',
             `drafted ${payload.count ?? 0} acceptance criteria`,
             { count: payload.count ?? 0 }, t)
+        case 'work_item.type_inferred':
+          return text('event_work_item_type_inferred',
+            `type inferred as ${payload.type ?? ''} (${payload.source ?? ''})`,
+            { type: typeLabel(payload.type, t), source: typeSourceLabel(payload.source, t) }, t)
+        case 'work_item.type_changed':
+          return text('event_work_item_type_changed',
+            `type changed from ${payload.from ?? ''} to ${payload.to ?? ''}`,
+            { from: typeLabel(payload.from, t), to: typeLabel(payload.to, t) }, t)
         case 'work_item.criteria_reset':
           return text('event_work_item_criteria_reset',
             `reset ${(payload.criteria ?? []).length} earlier verdict(s) for the new run`,
@@ -12320,7 +12345,15 @@ window.__ModuleLoader__.load({
         ]),
         h('div', { key: 'type' }, [
           h('dt', { key: 'label' }, t('type')),
-          h('dd', { key: 'value', title: item.type }, typeLabel(item.type)),
+          // A type the workbench decided is marked as such, with the reason it
+          // gave; a type a person chose or changed carries no mark.
+          h('dd', { key: 'value', title: detail.typeReason ?? item.type }, [
+            typeLabel(item.type),
+            detail.typeSource === 'agent' || detail.typeSource === 'heuristic'
+              ? h('span', { key: 'source', className: 'wb-muted wb-small' },
+                ` · ${typeSourceLabel(detail.typeSource, t)}`)
+              : null,
+          ]),
         ]),
         h('div', { key: 'updated' }, [
           h('dt', { key: 'label' }, t('updated')),
@@ -14461,16 +14494,20 @@ window.__ModuleLoader__.load({
       // Permissions live on the workspace, not in a global allowlist. The
       // fields mirror the stored policy and reset when settings refresh.
       const storedPolicy = settings.workspace?.policy ?? {}
-      const workspaceRoot = settings.workspace?.rootPath ?? settings.rootPath ?? ''
+      // The directory a run works in when it has no worktree of its own — not
+      // the store home, which is what the workspace row's rootPath names.
+      const workspaceRoot = settings.workspaceRoot ?? settings.workspace?.rootPath ?? settings.rootPath ?? ''
+      // The daily switch for writable execution. The stored form is a list of
+      // roots, so the toggle reads "is the workspace root one of them" — and a
+      // workspace nobody has written a policy for is writable by default, so
+      // the switch reads as on until a policy says otherwise. The textarea
+      // below it is for any other directory.
+      const isWritable = (policy) => typeof workspaceRoot === 'string' && workspaceRoot !== ''
+        && (policy?.writeRoots === undefined || policy?.writeRoots === null
+          || policy.writeRoots.includes(workspaceRoot))
       const [policyRoots, setPolicyRoots] = React.useState((storedPolicy.readRoots ?? []).join('\n'))
       const [policyWriteRoots, setPolicyWriteRoots] = React.useState((storedPolicy.writeRoots ?? []).join('\n'))
-      // The daily switch for writable execution. The stored form is a list of
-      // roots, so the toggle reads "is the workspace root one of them"; the
-      // textarea below it is for any other directory.
-      const [policyWritable, setPolicyWritable] = React.useState(
-        typeof workspaceRoot === 'string' && workspaceRoot !== ''
-          && (storedPolicy.writeRoots ?? []).includes(workspaceRoot),
-      )
+      const [policyWritable, setPolicyWritable] = React.useState(isWritable(storedPolicy))
       const storedScripts = storedPolicy.scripts ?? {}
       const [setupScript, setSetupScript] = React.useState(storedScripts.setup ?? '')
       const [cleanupScript, setCleanupScript] = React.useState(storedScripts.cleanup ?? '')
@@ -14490,8 +14527,7 @@ window.__ModuleLoader__.load({
         const policy = settings.workspace?.policy ?? {}
         setPolicyRoots((policy.readRoots ?? []).join('\n'))
         setPolicyWriteRoots((policy.writeRoots ?? []).join('\n'))
-        setPolicyWritable(typeof workspaceRoot === 'string' && workspaceRoot !== ''
-          && (policy.writeRoots ?? []).includes(workspaceRoot))
+        setPolicyWritable(isWritable(policy))
         setSetupScript(policy.scripts?.setup ?? '')
         setCleanupScript(policy.scripts?.cleanup ?? '')
         setPolicyNetwork(policy.network === false || policy.network === 'none' ? 'none'
@@ -15801,6 +15837,16 @@ window.__ModuleLoader__.load({
                   : h('span', { key: 'reason', className: 'wb-muted wb-small' },
                     routeReasonText(plan.route.reason, t)),
               ]),
+              // Only when nobody chose a type: the brief is routed as the type
+              // the rules read from it, and the agent confirms or corrects
+              // that when the task is created.
+              plan?.typeSource === 'heuristic'
+                ? h('div', { key: 'type', className: 'wb-plan-route' }, [
+                  h('span', { key: 'label', className: 'wb-plan-label' }, t('nwTypeGuess')),
+                  h('strong', { key: 'name', title: plan.typeReason ?? plan.type }, typeLabel(plan.type, t)),
+                  h('span', { key: 'reason', className: 'wb-muted wb-small' }, t('nwTypeGuessHint')),
+                ])
+                : null,
               h('ol', { key: 'stages', className: 'wb-plan-stages' },
                 (plan?.workflow?.stages ?? []).map((stage, index) => h('li', {
                   key: stage.id, className: 'wb-plan-stage', 'data-stage': stage.id,

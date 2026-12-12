@@ -359,6 +359,16 @@
                   : h('span', { key: 'reason', className: 'wb-muted wb-small' },
                     routeReasonText(plan.route.reason, t)),
               ]),
+              // Only when nobody chose a type: the brief is routed as the type
+              // the rules read from it, and the agent confirms or corrects
+              // that when the task is created.
+              plan?.typeSource === 'heuristic'
+                ? h('div', { key: 'type', className: 'wb-plan-route' }, [
+                  h('span', { key: 'label', className: 'wb-plan-label' }, t('nwTypeGuess')),
+                  h('strong', { key: 'name', title: plan.typeReason ?? plan.type }, typeLabel(plan.type, t)),
+                  h('span', { key: 'reason', className: 'wb-muted wb-small' }, t('nwTypeGuessHint')),
+                ])
+                : null,
               h('ol', { key: 'stages', className: 'wb-plan-stages' },
                 (plan?.workflow?.stages ?? []).map((stage, index) => h('li', {
                   key: stage.id, className: 'wb-plan-stage', 'data-stage': stage.id,

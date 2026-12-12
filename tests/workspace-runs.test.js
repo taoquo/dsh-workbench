@@ -878,3 +878,57 @@ test('the workspace routes answer over HTTP and refuse a live run', async () => 
     wb.close()
   }
 })
+
+test('a workspace with no write policy is writable by default, and an empty one denies', async () => {
+  const workspaces = fakeWorkspaces()
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
+  try {
+    await withWorkbench(async ({ service, drain, drainAsync }) => {
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      // No policy was ever written for this workspace: the run that changes
+      // files gets a worktree, with no setting to turn on first.
+      const item = queued(service)
+      const [first] = drain()
+      assert.equal(first.dispatched, 1)
+      const runId = service.listRunsForItem(item.id)[0].id
+      assert.deepEqual(service.getRun(runId).run.isolation, { kind: 'worktree' })
+      assert.equal(service.getRun(runId).workspace.status, 'creating')
+      const [prepared] = await drainAsync()
+      assert.equal(prepared.dispatched, 1)
+      assert.equal(service.getRun(runId).workspace.status, 'ready')
+
+      // A policy that was written is taken as written. An empty list is what
+      // the settings switch saves when it is turned off.
+      service.updateWorkspacePolicy({ policy: { writeRoots: [] } }, 'human:local')
+      const denied = queued(service, { title: 'Second' })
+      drain()
+      const deniedRun = service.listRunsForItem(denied.id)[0].id
+      assert.deepEqual(service.getRun(deniedRun).run.isolation, {
+        kind: 'none', degraded: ['edit', 'execute'], reason: 'policy',
+      })
+
+      // And turning it back on names the root, which is what the switch does.
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const allowed = queued(service, { title: 'Third' })
+      drain()
+      assert.deepEqual(service.getRun(service.listRunsForItem(allowed.id)[0].id).run.isolation, { kind: 'worktree' })
+    }, { dir, service: { workspaces, workspaceRoot: dir } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a workspace with no policy that is not a repository still runs read-only, and says why', () => {
+  const workspaces = fakeWorkspaces()
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
+  try {
+    withWorkbench(({ service, drain }) => {
+      const item = queued(service)
+      drain()
+      const runId = service.listRunsForItem(item.id)[0].id
+      assert.equal(service.getRun(runId).run.isolation.reason, 'not_a_repo')
+    }, { dir, service: { workspaces, workspaceRoot: dir } })
+  } finally {
+    workspaces.dispose()
+  }
+})

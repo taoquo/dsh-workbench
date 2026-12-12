@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nowIso } from '../domain/ids.js'
+import { DECIDABLE_TYPES } from '../domain/task-type.js'
 import { diffEntry, sessionStartEntries, systemEntry } from '../application/activity.js'
 import { briefAttachments } from '../application/attachments.js'
 import { createSessionTap } from './session-tap.js'
@@ -362,12 +363,17 @@ const CRITERIA_BRIEF_CHARS = 6000
 
 function criteriaPrompt({ brief }) {
   const scope = Array.isArray(brief.scope) ? brief.scope.filter((entry) => typeof entry === 'string' && entry.trim() !== '') : []
+  // A type somebody chose is a fact; the model is asked for one only when the
+  // brief leaves it open, and then the same turn answers both questions.
+  const declared = DECIDABLE_TYPES.includes(brief.type)
   return [
-    '你是 DSH 工作台的任务拆解员。把下面这份任务说明写成可以直接验收的标准。',
+    declared
+      ? '你是 DSH 工作台的任务拆解员。把下面这份任务说明写成可以直接验收的标准。'
+      : '你是 DSH 工作台的任务拆解员。判断下面这份任务的类型，并把任务说明写成可以直接验收的标准。',
     '',
     `标题：${typeof brief.title === 'string' && brief.title !== '' ? brief.title : '（未填写）'}`,
     `目标：${String(brief.objective ?? '').slice(0, CRITERIA_BRIEF_CHARS) || '（未填写）'}`,
-    `类型：${typeof brief.type === 'string' ? brief.type : 'general'}`,
+    `类型：${declared ? brief.type : '未指定，由你判断'}`,
     scope.length === 0 ? '' : `范围：${scope.join('、')}`,
     '',
     '要求：',
@@ -375,14 +381,23 @@ function criteriaPrompt({ brief }) {
     '2. 覆盖目标里的每一项要求；目标要求外部事实时，要求给出可核对的来源与日期。',
     '3. 不增加任务没有要求的额外产出，也不要要求特定格式或字数，除非任务本身已经指定。',
     '4. 用中文，每条不超过 60 字。',
+    declared ? '' : '5. 判断类型：看任务要做的动作，不要看它提到的产物。「修复 README 里的错别字」是 engineering，不是 document。',
+    declared ? '' : `   只能取 ${DECIDABLE_TYPES.join(' / ')} 之一：research=调研与选型；engineering=改代码、修缺陷、新建功能；document=撰写文档；analysis=分析与排查；automation=自动化与发布；review=评审。`,
     '',
     '只输出一个 JSON 对象，不要代码围栏、不要解释：',
-    '{"criteria":[{"description":"标准正文","required":true}]}',
+    declared
+      ? '{"criteria":[{"description":"标准正文","required":true}]}'
+      : '{"type":"上面六个值之一","typeReason":"一句话理由","criteria":[{"description":"标准正文","required":true}]}',
   ].filter((line) => line !== '').join('\n')
 }
 
-/** Reviewer output is model text; take the first JSON object and keep usable criteria. */
-function parseCriteriaJson(text) {
+/**
+ * Reviewer output is model text; take the first JSON object and keep usable
+ * criteria. A type is taken only when it was asked for: a brief that names
+ * one is not second-guessed here, and an answer that is not one of the types
+ * has decided nothing.
+ */
+function parseCriteriaJson(text, decideType = true) {
   const source = String(text ?? '')
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```\s*$/i, '')
@@ -400,7 +415,15 @@ function parseCriteriaJson(text) {
       required: entry.required !== false,
     }))
   if (criteria.length === 0) throw new Error('criteria drafting returned no usable criterion')
-  return { criteria }
+  const type = decideType && DECIDABLE_TYPES.includes(parsed.type) ? parsed.type : null
+  return {
+    criteria,
+    type,
+    // A reason without a type would explain a decision that was not made.
+    typeReason: type !== null && typeof parsed.typeReason === 'string' && parsed.typeReason.trim() !== ''
+      ? parsed.typeReason.trim().slice(0, 200)
+      : null,
+  }
 }
 
 /** The last assistant text in the live session, read from the projection or its log. */
@@ -1272,10 +1295,11 @@ export function createDshRuntime({
     },
 
     /**
-     * Write acceptance criteria from a brief, before the WorkItem exists.
-     * One no-tool turn on the same model as the stages. The service stores the
-     * result as agent-authored criteria, and falls back to its deterministic
-     * draft when this throws or times out.
+     * Write acceptance criteria from a brief, before the WorkItem exists —
+     * and, when the brief names no type, say which type the task is. One
+     * no-tool turn on the same model as the stages. The service stores the
+     * result as agent-authored criteria and an agent-inferred type, and falls
+     * back to its deterministic answers when this throws or times out.
      */
     async draftCriteria({ brief = {}, timeoutMs: draftTimeout = timeoutMs } = {}) {
       const state = hostState()
@@ -1314,7 +1338,7 @@ export function createDshRuntime({
           const reason = lastTurnReason(agent.session)
           throw new Error(`criteria drafting finished without a message${reason === null ? '' : `: ${JSON.stringify(reason)}`}`)
         }
-        const parsed = parseCriteriaJson(text)
+        const parsed = parseCriteriaJson(text, !DECIDABLE_TYPES.includes(brief.type))
         return {
           ...parsed,
           sessionId,

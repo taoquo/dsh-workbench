@@ -28,7 +28,7 @@ const BACKUPS_KEPT = 10
  */
 export function createOperationCommands(ctx) {
   const {
-    db, dbPath, rootPath, pluginVersion, workspaces, worktreesDir, repo, ro, actorOf,
+    db, dbPath, rootPath, workspaceRoot, pluginVersion, workspaces, worktreesDir, repo, ro, actorOf,
     definitions, registry, runtimeStatus
   } = ctx
   const command = createCommand(ctx)
@@ -220,6 +220,9 @@ export function createOperationCommands(ctx) {
         ...databaseInfo(db, dbPath),
         pluginVersion,
         rootPath,
+        // Where a run works when it has no worktree of its own: the directory
+        // the "writable execution" switch governs, which is not the store home.
+        workspaceRoot: workspaceRoot ?? repo.workspaceInfo()?.rootPath ?? rootPath,
         workspace: repo.workspaceInfo(),
         outbox: repo.outboxCounts(),
         stats: repo.stats(),

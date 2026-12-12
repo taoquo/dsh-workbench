@@ -9,6 +9,7 @@
  */
 
 import { routeWorkItem } from '../../domain/workflow.js'
+import { inferTaskType } from '../../domain/task-type.js'
 import { conflict, notFound } from '../../domain/errors.js'
 import {
   DEPENDENCY_GATES,
@@ -85,7 +86,13 @@ export function createDependencyCommands(ctx) {
     previewPlan(input = {}) {
       const title = typeof input.title === 'string' ? input.title : ''
       const objective = typeof input.objective === 'string' ? input.objective : ''
-      const type = oneOf(input.type, TYPES, 'type', 'general')
+      const requested = oneOf(input.type, TYPES, 'type', 'general')
+      // A brief with no type is routed as the type it will be created with,
+      // so the preview cannot promise a workflow the run would not use. The
+      // rules are what the preview can see; the drafting agent may decide
+      // differently when the task is created.
+      const guess = requested === 'general' ? inferTaskType({ title, objective }) : null
+      const type = guess === null ? requested : guess.type
       const route = routeWorkItem({ title, objective, type })
       const definition = definitions.find((entry) => entry.manifest.id === route.workflowId) ?? null
       return {
@@ -104,6 +111,9 @@ export function createDependencyCommands(ctx) {
             fanout: stage.fanout ?? null,
           })),
         },
+        type,
+        typeSource: requested !== 'general' ? 'human' : (guess.type === 'general' ? null : 'heuristic'),
+        typeReason: guess?.reason ?? null,
         source: 'router',
       }
     },

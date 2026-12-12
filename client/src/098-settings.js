@@ -54,16 +54,20 @@
       // Permissions live on the workspace, not in a global allowlist. The
       // fields mirror the stored policy and reset when settings refresh.
       const storedPolicy = settings.workspace?.policy ?? {}
-      const workspaceRoot = settings.workspace?.rootPath ?? settings.rootPath ?? ''
+      // The directory a run works in when it has no worktree of its own — not
+      // the store home, which is what the workspace row's rootPath names.
+      const workspaceRoot = settings.workspaceRoot ?? settings.workspace?.rootPath ?? settings.rootPath ?? ''
+      // The daily switch for writable execution. The stored form is a list of
+      // roots, so the toggle reads "is the workspace root one of them" — and a
+      // workspace nobody has written a policy for is writable by default, so
+      // the switch reads as on until a policy says otherwise. The textarea
+      // below it is for any other directory.
+      const isWritable = (policy) => typeof workspaceRoot === 'string' && workspaceRoot !== ''
+        && (policy?.writeRoots === undefined || policy?.writeRoots === null
+          || policy.writeRoots.includes(workspaceRoot))
       const [policyRoots, setPolicyRoots] = React.useState((storedPolicy.readRoots ?? []).join('\n'))
       const [policyWriteRoots, setPolicyWriteRoots] = React.useState((storedPolicy.writeRoots ?? []).join('\n'))
-      // The daily switch for writable execution. The stored form is a list of
-      // roots, so the toggle reads "is the workspace root one of them"; the
-      // textarea below it is for any other directory.
-      const [policyWritable, setPolicyWritable] = React.useState(
-        typeof workspaceRoot === 'string' && workspaceRoot !== ''
-          && (storedPolicy.writeRoots ?? []).includes(workspaceRoot),
-      )
+      const [policyWritable, setPolicyWritable] = React.useState(isWritable(storedPolicy))
       const storedScripts = storedPolicy.scripts ?? {}
       const [setupScript, setSetupScript] = React.useState(storedScripts.setup ?? '')
       const [cleanupScript, setCleanupScript] = React.useState(storedScripts.cleanup ?? '')
@@ -83,8 +87,7 @@
         const policy = settings.workspace?.policy ?? {}
         setPolicyRoots((policy.readRoots ?? []).join('\n'))
         setPolicyWriteRoots((policy.writeRoots ?? []).join('\n'))
-        setPolicyWritable(typeof workspaceRoot === 'string' && workspaceRoot !== ''
-          && (policy.writeRoots ?? []).includes(workspaceRoot))
+        setPolicyWritable(isWritable(policy))
         setSetupScript(policy.scripts?.setup ?? '')
         setCleanupScript(policy.scripts?.cleanup ?? '')
         setPolicyNetwork(policy.network === false || policy.network === 'none' ? 'none'

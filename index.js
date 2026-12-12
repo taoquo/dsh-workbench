@@ -26,6 +26,7 @@ import { createDshRuntime } from './src/runtime/dsh.js'
 import { createRuntimeRegistry } from './src/runtime/port.js'
 import { createGit } from './src/application/git.js'
 import { createWorkspaceManager } from './src/application/run-workspace.js'
+import { ensureDefaultWorkspace } from './src/application/workspace-bootstrap.js'
 
 export const name = 'workbench'
 
@@ -89,6 +90,25 @@ export function apply(ctx, config = {}) {
   const cfg = resolveConfig(config)
   // Every value that could not be used as configured, said once each.
   for (const message of cfg.warnings) warn(`config: ${message}`)
+
+  // The workbench's own workspace is where a task runs when it has no worktree
+  // of its own, and a run that changes files needs a repository to branch
+  // from. On a fresh install there is none, so it is created here — before
+  // the service exists, so no run can meet it half-prepared. Only a directory
+  // that is missing or empty is initialised; anything a person put there is
+  // left alone and a run that cannot use it says why.
+  if (cfg.workspaceRootIsDefault) {
+    const workspace = ensureDefaultWorkspace({ path: cfg.workspaceRoot })
+    if (workspace.status === 'created') {
+      ctx.logger?.info?.(`workbench: initialised the default workspace at ${cfg.workspaceRoot}`)
+    } else if (workspace.status === 'failed') {
+      warn(`the default workspace at ${cfg.workspaceRoot} could not be initialised (${workspace.detail}); `
+        + 'workflows that change files will run read-only there')
+    } else if (workspace.status === 'skipped' && workspace.reason !== 'no_path') {
+      warn(`the default workspace at ${cfg.workspaceRoot} was left as it is (${workspace.reason}); `
+        + 'workflows that change files will run read-only there')
+    }
+  }
 
   // Two adapters, one port. `local` is the deterministic simulator (no model
   // call); `dsh` creates one real agent per stage. The registry hands a
