@@ -10,6 +10,11 @@ import { resolveStageTools } from './stage-tools.js'
 
 /** How long an abort may take to settle before the instruction is given up on. */
 const INTERRUPT_TIMEOUT_MS = 10_000
+/**
+ * How long a host that started a session's `setup` without waiting for it
+ * gets to finish before the session is refused.
+ */
+const SETUP_GRACE_MS = 2_000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -499,6 +504,8 @@ export function createDshRuntime({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   /** How long an aborted turn may take to settle, per delivery attempt. */
   interruptTimeoutMs = INTERRUPT_TIMEOUT_MS,
+  /** How long a setup the host started without waiting for may take. */
+  setupGraceMs = SETUP_GRACE_MS,
   tools = [],
   writableTools = [],
   shellTools = [],
@@ -680,6 +687,54 @@ export function createDshRuntime({
   }
 
   /**
+   * Ask the host to stop the turn an agent is in the middle of. The cause is
+   * an object because the host checks it for exhaustiveness: a string reaches
+   * that check as an unknown kind and throws while the turn is ending.
+   */
+  function stopTurn(agent, kind, label) {
+    try {
+      agent?.cancel?.({ kind })
+    } catch (error) {
+      warn(`workbench: could not stop ${label}: ${error?.message ?? error}`)
+    }
+  }
+
+  /**
+   * Create an agent whose tools `restrict` narrows in the session's `setup`.
+   *
+   * Fail closed, and wait for the answer. A host that never runs `setup`, or
+   * starts it without waiting, would leave the agent with every tool the
+   * profile has — including tools that wait on an approval nobody can
+   * answer — while the brief goes on to describe the narrowed session. So the
+   * session is refused unless its restrictions were really applied.
+   */
+  async function createNarrowedAgent(agents, { sessionId, meta, agentOptions, restrict }) {
+    let state = 'pending'
+    let failure = null
+    const setup = (agentCtx, agent) => {
+      // A setup that cannot start throws, the way the host expects; a setup
+      // that fails later rejects.
+      const work = Promise.resolve(restrict(agentCtx, agent))
+      // Tracked here as well as returned: a host that does not await the
+      // promise must not turn its rejection into an unhandled one.
+      work.then(() => { state = 'done' }, (error) => { state = 'failed'; failure = error })
+      return work
+    }
+    const handle = await agents.create({ sessionId, meta, agentOptions, setup })
+    const deadline = Date.now() + setupGraceMs
+    while (state === 'pending' && Date.now() < deadline) await sleep(25)
+    if (state === 'done') return handle
+    try {
+      await handle.dispose()
+    } catch (error) {
+      warn(`workbench: could not dispose ${sessionId}: ${error.message}`)
+    }
+    throw new Error(state === 'failed'
+      ? `${sessionId}: its tool restrictions could not be applied (${failure?.message ?? failure})`
+      : `${sessionId}: the host did not run this session's tool setup; refusing a session whose tools were not narrowed`)
+  }
+
+  /**
    * Abort the turn one slice is running and deliver `text` as its next turn,
    * in the same session. The host's agent loop starts the next turn from a
    * followup once the aborted one has settled, so the slice's wait loop (in
@@ -818,7 +873,11 @@ export function createDshRuntime({
     async function runOne(index, total) {
       const sessionId = total === 1 ? baseSessionId : `${baseSessionId}-s${index + 1}`
       let handle = null
+      let agent = null
       let tap = null
+      // True when a wait ended without the turn settling — a timeout, or the
+      // host giving up. The agent is still working then, and is told to stop.
+      let unsettled = false
       // What the wait loop and `interrupt` need to know about this slice:
       // `waiting` is true while its turn is the one the stage is waiting for;
       // `interrupting` counts aborts that have not sent their next turn yet;
@@ -842,16 +901,16 @@ export function createDshRuntime({
           total === 1 ? `创建 DSH 会话 ${sessionId}` : `创建并行切片 ${index + 1}/${total}`,
           5 + Math.round((index / total) * 20),
         )
-        handle = await agents.create({
+        handle = await createNarrowedAgent(agents, {
           sessionId,
           meta: { cwd, delegationDepth: 1 },
           agentOptions: selection,
-          setup: (agentCtx, agent) => {
+          restrict: (agentCtx, scope) => {
             // The preset binds a parent scope, so it must be mounted before
             // the allowlist is computed: the names it contributes are exactly
             // the file tools the stage needs to see.
             const granted = () => {
-              const resolution = restrictStageTools(agentCtx, sessionId, agent, requestedTools)
+              const resolution = restrictStageTools(agentCtx, sessionId, scope, requestedTools)
               grantedTools = resolution.granted
               toolClasses = resolution.classes
               deniedTools = resolution.denied
@@ -871,7 +930,7 @@ export function createDshRuntime({
         if (entry.canceled) return null
         entry.handle = handle
         entry.handles = [...(entry.handles ?? []), handle]
-        const agent = handle.agent
+        agent = handle.agent
         entry.agent = agent
         entry.agents = [...(entry.agents ?? []), agent]
         turn.agent = agent
@@ -891,12 +950,18 @@ export function createDshRuntime({
           }),
         })
 
-        // A stage that may write or run commands does it inside the worktree
-        // its session was created in, and nobody is at a UI to answer an
-        // approval prompt. The host's session default is read-only, so the
-        // mode is stated explicitly; the stream records which one applied.
+        // A stage runs with nobody at a UI, so two things are stated to the
+        // host for every stage: what the session may do to the filesystem,
+        // and that an approval will never be answered. The second matters for
+        // a read-only stage too — a read the host would ask about must come
+        // back to the model as a refusal it can work around, not park the
+        // turn until the stage times out.
         let sandbox = 'default'
-        if (toolClasses !== null && (toolClasses.edit.length > 0 || toolClasses.shell.length > 0)) {
+        let unattended = true
+        if (toolClasses.edit.length > 0 || toolClasses.shell.length > 0) {
+          // A stage that may write or run commands does it inside the worktree
+          // its session was created in. The host's session default is
+          // read-only, so the mode is stated explicitly.
           try {
             agent.session.append('sandbox/mode', { mode: 'workspace-write' })
             agent.session.append('approval/policy', { policy: 'never' })
@@ -907,6 +972,23 @@ export function createDshRuntime({
             // defaults apply — read-only, or an approval nobody is there to
             // answer — so this stage does not run on a brief that is not true.
             throw new Error(`could not set the sandbox mode of ${sessionId}: ${error?.message ?? error}`)
+          }
+        } else {
+          try {
+            agent.session.append('approval/policy', { policy: 'never' })
+          } catch (error) {
+            // This host does not take the policy for a read-only session. That
+            // is how every stage ran before, and it cannot write — but a tool
+            // call the host would ask about may now wait for an answer that
+            // never comes, so the stream says the policy is not in force.
+            unattended = false
+            emit({
+              type: 'assignment.activity',
+              assignmentId: assignment.id,
+              payload: { entries: [systemEntry('unattended_policy_unavailable', {
+                reason: String(error?.message ?? error),
+              })] },
+            })
           }
         }
 
@@ -941,6 +1023,7 @@ export function createDshRuntime({
               slice: total === 1 ? null : index + 1,
               tools: grantedTools,
               sandbox,
+              unattended,
               // Why each candidate was left out, so "the stage had no write
               // tool" is answerable from the stream without re-deriving it.
               denied: deniedTools,
@@ -951,7 +1034,12 @@ export function createDshRuntime({
         // The driver must be settled before the prompt arrives: `whenIdle()`
         // resolves immediately when nothing has started yet, which is exactly
         // what a followup queued in the same tick would race against.
-        await withTimeout(agent.whenIdle(), timeoutMs, `${total === 1 ? 'stage' : 'slice'} ${stage.id} idle`)
+        try {
+          await withTimeout(agent.whenIdle(), timeoutMs, `${total === 1 ? 'stage' : 'slice'} ${stage.id} idle`)
+        } catch (error) {
+          unsettled = true
+          throw error
+        }
         if (entry.canceled) return null
 
         emitProgress(
@@ -973,17 +1061,24 @@ export function createDshRuntime({
         )
         turn.waiting = true
         try {
-          await settle()
-          // An interrupt aborts the turn this wait was for and starts another
-          // one; the stage's output is that next turn's. Keep waiting until no
-          // interrupt is in flight and every turn one started has gone idle.
-          while (turn.interrupting > 0 || turn.interrupts > 0) {
-            const started = turn.interrupting === 0
-            if (started) turn.interrupts -= 1
+          try {
             await settle()
-            // Between an abort and its next turn there is nothing to wait for;
-            // yield rather than spin on a promise that is already resolved.
-            if (!started) await sleep(20)
+            // An interrupt aborts the turn this wait was for and starts another
+            // one; the stage's output is that next turn's. Keep waiting until no
+            // interrupt is in flight and every turn one started has gone idle.
+            while (turn.interrupting > 0 || turn.interrupts > 0) {
+              const started = turn.interrupting === 0
+              if (started) turn.interrupts -= 1
+              await settle()
+              // Between an abort and its next turn there is nothing to wait for;
+              // yield rather than spin on a promise that is already resolved.
+              if (!started) await sleep(20)
+            }
+          } catch (error) {
+            // The wait ended without the turn settling: the agent is still
+            // working, and nothing else will stop it.
+            unsettled = true
+            throw error
           }
           // The loop is left only when no interrupt is in flight, so a failure
           // one recorded is final: the turn was aborted and the instruction
@@ -1007,6 +1102,11 @@ export function createDshRuntime({
           toolCalls: toolCallsOf(agent.session),
         }
       } finally {
+        // Disposing a session is not the same as stopping its turn. A stage
+        // that timed out is still being worked on by the host — running
+        // tools, spending tokens — so the turn is stopped first, while the
+        // tap can still record that it was.
+        if (unsettled) stopTurn(agent, 'disposed', sessionId)
         tap?.stop()
         if (handle !== null) {
           try {
@@ -1311,20 +1411,20 @@ export function createDshRuntime({
       oneShot += 1
       const sessionId = `wb-criteria-${Date.now()}-${oneShot}`
       let handle = null
+      let agent = null
+      let settled = false
       try {
         const selection = typeof state.defaultModel?.currentSelection === 'function'
           ? state.defaultModel.currentSelection()
           : undefined
-        handle = await state.agents.create({
+        handle = await createNarrowedAgent(state.agents, {
           sessionId,
           meta: { cwd: neutralCwd, delegationDepth: 1 },
           agentOptions: selection,
-          setup: (agentCtx) => {
-            // Drafting reads a brief; it needs no tools at all.
-            restrictToNone(agentCtx, 'criteria drafting')
-          },
+          // Drafting reads a brief; it needs no tools at all.
+          restrict: (agentCtx) => restrictToNone(agentCtx, 'criteria drafting'),
         })
-        const agent = handle.agent
+        agent = handle.agent
         await withTimeout(agent.whenIdle(), draftTimeout, 'criteria idle')
         agent.followup({
           id: `wb_criteria_${Date.now()}`,
@@ -1333,6 +1433,7 @@ export function createDshRuntime({
           source: { kind: 'user' },
         })
         await withTimeout(agent.whenIdle(), draftTimeout, 'criteria')
+        settled = true
         const text = lastAssistantText(agent.session)
         if (text === '') {
           const reason = lastTurnReason(agent.session)
@@ -1347,6 +1448,9 @@ export function createDshRuntime({
           finishedAt: nowIso(),
         }
       } finally {
+        // A wait that timed out left the turn running; it is stopped before
+        // the session is disposed.
+        if (agent !== null && !settled) stopTurn(agent, 'disposed', sessionId)
         if (handle !== null) {
           try {
             await handle.dispose()
@@ -1371,6 +1475,8 @@ export function createDshRuntime({
       }
       const sessionId = `wb-review-${workItem.id}-${Date.now()}`
       let handle = null
+      let agent = null
+      let settled = false
       try {
         const workerSelection = typeof state.defaultModel?.currentSelection === 'function'
           ? state.defaultModel.currentSelection()
@@ -1382,16 +1488,14 @@ export function createDshRuntime({
           ? workerSelection
           : { ...(workerSelection ?? {}), ...reviewModel }
         const independent = reviewModel !== null && !sameModel(workerSelection, selection)
-        handle = await state.agents.create({
+        handle = await createNarrowedAgent(state.agents, {
           sessionId,
           meta: { cwd: neutralCwd, delegationDepth: 1 },
           agentOptions: selection,
-          setup: (agentCtx) => {
-            // A reviewer needs no tools: it judges the text it was given.
-            restrictToNone(agentCtx, 'reviewer')
-          },
+          // A reviewer needs no tools: it judges the text it was given.
+          restrict: (agentCtx) => restrictToNone(agentCtx, 'reviewer'),
         })
-        const agent = handle.agent
+        agent = handle.agent
         await withTimeout(agent.whenIdle(), reviewTimeout, 'review idle')
         agent.followup({
           id: `wb_review_${workItem.id}_${Date.now()}`,
@@ -1400,6 +1504,7 @@ export function createDshRuntime({
           source: { kind: 'user' },
         })
         await withTimeout(agent.whenIdle(), reviewTimeout, 'review')
+        settled = true
         const text = lastAssistantText(agent.session)
         if (text === '') {
           const reason = lastTurnReason(agent.session)
@@ -1416,6 +1521,7 @@ export function createDshRuntime({
           finishedAt: nowIso(),
         }
       } finally {
+        if (agent !== null && !settled) stopTurn(agent, 'disposed', sessionId)
         if (handle !== null) {
           try {
             await handle.dispose()

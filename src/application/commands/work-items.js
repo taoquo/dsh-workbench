@@ -95,6 +95,40 @@ export function createWorkItemCommands(ctx) {
   }
 
   /**
+   * An edge was removed or changed, and the task it belongs to is queued with
+   * nothing holding it back any more: it gets the dispatch message its gates
+   * were holding. Returns whether it was released.
+   */
+  function releaseIfUnblocked(item, { dependsOnId, gate = null, cause }, actor) {
+    if (item.status !== 'queued' || unmetDependencies(item).length > 0) return false
+    const event = repo.appendEvent({
+      aggregateType: 'work_item',
+      aggregateId: item.id,
+      type: 'work_item.dispatch_released',
+      payload: { dependsOnId, gate, cause },
+      actor: actor ?? defaultActor,
+    })
+    repo.appendEvent({
+      aggregateType: 'work_item',
+      aggregateId: item.id,
+      type: 'wakeup.fired',
+      payload: { rule: 'dependency-released', dependsOnId, revision: item.revision },
+      actor: 'system:wakeup',
+    })
+    try {
+      repo.enqueueOutbox({
+        eventId: event.id,
+        kind: 'assignment.dispatch',
+        payload: { workItemId: item.id, requestedAt: nowIso() },
+        idempotencyKey: `workflow.dispatch:${item.id}:${item.revision}:released:${dependsOnId}`,
+      })
+    } catch (error) {
+      if (!/UNIQUE/i.test(String(error?.message ?? ''))) throw error
+    }
+    return true
+  }
+
+  /**
    * The single place a WorkItem changes status. Callers must already hold the
    * transaction; revision CAS is the caller's job when it came from a request.
    */
@@ -462,6 +496,7 @@ export function createWorkItemCommands(ctx) {
 
   // What the other modules and the composition root reach through `ctx`.
   ctx.releaseDependents = releaseDependents
+  ctx.releaseIfUnblocked = releaseIfUnblocked
   ctx.applyTransition = applyTransition
   ctx.patchItem = patchItem
   ctx.createWorkItemNow = createWorkItemNow
@@ -469,6 +504,7 @@ export function createWorkItemCommands(ctx) {
 
   return {
     createWorkItem(input = {}, actor) {
+      ctx.assertWritable()
       return createWorkItemNow(input, actor)
     },
 
@@ -482,6 +518,7 @@ export function createWorkItemCommands(ctx) {
      * nobody looked at.
      */
     async createWorkItemDrafting(input = {}, actor) {
+      ctx.assertWritable()
       const provided = Array.isArray(input.acceptanceCriteria)
         ? input.acceptanceCriteria.filter((entry) => (typeof entry === 'string' && entry.trim() !== '')
           || (entry !== null && typeof entry === 'object' && typeof entry.description === 'string'

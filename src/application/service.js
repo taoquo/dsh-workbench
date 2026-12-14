@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { storeHealth, transaction } from '../persistence/db.js'
 import { createRepositories } from '../persistence/repositories.js'
 import { createRuntimeRepo } from '../persistence/runtime-repo.js'
+import { createProcessLease } from '../persistence/process-lease.js'
 import { nowIso } from '../domain/ids.js'
 import { loadDefinitions } from '../domain/workflow.js'
 import { WorkbenchError, conflict, notFound } from '../domain/errors.js'
@@ -90,6 +91,13 @@ export function createWorkbenchService({
    */
   workspaces = null,
   worktreesDir = null,
+  /**
+   * The single-owner lease over this store. `false` turns it off, which is
+   * for a caller that owns the whole store by itself and says so; an object
+   * is passed to the lease (an owner, a clock, a process id — what a test
+   * needs to stand in for a second process).
+   */
+  lease = {},
 })
 {
 
@@ -112,6 +120,29 @@ export function createWorkbenchService({
   const repo = createRepositories(db)
 
   const ro = createRuntimeRepo(db)
+
+  // Two hosts can open one store; only one of them may move work on its own.
+  // The lease is taken here, so from the first command on, a process that
+  // does not own the store refuses to change it.
+  const processLease = lease === false
+    ? null
+    : createProcessLease(db, { dbPath, ...(lease === null || typeof lease !== 'object' ? {} : lease) })
+  processLease?.acquire()
+
+  /** What every command answers first: this process may change the store. */
+  function assertWritable() {
+    if (processLease === null || processLease.state === 'active') return
+    const info = processLease.info()
+    conflict(
+      'another workbench process owns this store; this instance is read-only until it releases it',
+      { reason: 'lease_held', owner: info.owner, holder: info.holder, standbyReason: info.reason },
+    )
+  }
+
+  /** Whether this process owns the store's background work, and who does when it does not. */
+  const processInfo = () => (processLease === null
+    ? { mode: 'active', owner: null, reason: null, holder: null }
+    : processLease.info())
 
   const artifacts = createArtifactStore(rootPath)
 
@@ -232,7 +263,7 @@ export function createWorkbenchService({
     artifacts, attachmentsBase, actorOf, AGENT_STATUS_TARGETS, ACTIVE_RUN_STATUSES, liveRuns,
     assertNoLiveRun, requireHuman, requireOperator, load, saveItem, appendEvent, enqueueOutbox,
     primaryArtifact, dependencySatisfied, readModel, unmetDependencies, hasLiveRun, definitions,
-    registry, runtimeFor, runtimeStatus
+    registry, runtimeFor, runtimeStatus, processLease, assertWritable, processInfo
   }
 
   const queries = createQueries(ctx)

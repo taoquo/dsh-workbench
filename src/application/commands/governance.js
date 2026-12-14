@@ -14,14 +14,16 @@ import { requireId } from '../validators.js'
  * onto it before the methods are returned.
  */
 export function createGovernanceCommands(ctx) {
-  const { actorOf } = ctx
+  const { actorOf, assertWritable } = ctx
 
   return {
     requestApproval(input = {}, actor) {
+      assertWritable()
       return ctx.governance.requestApproval(input, actorOf(actor))
     },
 
     decideApproval(input = {}, actor) {
+      assertWritable()
       const result = ctx.governance.decideApproval({ ...input, id: requireId(input.id) }, actorOf(actor))
       if (result.status === 'approved' && input.execute === true) {
         const executed = ctx.governance.executeApprovedAction({ id: result.id }, actorOf(actor))
@@ -40,12 +42,14 @@ export function createGovernanceCommands(ctx) {
     },
 
     executeApprovedAction(input = {}, actor) {
+      assertWritable()
       const result = ctx.governance.executeApprovedAction({ ...input, id: requireId(input.id) }, actorOf(actor))
       const resumed = ctx.runs.resumeAfterApproval(result.approval, actorOf(actor))
       return { ...result, resumed }
     },
 
     recordVerification(input = {}, actor) {
+      assertWritable()
       return ctx.governance.recordVerificationRun(input, actorOf(actor))
     }
   }

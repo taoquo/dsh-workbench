@@ -40,6 +40,17 @@
       const [backupBusy, setBackupBusy] = React.useState(false)
       const [backupResult, setBackupResult] = React.useState(null)
       const [backupError, setBackupError] = React.useState(null)
+      // What is on disk: the newest backups with what each one carries, so a
+      // person can see that the deliverable files are in them.
+      const [backups, setBackups] = React.useState(null)
+      const [backupsTick, setBackupsTick] = React.useState(0)
+      React.useEffect(() => {
+        let alive = true
+        queries.backups()
+          .then((list) => { if (alive) setBackups(Array.isArray(list) ? list : []) })
+          .catch(() => { if (alive) setBackups([]) })
+        return () => { alive = false }
+      }, [backupsTick])
       const [integrityBusy, setIntegrityBusy] = React.useState(false)
       const [integrityResult, setIntegrityResult] = React.useState(null)
       const [dispatchBusy, setDispatchBusy] = React.useState(false)
@@ -147,6 +158,7 @@
         try {
           const result = await backup()
           setBackupResult(result)
+          setBackupsTick((value) => value + 1)
         } catch (cause) {
           setBackupResult(null)
           setBackupError(cause)
@@ -786,6 +798,19 @@
             size: formatBytes(shownBackup.size),
             time: shortTime(shownBackup.at),
           })),
+          backups === null || backups.length === 0 ? null : h('div', {
+            key: 'backups', className: 'wb-backups', 'data-testid': 'backups-list',
+          }, [
+            h('h3', { key: 'title', className: 'wb-small wb-muted' }, t('backupsListTitle')),
+            h('ul', { key: 'list', className: 'wb-list wb-small' }, backups.slice(0, 10).map((entry) => h('li', {
+              key: entry.name, 'data-testid': `backup-${entry.name}`, 'data-kind': entry.kind,
+            }, [
+              h('span', { key: 'time' }, shortTime(entry.createdAt)),
+              h('span', { key: 'kind', className: 'wb-muted' }, ` · ${t(`backupKind_${entry.kind}`)}`),
+              h('span', { key: 'size', className: 'wb-muted' }, ` · ${formatBytes(entry.size)}`),
+              h('span', { key: 'files', className: 'wb-muted' }, ` · ${backupFilesText(entry.files, t)}`),
+            ]))),
+          ]),
           integrityResult === null ? null : h('p', {
             key: 'integrity-result',
             className: `wb-result ${integrityResult.ok ? 'wb-muted' : 'wb-error-text'}`,

@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.0, pre-1.0.** The store schema (v12) and the HTTP API are
+> **Status: 0.2.1, pre-1.0.** The store schema (v13) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -37,7 +37,7 @@ can review. The workbench adds the parts around it:
 
 | Surface | What it does |
 |---|---|
-| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v12) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments |
+| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v13) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments |
 | Domain | 10-state work-item machine, revision CAS, acyclic dependencies, completion gated on verified required criteria **and acceptance of the run's primary deliverable**, one event per state change |
 | Orchestration | 6 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
 | Execution | runtime port with two adapters: `dsh` creates one real agent per stage, `local` is a deterministic simulator; per-profile model routing (`stageModels`), a cross-model independent reviewer (`reviewModel`), and stage-level fan-out (2–4 parallel slices whose text is merged); one ordered activity stream per run; stage tools resolved once per stage from the deployment lists, the workspace policy, the manifest capabilities, the run's isolation and the network switch; transactional outbox + dispatcher with backoff and boot recovery of lost assignments; a run is refused when the configured runtime is unavailable rather than quietly started on another adapter |
@@ -53,8 +53,8 @@ can review. The workbench adds the parts around it:
 | Web UI | full-page 工作台 panel and sidebar entry: 焦点 / 工作 / 项目 / 团队 / 能力库 / 设置; 看板, 列表 and 计划图 views; a task room with Brief / 进展 / 交付物 / 证据 / 计划; a command palette (⌘K) |
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
-| Release | `VACUUM INTO` backups (the newest ten are kept), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 540 tests, `node --test`, no install step |
+| Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
+| Tests | 627 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -180,6 +180,11 @@ stage through the outbox; a protected stage (`publish`, `announce`) pauses the
 run in `waiting_approval` and puts the task in `awaiting_input` until a human
 decides.
 
+A task created without a type gets one at intake: the agent that drafts its
+criteria is asked for a type when there is one, keyword rules answer otherwise,
+and the type and its reason are recorded on the task (`work_item.type_inferred`).
+A type somebody chose is never second-guessed.
+
 `runtime` is configurable. The bundle sets `runtime: dsh`, so a stage creates a
 fresh DSH agent, sends it the stage brief, waits for the turn to settle, and
 stores the assistant text as `deliverable.md`; the JSON report stays a receipt.
@@ -199,7 +204,12 @@ host's `ctx.web` seam (search and fetch, bounded output). A stage may therefore
 read the workspace and current public data. `writableTools` and `shellTools`
 name the host's write and command tools; they are candidates, not grants, and
 [Writable execution](#writable-execution) describes the gates they pass
-through. If a configured name is not available on this host it is dropped from
+through. The bundle names the write tools and **no** command tool: `shellTools`
+is empty by default, because a stage's `bash` was measured on a real host not to
+stay inside its worktree
+([the evidence](docs/evidence/host-capability-probe.md#6-2026-12-13-实测可写阶段的-bash-边界)).
+An operator who accepts that adds `shellTools: [bash]` to the plugin config.
+If a configured name is not available on this host it is dropped from
 the allowlist (and logged), never replaced by "allow everything"; a preset that
 fails to mount is logged and the stage continues with the globally registered
 tools. The report records the tools the agent actually saw, why each missing
@@ -294,8 +304,10 @@ A run whose workflow changes files does not work in the user's tree. Before its
 first stage it gets a git worktree of its own at
 `$DSH_HOME/workbench/worktrees/<run-id>` on branch `workbench/<run-id>`, and
 every stage of that run is created with that directory as its `cwd`. The main
-checkout is never a stage's working directory, so an unfinished or rejected run
-leaves nothing behind in it.
+checkout is never a stage's working directory. That is where a stage works, not
+a boundary it cannot cross: a command tool an operator grants was measured to
+reach the main checkout and its `.git` (see `shellTools` below), which is why
+the bundle grants none.
 
 Whether a run gets one is decided in the same transaction that starts it, from
 two cheap facts: the workspace policy's `writeRoots` must cover the execution
@@ -310,7 +322,9 @@ fact about the project, not a hiccup.
 
 Tools converge on the same answer. A stage gets write tools (`writableTools`)
 only when its manifest declares the `edit` capability **and** the run has a
-worktree; command tools (`shellTools`) need `execute` and a worktree. A
+worktree; command tools (`shellTools`) need `execute` and a worktree. The bundle
+lists no command tool, so a stage that may `execute` has none until an operator
+configures one. A
 read-only stage gets the read allowlist and nothing else, and the report records
 which tools the stage had and why each missing one was removed (`policy`,
 `capability`, `isolation`, `network`, `host`). A writable stage's session is
@@ -331,14 +345,18 @@ honoured). The run row shows the commit state — pending, committed with its
 sha, or failed with a retry — and, once it lands, the exact `git merge` command
 to run by hand. Nothing is pushed, and the main branch is never touched by the
 workbench. Closing the task (archive or cancel) removes its worktrees and keeps
-its branches.
+its branches. Cancelling a run first commits whatever its worktree still holds
+to the run's branch (`workbench: <title> (run <run-id>, canceled before
+review)`), so uncommitted work is not lost with the worktree; a commit that
+keeps failing leaves the worktree in place and says so.
 
 The boot sweep reconciles the worktree directory with the database. A
 preparation the last process never finished is queued again, a closed task's
 worktree is queued for removal, and a registered worktree with no changes is
-removed. Anything with uncommitted changes, and any working tree no run claims,
-is kept and reported as a stray: the sweep never deletes work it cannot prove is
-disposable.
+removed. A worktree with uncommitted changes that no run claims, a working tree
+no run claims, and a directory under the worktrees directory that is neither,
+are kept and reported as strays: the sweep never deletes work it cannot prove
+is disposable.
 
 ### Review
 
@@ -420,7 +438,7 @@ absolute is refused, and the refusal names the key.
 |---|---|---|
 | `runtime` | `local` | `local` (deterministic, no model) or `dsh` (one real agent per stage; the bundle sets this) |
 | `runtimeStepMs` | `900` | delay between a stage's simulated steps in the local runtime; `0` in tests |
-| `runtimeTimeoutMs` | `900000` | how long one `dsh` stage, or one fan-out slice, may run before its agent is given up on |
+| `runtimeTimeoutMs` | `900000` | how long one `dsh` stage, or one fan-out slice, may run before its turn is stopped and its agent is given up on |
 | `dispatcherIntervalMs` | `1500` | outbox dispatcher tick |
 | `recoveryStaleMs` | `5000` | boot recovery treats a live assignment older than this with no session as lost |
 | `autoDispatch` | `true` | a task that reaches `ready` is queued without a manual drag |
@@ -431,12 +449,13 @@ absolute is refused, and the refusal names the key.
 | `rootPath` | `~/.dsh` | store home: artifacts, attachments and backups live under it (honours `DSH_HOME`) |
 | `workspaceRoot` | `~/.dsh/workspace` | where a stage with no worktree of its own starts; never the store |
 | `worktreesDir` | `<workbenchDir>/worktrees` | where a writable run's worktree is created, one directory per run |
-| `scriptTimeoutMs` | `600000` | how long a worktree setup or cleanup script may run |
+| `scriptTimeoutMs` | `600000` | how long a worktree setup or cleanup script may run; past it the script is killed |
+| `apiToken` | (made per process) | the API's own token on a host with no `connection` service; set it here to keep the same one across restarts |
 | `maxBodyBytes` | `1048576` | request body cap (`/commands/attach-file` gets the envelope of the largest attachment instead) |
 | `maxAttachmentBytes` | `10485760` | size cap of one attachment |
 | `runtimeTools` | `[]` | read-class tools a stage may use; the bundle sets the read-only file and web tools |
 | `writableTools` | `[]` | host tools that change files; a stage gets them only with the `edit` capability and a worktree. A `workbench_*` name is never accepted here |
-| `shellTools` | `[]` | host tools that run commands; a stage gets them only with the `execute` capability and a worktree |
+| `shellTools` | `[]` | host tools that run commands; a stage gets them only with the `execute` capability and a worktree. The bundle grants none by default, because a stage's `bash` is not confined to its worktree (measured; see [Writable execution](#writable-execution)) |
 | `agentPreset` | `""` | agent preset a stage mounts before narrowing its tools; empty is the profile default |
 | `stageModels` | `{}` | per-profile or per-stage model routes (`provider/model[/effort]`) |
 | `reviewModel` | `""` | the independent reviewer's model route; empty is the profile default, and the reviewer then says it is not independent |
@@ -490,7 +509,7 @@ fails when the two disagree.
 | `GET /queries/outbox?limit=&status=` | outbox delivery history (`pending`/`dispatched`/`skipped`/`failed`) |
 | `GET /queries/runtime` | selected runtime adapter and every registered adapter's availability |
 | `GET /queries/integrity` | `PRAGMA integrity_check` result |
-| `GET /queries/backups` | the backups a restore can name, newest first |
+| `GET /queries/backups` | the backups a restore can name, newest first, each with what it carries (database only, or its files too) |
 | `GET /queries/skills` | skills registered by this plugin, read back from DSH |
 | `GET /queries/tools` | tools registered by this plugin, read back from DSH |
 | `GET /queries/services` | which host services this plugin can actually reach |
@@ -557,7 +576,7 @@ fails when the two disagree.
 | `POST /commands/decide-approval` | approve/reject and optionally execute; only a person may decide |
 | `POST /commands/execute-approved` | execute an already-approved action exactly once |
 | `POST /commands/record-verification` | record a verification run for a stage |
-| `POST /commands/backup` | `VACUUM INTO` a timestamped copy under `~/.dsh/workbench/backups/`; the newest ten are kept |
+| `POST /commands/backup` | `VACUUM INTO` a timestamped copy under `~/.dsh/workbench/backups/`, with the deliverable and attachment files beside it; the newest ten are kept. The same backup is taken at start when the newest one is more than a day old |
 | `POST /commands/restore` | check a backup from that directory and stage it as the store; it becomes the store at the next start of the host |
 
 ### Webhook
@@ -621,12 +640,20 @@ model and the user.
 
 ## Security model
 
-- **The host authenticates; the workbench does not.** On a host with a
-  `connection` service every route but `/health` and `/hooks/trigger` needs the
-  owner's signed browser session. On a host without it, `/workbench/api` is
-  loopback-only in intent but not token-protected, and the actor header
-  (`x-workbench-actor`) is a claim a local process can forge. Do not expose the
-  port beyond loopback.
+- **The host authenticates; without it the workbench asks for a token of its
+  own.** On a host with a `connection` service every route but `/health` and
+  `/hooks/trigger` needs the owner's signed browser session. On a host without
+  it, `/workbench/api` takes loopback, same-origin requests only and asks for
+  the workbench's own token on top: one this process made at start, printed in
+  the host's log the first time it is needed and pinnable with `apiToken` in
+  the config. A stage has no way to read it, so a command it runs in its
+  worktree cannot call the API as the human; the actor header
+  (`x-workbench-actor`) is then only a label on a caller the token has already
+  identified. Do not expose the port beyond loopback.
+- **One process writes a store.** A second host on the same store (the desktop
+  app beside a `dsh web` instance) starts read-only: no recovery, no triggers,
+  no dispatch, and every write is refused, until the owning process releases
+  the store or goes away. The page says so in a banner above every tab.
 - **A model cannot approve its own action.** Approvals, review-comment
   resolution and the application of a review recommendation accept `human:*`
   actors only; an agent's `passed` verdict is stored as `inconclusive`.
@@ -646,7 +673,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 540 tests, node --test; there is nothing to install
+npm test               # 627 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```
@@ -705,9 +732,11 @@ docs/                 design, verification and operations documents
   Web content is untrusted data: the prompt tells the model not to follow
   instructions found in it, but the output still deserves a human read.
 - Writable execution never merges and never pushes. Accepting a diff commits it
-  on the run's branch; merging that branch is a command a person runs. A
-  worktree with uncommitted changes, or a working tree no run claims, is kept
-  by the sweep and reported as a stray for a person to remove.
+  on the run's branch; merging that branch is a command a person runs.
+  Cancelling a run commits what its worktree still holds to the run's branch
+  before the worktree is removed. A worktree with uncommitted changes that no
+  run claims, or a working tree no run claims, is kept by the sweep and reported
+  as a stray for a person to remove.
 - Requesting changes does not start a run: the task goes back to
   `in_progress` and a person starts the next run from 进展.
 - There is no restore form in the UI. `POST /commands/restore` is the only way
@@ -730,6 +759,7 @@ docs/                 design, verification and operations documents
 
 Operations and evidence:
 
+- [CHANGELOG.md](CHANGELOG.md) — what each release changed
 - [docs/RELEASE.md](docs/RELEASE.md) — backup/restore, upgrade/rollback,
   configuration, known limits
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — what the workbench relies on

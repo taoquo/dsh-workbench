@@ -119,6 +119,9 @@ function hostThatNeverSettlesAfterAbort() {
     },
     cancel(cause) {
       seen.cancelCauses.push(cause)
+      // A turn that is not running has nothing to abort, and the host records
+      // nothing for it.
+      if (!running) return
       aborted = true
       running = false
       // The host commits what the aborted turn had delivered, marked.
@@ -424,7 +427,9 @@ test('with the real adapter, an abort that never settles fails the stage and lea
     assert.equal(run.artifacts.length, 0, 'the aborted turn\'s prefix is not a deliverable')
     assert.deepEqual(runtime.pending(), [], 'the stage is over, so nothing is held')
     assert.equal(host.seen.prompts.length, 1, 'the instruction never became a turn')
-    assert.deepEqual(host.seen.cancelCauses, [{ kind: 'user' }])
+    // The turn was taken away by the interrupt, and the wait that ended
+    // without it settling stops it for good before the session is disposed.
+    assert.deepEqual(host.seen.cancelCauses, [{ kind: 'user' }, { kind: 'disposed' }])
     assert.equal(host.seen.disposed, 1, 'the agent is disposed when the stage fails')
 
     // The stream says what happened: the turn was taken away, and the
@@ -435,6 +440,7 @@ test('with the real adapter, an abort that never settles fails the stage and lea
     assert.deepEqual(lines, [
       'system:session_created',
       'brief:',
+      'system:approval_policy',
       'system:turn_started',
       'system:interrupted',
       'assistant:被中断的前半句',

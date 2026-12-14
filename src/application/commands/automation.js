@@ -31,7 +31,7 @@ import { createCommand } from '../command.js'
  * onto it before the methods are returned.
  */
 export function createAutomationCommands(ctx) {
-  const { db, warn, repo, actorOf, readModel } = ctx
+  const { db, warn, repo, actorOf, readModel, assertWritable } = ctx
   const command = createCommand(ctx)
 
   const TRIGGER_KINDS = ['manual', 'webhook', 'interval']
@@ -490,6 +490,7 @@ export function createAutomationCommands(ctx) {
 
     /** Manual fire, and the entry point a webhook uses. */
     fireTrigger({ id, dedupeKey, source } = {}, actor) {
+      assertWritable()
       const resolved = requireId(id, 'id')
       const trigger = repo.getTrigger(resolved)
       if (trigger === null) notFound('trigger', resolved)

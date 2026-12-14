@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase, transaction } from '../src/persistence/db.js'
 import {
@@ -19,9 +18,9 @@ import {
 } from '../src/application/activity.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { withWorkbench, readyItem } from './fixtures.js'
-import { apiJson, makeTask, makeWorkbench, startApi } from './helpers.js'
+import { tempDir,  apiJson, makeTask, makeWorkbench, startApi } from './helpers.js'
 function withStore(fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-activity-'))
+  const dir = tempDir('dsh-activity-')
   const db = openDatabase(join(dir, 'activity.sqlite'))
   try {
     return fn(db)

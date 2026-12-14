@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerSkills } from '../src/adapters/skills.js'
+import { tempDir } from './helpers.js'
 
 const BUNDLED = fileURLToPath(new URL('../packs/core/skills', import.meta.url))
 
@@ -28,7 +28,7 @@ function fakeCtx() {
 }
 
 async function withSkillsDir(fn) {
-  const dir = await mkdtemp(join(tmpdir(), 'wb-skills-'))
+  const dir = tempDir('wb-skills-')
   try {
     return await fn(dir)
   } finally {

@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { withWorkbench, readyItem } from './fixtures.js'
-import { apiJson, makeWorkbench, startApi } from './helpers.js'
+import { tempDir,  apiJson, makeWorkbench, startApi } from './helpers.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import {
   commentLine,
@@ -14,7 +13,7 @@ import {
 
 /** The workspace manager as a recording stub: these tests are about the review, not about git. */
 function fakeWorkspaces(overrides = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'wb-review-'))
+  const root = tempDir('wb-review-')
   const calls = []
   const manager = {
     calls,

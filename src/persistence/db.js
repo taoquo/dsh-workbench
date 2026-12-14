@@ -24,14 +24,16 @@ export function storeHealth(db) {
  * `dsh web` instance sharing $DSH_HOME); there is still exactly one writer at
  * a time, enforced by SQLite.
  *
- * A staged restore is carried out first, while nothing has the file open. Then
+ * A staged restore is carried out first, while nothing has the file open; with
+ * `rootPath` the deliverable files that backup was taken with are put back
+ * too. Then
  * the store is checked: one that fails is still opened and returned, so the
  * caller can say so, but nothing is migrated on it and it must not be written
  * to. `storeHealth(db)` is how the caller asks.
  */
-export function openDatabase(dbPath) {
+export function openDatabase(dbPath, options = {}) {
   mkdirSync(dirname(dbPath), { recursive: true })
-  const restore = applyPendingRestore(dbPath)
+  const restore = applyPendingRestore(dbPath, options)
   const db = new DatabaseSync(dbPath)
   const checkedAt = new Date().toISOString()
   try {

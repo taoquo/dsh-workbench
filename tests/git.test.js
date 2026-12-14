@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmod, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { parseNameStatus, parseNumstat } from '../src/application/diff.js'
 import { GitError, createGit } from '../src/application/git.js'
+import { tempDir } from './helpers.js'
 
 // Everything here runs real git in a throwaway repository under the temp
 // directory; without git there is nothing to test.
@@ -34,7 +34,7 @@ function rawGit(cwd, env) {
  * configuration — quotePath, hooks, signing, identity — cannot change a result.
  */
 async function withRepo(run, { identity = true } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'wb-git-'))
+  const root = tempDir('wb-git-')
   try {
     const home = join(root, 'home')
     const xdg = join(root, 'xdg')
@@ -64,7 +64,7 @@ async function withRepo(run, { identity = true } = {}) {
 }
 
 async function withTempDir(run) {
-  const dir = await mkdtemp(join(tmpdir(), 'wb-git-'))
+  const dir = tempDir('wb-git-')
   try {
     return await run(dir)
   } finally {

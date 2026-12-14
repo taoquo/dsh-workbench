@@ -6,8 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   DIFF_LIMITS,
@@ -16,6 +15,7 @@ import {
   parseNumstat,
   parseUnifiedDiff,
 } from '../src/application/diff.js'
+import { tempDir } from './helpers.js'
 
 const TAB = '\t'
 
@@ -639,7 +639,7 @@ const gitAvailable = (() => {
  * quotePath, noprefix, autocrlf or hooks.
  */
 function withRepository(run) {
-  const dir = mkdtempSync(join(tmpdir(), 'wb-diff-'))
+  const dir = tempDir('wb-diff-')
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
   for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) {
     delete env[name]

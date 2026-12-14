@@ -1,0 +1,57 @@
+/* Layout for the 1200×630 share card only. Colours and type come from
+ * ../public/styles.css; this file adds no value of its own. */
+
+.share {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 1200px;
+  height: 630px;
+  padding: 68px 80px 56px;
+  background: var(--page);
+}
+
+.share-mark {
+  display: block;
+  width: 88px;
+  height: 88px;
+  margin: 0 0 30px;
+}
+
+.share .eyebrow {
+  margin-bottom: 14px;
+  font-size: 17px;
+}
+
+.share .wordmark {
+  margin-bottom: 18px;
+  font-size: 136px;
+}
+
+.share-line {
+  margin: 0;
+  font-size: 35px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.share-en {
+  margin: 12px 0 0;
+  font-size: 21px;
+  line-height: 1.4;
+  color: var(--ink-warm);
+}
+
+.share-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--muted);
+}

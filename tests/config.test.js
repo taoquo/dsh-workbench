@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { parseModelRef, resolveConfig } from '../src/config.js'
+import { tempDir } from './helpers.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const MB = 1024 * 1024
@@ -158,11 +158,11 @@ test('a number has a ceiling, an unusable number is the default, and each says s
   assert.equal(unusable.dispatcherIntervalMs, 1500)
   assert.equal(unusable.recoveryStaleMs, 5000)
   assert.equal(unusable.autoDispatch, true)
-  assert.equal(unusable.runtime, 'local')
+  assert.equal(unusable.runtime, 'dsh')
   assert.deepEqual(unusable.stageModels, {})
   assert.deepEqual(unusable.warnings, [
     'agentPreset: expected a string, got 7; the profile default is used',
-    'runtime: "sim" is not an adapter (local or dsh); using local',
+    'runtime: "sim" is not an adapter (local or dsh); using dsh',
     'stageModels: expected an object of profile → model, got acme/strong; the profile default is used',
     'maxAttachmentBytes: 0 is not a number of at least 1; using 10485760',
     'dispatcherIntervalMs: "soon" is not a number of at least 1; using 1500',
@@ -195,7 +195,7 @@ test('a configuration that is used as written has nothing to warn about', () => 
 })
 
 test('the plugin logs every config warning when it starts', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-config-'))
+  const dir = tempDir('dsh-workbench-config-')
   const warnings = []
   const ctx = {
     effect: () => {},

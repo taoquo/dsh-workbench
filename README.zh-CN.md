@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.0，1.0 之前。** 库结构（schema v12）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.1，1.0 之前。** 库结构（schema v13）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -28,7 +28,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 
 | 面 | 做什么 |
 |---|---|
-| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v12），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见 |
+| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v13），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见 |
 | 领域 | 10 状态的任务状态机、修订号 CAS、无环依赖、完成必须同时满足「必填标准已验证」**和「主交付物已接受」」、每次状态变化写一条事件 |
 | 编排 | 6 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
 | 执行 | 运行时端口有两个适配器：`dsh` 为每个阶段创建一个真实 agent，`local` 是确定性模拟器；按 profile 的模型路由（`stageModels`）、跨模型的独立审核（`reviewModel`）、阶段级扇出（2–4 个并行切片，文本合并）；每次运行一条有序活动流；阶段的工具在阶段开始时一次性确定，取自部署清单、工作区策略、清单能力、运行的隔离方式和网络开关；事务性 outbox + 调度器（带退避和启动恢复）；配置好的运行时不可用时，运行会被拒绝，而不是悄悄换到另一个适配器上执行 |
@@ -44,8 +44,8 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | Web 界面 | 全页的「工作台」面板和侧栏入口：焦点 / 工作 / 项目 / 团队 / 能力库 / 设置；看板、列表、计划图三种视图；任务房间有 Brief / 进展 / 交付物 / 证据 / 计划；命令面板（⌘K） |
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
-| 发布 | `VACUUM INTO` 备份（保留最新 10 份）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 540 个测试，`node --test`，不需要安装任何依赖 |
+| 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
+| 测试 | 627 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -147,6 +147,9 @@ queued → [路由器] → run(shipping) → preflight ✓ → package ✓ → p
 outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运行停在 `waiting_approval`，并把任务
 放进 `awaiting_input`，直到有人决定。
 
+创建时没有指定类型的任务会在入库时推断一个类型：有起草验收标准的 agent 时问它，没有就用关键词
+规则；推断出的类型和理由会记录在任务上（`work_item.type_inferred`）。显式指定的类型不会被推翻。
+
 `runtime` 可配置。bundle 里设的是 `runtime: dsh`，所以每个阶段会新建一个 DSH agent，把阶段 brief
 发给它，等这一轮结束后把助手的文本存成 `deliverable.md`；JSON 报告留作回执。可用性在每次派发时
 解析（agent 工厂可能在这个插件加载之后才注册），「设置」里显示实际会执行阶段的是哪个适配器。如果
@@ -158,7 +161,10 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 `runtimeTools: [read, glob, grep, read_image, workbench_web_search, workbench_web_fetch]`：
 本地只读文件工具，加上插件通过宿主的 `ctx.web` 接缝注册的两个工具（搜索和抓取，输出有上限）。所以
 阶段可以读工作区和当前的公开信息。`writableTools` 和 `shellTools` 列出的是宿主的写工具和命令工具；
-它们只是候选，不是授权，[可写执行](#可写执行)描述了它们要过的关。清单里配置的名字如果这个宿主
+它们只是候选，不是授权，[可写执行](#可写执行)描述了它们要过的关。bundle 只列了写工具，**没有**列
+命令工具：`shellTools` 默认是空的，因为实机测量表明阶段的 `bash` 并不会被限制在它的 worktree 里
+（[实测记录](docs/evidence/host-capability-probe.md#6-2026-12-13-实测可写阶段的-bash-边界)）。接受
+这一点的运维方可以在插件配置里加上 `shellTools: [bash]`。清单里配置的名字如果这个宿主
 没有，会从允许清单里去掉（并记日志），绝不会被替换成「全部允许」；预设挂载失败会记日志，阶段继续
 使用全局注册的工具。报告会记录 agent 实际看到的工具、每个缺失工具被去掉的原因，以及每个阶段做过的
 调用。
@@ -229,8 +235,9 @@ API，没有设置界面。
 
 工作流会改文件的运行不在用户的树里工作。在第一个阶段之前，它会得到自己的 git worktree，位置是
 `$DSH_HOME/workbench/worktrees/<run-id>`，分支是 `workbench/<run-id>`，这次运行的每个阶段都以这个
-目录作为 `cwd` 创建。主检出目录永远不是阶段的工作目录，所以一次没做完或被退回的运行不会在里面留下
-任何东西。
+目录作为 `cwd` 创建。主检出目录永远不是阶段的工作目录。但这是阶段工作的地方，不是它越不过去的
+边界：运维方授予的命令工具实测能写到主检出目录和它的 `.git`（见下文关于 `shellTools` 的说明），
+所以 bundle 默认不授予。
 
 要不要给 worktree，在开始运行的那个事务里由两个便宜的事实决定：工作区策略的 `writeRoots` 必须
 覆盖执行根，并且这个根看起来是一个 git 仓库。两个条件任一不满足——或者后面的准备工作发现没有
@@ -240,7 +247,8 @@ API，没有设置界面。
 脚本失败不一样：它会阻塞运行，因为一个装了一半的 worktree 是项目的事实，不是一次小抖动。
 
 工具收敛到同一个答案。只有当清单声明了 `edit` 能力**并且**运行有 worktree 时，阶段才拿到写工具
-（`writableTools`）；命令工具（`shellTools`）需要 `execute` 和 worktree。只读阶段拿到读允许清单，
+（`writableTools`）；命令工具（`shellTools`）需要 `execute` 和 worktree。bundle 没有列命令工具，
+所以在运维方配置之前，可以 `execute` 的阶段也没有命令工具。只读阶段拿到读允许清单，
 别的什么都没有，报告记录阶段有过哪些工具、每个缺失的工具为什么被去掉（`policy`、`capability`、
 `isolation`、`network`、`host`）。可写阶段的会话会追加 `sandbox/mode = workspace-write` 和
 `approval/policy = never`：无人值守意味着不能有提示把这一轮卡住。真正写文件和执行命令的是宿主自己
@@ -254,10 +262,14 @@ API，没有设置界面。
 （`workbench: <title> (run <run-id>)`；仓库的钩子会运行，签名配置会被遵守）。运行那一行显示提交
 状态——排队中、已提交及其 sha、失败及重试——落地之后还会给出要手动执行的那条 `git merge` 命令。
 工作台不推送任何东西，也从不碰主分支。关闭任务（归档或取消）会删除它的 worktree，保留它的分支。
+取消一次运行会先把 worktree 里还没提交的内容提交到运行分支
+（`workbench: <title> (run <run-id>, canceled before review)`），未提交的工作不会随 worktree 一起
+丢掉；提交一直失败时 worktree 会留在原处，界面会说明。
 
 启动清扫会把 worktree 目录和数据库对账。上一个进程没做完的准备会重新排队，已关闭任务的 worktree
-会排队删除，登记在册且没有改动的 worktree 会被删除。有未提交改动的、以及没有任何运行认领的工作
-树，都会被保留并报告为游离项：清扫从不删除它无法证明可以丢弃的工作。
+会排队删除，登记在册且没有改动的 worktree 会被删除。有未提交改动且没有任何运行认领的 worktree、
+没有任何运行认领的工作树，以及 worktrees 目录下两者都不是的目录，都会被保留并报告为游离项：
+清扫从不删除它无法证明可以丢弃的工作。
 
 ### 评审
 
@@ -316,7 +328,7 @@ API，没有设置界面。
 |---|---|---|
 | `runtime` | `local` | `local`（确定性，不用模型）或 `dsh`（每个阶段一个真实 agent；bundle 设的是这个） |
 | `runtimeStepMs` | `900` | local 运行时里阶段模拟步骤之间的间隔；测试里是 `0` |
-| `runtimeTimeoutMs` | `900000` | 一个 `dsh` 阶段或一个扇出切片最多能跑多久，超时后放弃它的 agent |
+| `runtimeTimeoutMs` | `900000` | 一个 `dsh` 阶段或一个扇出切片最多能跑多久，超时后先停掉它的回合，再放弃它的 agent |
 | `dispatcherIntervalMs` | `1500` | outbox 调度器的 tick 间隔 |
 | `recoveryStaleMs` | `5000` | 启动恢复把比这个时间更久、又没有会话的活跃分配视为丢失 |
 | `autoDispatch` | `true` | 到达 `ready` 的任务不需要手动拖动就入队 |
@@ -327,12 +339,13 @@ API，没有设置界面。
 | `rootPath` | `~/.dsh` | 存储主目录：产物、附件和备份都在它下面（遵守 `DSH_HOME`） |
 | `workspaceRoot` | `~/.dsh/workspace` | 没有自己 worktree 的阶段从哪里开始；永远不是存储目录 |
 | `worktreesDir` | `<workbenchDir>/worktrees` | 可写运行的 worktree 创建位置，每次运行一个目录 |
-| `scriptTimeoutMs` | `600000` | worktree 的 setup 或 cleanup 脚本最多能跑多久 |
+| `scriptTimeoutMs` | `600000` | worktree 的 setup 或 cleanup 脚本最多能跑多久；超过就被终止 |
+| `apiToken` | （每个进程生成一个） | 宿主没有 `connection` 服务时 API 自己的令牌；写在这里可以让它在重启之间保持不变 |
 | `maxBodyBytes` | `1048576` | 请求体上限（`/commands/attach-file` 拿到的是最大附件的信封大小） |
 | `maxAttachmentBytes` | `10485760` | 单个附件的大小上限 |
 | `runtimeTools` | `[]` | 阶段可以用的读类工具；bundle 设的是只读文件工具和 Web 工具 |
 | `writableTools` | `[]` | 会改文件的宿主工具；只有带 `edit` 能力且有 worktree 的阶段才能拿到。`workbench_*` 名字永远不会在这里被接受 |
-| `shellTools` | `[]` | 会执行命令的宿主工具；只有带 `execute` 能力且有 worktree 的阶段才能拿到 |
+| `shellTools` | `[]` | 会执行命令的宿主工具；只有带 `execute` 能力且有 worktree 的阶段才能拿到。bundle 默认不给，因为阶段的 `bash` 不会被限制在 worktree 里（已实测，见[可写执行](#可写执行)） |
 | `agentPreset` | `""` | 阶段在收窄工具之前挂载的 agent 预设；留空是 profile 默认 |
 | `stageModels` | `{}` | 按 profile 或按阶段的模型路由（`provider/model[/effort]`） |
 | `reviewModel` | `""` | 独立审核者的模型路由；留空是 profile 默认，这时审核者会说明自己不是独立的 |
@@ -383,7 +396,7 @@ API，没有设置界面。
 | `GET /queries/outbox?limit=&status=` | outbox 投递历史（`pending`/`dispatched`/`skipped`/`failed`） |
 | `GET /queries/runtime` | 选中的运行时适配器和每个已注册适配器的可用性 |
 | `GET /queries/integrity` | `PRAGMA integrity_check` 的结果 |
-| `GET /queries/backups` | 恢复可以指定的备份，最新在前 |
+| `GET /queries/backups` | 恢复可以指定的备份，最新在前，每份带着它包含什么（只有数据库，或连同文件） |
 | `GET /queries/skills` | 这个插件注册的技能，从 DSH 读回 |
 | `GET /queries/tools` | 这个插件注册的工具，从 DSH 读回 |
 | `GET /queries/services` | 这个插件实际能触达哪些宿主服务 |
@@ -450,7 +463,7 @@ API，没有设置界面。
 | `POST /commands/decide-approval` | 批准/拒绝并可选执行；只有人能决定 |
 | `POST /commands/execute-approved` | 恰好执行一次已批准的动作 |
 | `POST /commands/record-verification` | 为某个阶段记录一次验证运行 |
-| `POST /commands/backup` | 用 `VACUUM INTO` 在 `~/.dsh/workbench/backups/` 下做一份带时间戳的拷贝；保留最新 10 份 |
+| `POST /commands/backup` | 用 `VACUUM INTO` 在 `~/.dsh/workbench/backups/` 下做一份带时间戳的拷贝，交付物和附件文件一并放在旁边；保留最新 10 份。启动时如果最新的一份超过一天，会自动做同样的备份 |
 | `POST /commands/restore` | 检查该目录下的一份备份并把它暂存为库；宿主下次启动时它成为正式的库 |
 
 ### Webhook
@@ -505,10 +518,16 @@ API，没有设置界面。
 
 ## 安全模型
 
-- **认证是宿主的，不是工作台的。** 在带 `connection` 服务的宿主上，除 `/health` 和
-  `/hooks/trigger` 外的每条路由都需要所有者签名的浏览器会话。在没有这个服务的宿主上，
-  `/workbench/api` 在意图上只限回环地址，但没有令牌保护，操作者请求头（`x-workbench-actor`）
-  是本机进程可以伪造的声明。不要把端口暴露到回环地址之外。
+- **认证是宿主的；宿主没有时，工作台要求自己的令牌。** 在带 `connection` 服务的宿主上，除
+  `/health` 和 `/hooks/trigger` 外的每条路由都需要所有者签名的浏览器会话。在没有这个服务的
+  宿主上，`/workbench/api` 只接受回环地址的同源请求，并且额外要求工作台自己的令牌：这个进程
+  启动时生成，第一次用到时打印在宿主日志里，也可以在配置里用 `apiToken` 固定。阶段读不到它，
+  所以它在自己的 worktree 里执行的命令无法以人的身份调用 API；操作者请求头
+  （`x-workbench-actor`）此时只是令牌已经识别出的调用者的一个标签。不要把端口暴露到回环地址
+  之外。
+- **一个存储只有一个进程能写。** 第二个宿主打开同一个存储（例如 `dsh web` 旁边的桌面端）时
+  以只读方式启动：不恢复、不触发、不派发，所有写入都被拒绝，直到持有它的进程释放存储或消失。
+  页面会在每个页签上方用横幅说明。
 - **模型不能批准自己的动作。** 审批、评审意见的解决、审核推荐的应用只接受 `human:*` 操作者；
   agent 的 `passed` 判定存为 `inconclusive`。
 - **一个阶段是一轮带允许清单的模型对话。** 它永远拿不到宿主的全部工具，写工具和命令工具只有在
@@ -523,7 +542,7 @@ API，没有设置界面。
 ## 开发
 
 ```bash
-npm test               # 540 个测试，node --test；没有任何东西需要安装
+npm test               # 627 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -567,7 +586,8 @@ docs/                 设计、验证和运维文档
   搜索最多返回 10 个来源，抓取上限 8,000 字符。网络内容是不受信任的数据：提示词告诉模型不要
   执行其中的指令，但输出仍然值得人读一遍。
 - 可写执行从不合并、从不推送。接受 diff 是提交到运行分支；合并那个分支是人自己执行的命令。
-  有未提交改动的 worktree，或者没有任何运行认领的工作树，会被清扫保留并报告为游离项，等人来删。
+  取消运行会先把 worktree 里还没提交的内容提交到运行分支，再删除 worktree。有未提交改动且没有
+  任何运行认领的 worktree，或者没有任何运行认领的工作树，会被清扫保留并报告为游离项，等人来删。
 - 「要求修改」不会自动开始一次运行：任务回到 `in_progress`，下一次运行要人在「进展」里启动。
 - 界面里没有恢复的表单。`POST /commands/restore` 是暂存恢复的唯一方式，而 `pruneOutbox` 既没有
   路由也没有定时器。
@@ -585,6 +605,7 @@ docs/                 设计、验证和运维文档
 
 运维和证据：
 
+- [CHANGELOG.md](CHANGELOG.md) —— 每个版本改了什么
 - [docs/RELEASE.md](docs/RELEASE.md) —— 备份/恢复、升级/回滚、配置、已知限制
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) —— 工作台依赖宿主提供什么、探测了什么、运行时实际
   表现如何

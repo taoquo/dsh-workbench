@@ -2,16 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { openDatabase, storeHealth } from '../src/persistence/db.js'
 import { SCHEMA_VERSION } from '../src/persistence/migrations.js'
 import { createWorkbenchService } from '../src/application/service.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { apply } from '../index.js'
-import { startApi, apiJson, registryOf } from './helpers.js'
+import { tempDir,  startApi, apiJson, registryOf } from './helpers.js'
 import { readyItem } from './fixtures.js'
 
 /** The error code a call fails with, or null when it does not fail. */
@@ -24,8 +23,21 @@ const codeOf = (fn) => {
   }
 }
 
+test('the bundle a host loads by default gives a stage no command tool', () => {
+  // A stage's `bash` was measured not to stay inside its worktree
+  // (docs/evidence/host-capability-probe.md §6). An operator who accepts
+  // that grants it in the plugin config; the bundle does not.
+  const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const shell = patch.match(/^\s*shellTools:\s*\[([^\]]*)\]/m)
+  assert.ok(shell, 'the bundle config names shellTools')
+  assert.equal(shell[1].trim(), '', 'no command tool is granted by default')
+  const writable = patch.match(/^\s*writableTools:\s*\[([^\]]*)\]/m)
+  assert.ok(writable, 'the bundle config names writableTools')
+  assert.ok(!/(^|[\s,])bash([\s,]|$)/.test(writable[1]), 'bash is not one of the write tools')
+})
+
 test('a backup is a complete, readable database', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-backup-'))
+  const dir = tempDir('dsh-workbench-backup-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = openDatabase(dbPath)
   try {
@@ -66,7 +78,7 @@ test('a backup is a complete, readable database', () => {
 })
 
 test('runs, approvals and verifications survive a process restart', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-restart-'))
+  const dir = tempDir('dsh-workbench-restart-')
   const dbPath = join(dir, 'workbench.sqlite')
   const makeService = () => {
     const db = openDatabase(dbPath)
@@ -121,41 +133,184 @@ test('runs, approvals and verifications survive a process restart', () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('backups never collide, and only the newest ten are kept', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-keep-'))
+test("backups never collide; a person's backups are kept, the workbench's own rotate", () => {
+  const dir = tempDir('dsh-workbench-keep-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = openDatabase(dbPath)
   try {
     const service = createWorkbenchService({
       db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
     })
-    const taken = []
-    for (let i = 0; i < 12; i += 1) taken.push(service.backup())
+    const manual = []
+    for (let i = 0; i < 12; i += 1) manual.push(service.backup())
 
     // Two backups taken inside the same millisecond used to be one file.
-    assert.equal(new Set(taken.map((backup) => backup.path)).size, 12)
-    assert.match(taken[0].path, /workbench-\d{4}-\d{2}-\d{2}T[\d-]+\.\d{3}Z-\d+-\d{4}\.sqlite$/)
-    assert.deepEqual(taken.map((backup) => backup.pruned), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1])
+    assert.equal(new Set(manual.map((backup) => backup.path)).size, 12)
+    assert.match(manual[0].path, /workbench-\d{4}-\d{2}-\d{2}T[\d-]+\.\d{3}Z-\d+-\d{4}\.sqlite$/)
+    assert.deepEqual(manual.map((backup) => backup.pruned), new Array(12).fill(0))
 
-    const onDisk = readdirSync(join(dir, 'workbench', 'backups')).sort()
-    assert.equal(onDisk.length, 10)
-    assert.equal(onDisk.includes(basename(taken[0].path)), false)
-    assert.equal(onDisk.includes(basename(taken[1].path)), false)
-    assert.equal(onDisk.includes(basename(taken[11].path)), true)
+    // The scheduled ones are a safety net, and a net only needs the last ten.
+    const scheduled = []
+    for (let i = 0; i < 12; i += 1) {
+      const outcome = service.autoBackup({ maxAgeMs: 0 })
+      assert.equal(outcome.taken, true)
+      scheduled.push(outcome.backup)
+    }
+    assert.deepEqual(scheduled.map((backup) => backup.pruned), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1])
+
+    // Twelve a person asked for and ten of the workbench's own; each backup's
+    // files live in a directory of their own, under `files`.
+    const onDisk = readdirSync(join(dir, 'workbench', 'backups')).filter((name) => name.endsWith('.sqlite')).sort()
+    assert.equal(onDisk.length, 22)
+    assert.equal(readdirSync(join(dir, 'workbench', 'backups', 'files')).length, 22)
+    assert.equal(onDisk.includes(basename(manual[0].path)), true)
+    assert.equal(onDisk.includes(basename(scheduled[0].path)), false)
+    assert.equal(onDisk.includes(basename(scheduled[1].path)), false)
+    assert.equal(onDisk.includes(basename(scheduled[11].path)), true)
 
     const listed = service.listBackups()
-    assert.equal(listed.length, 10)
-    assert.equal(listed[0].name, basename(taken[11].path), 'newest first')
+    assert.equal(listed.length, 22)
+    assert.equal(listed[0].name, basename(scheduled[11].path), 'newest first')
     assert.ok(listed[0].size > 0)
     assert.ok(listed[0].createdAt)
+    assert.equal(listed[0].kind, 'scheduled')
+    assert.equal(listed[listed.length - 1].kind, 'manual')
   } finally {
     try { db.close() } catch { /* noop */ }
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
+test('the workbench backs up a store whose newest backup is more than a day old, and only then', () => {
+  const dir = tempDir('dsh-workbench-due-')
+  const dbPath = join(dir, 'workbench.sqlite')
+  const db = openDatabase(dbPath)
+  try {
+    const service = createWorkbenchService({
+      db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+    })
+    readyItem(service, { title: 'A task worth keeping' })
+
+    // A store with no backup at all is due at once.
+    const first = service.autoBackup()
+    assert.equal(first.taken, true)
+    assert.equal(first.backup.kind, 'scheduled')
+    assert.equal(first.backup.filesError, null)
+    assert.equal(service.listBackups().length, 1)
+
+    assert.deepEqual(service.autoBackup(), { taken: false, reason: 'recent', newest: first.backup.name })
+
+    // A backup taken by hand is a backup: it holds the next one off just the same.
+    const byHand = service.backup()
+    assert.equal(byHand.kind, 'manual')
+    assert.deepEqual(service.autoBackup(), { taken: false, reason: 'recent', newest: byHand.name })
+
+    // A day and an hour later the newest one is too old to count.
+    const due = service.autoBackup({ now: Date.now() + 25 * 60 * 60_000 })
+    assert.equal(due.taken, true)
+    assert.equal(service.listBackups().length, 3)
+    assert.deepEqual(service.listBackups().map((backup) => backup.kind), ['scheduled', 'manual', 'scheduled'])
+
+    // A backup that cannot be taken is an answer, not a failure of the caller.
+    rmSync(join(dir, 'workbench', 'backups'), { recursive: true, force: true })
+    writeFileSync(join(dir, 'workbench', 'backups'), 'not a directory')
+    const failed = service.autoBackup()
+    assert.equal(failed.taken, false)
+    assert.equal(failed.reason, 'failed')
+    assert.ok(failed.detail)
+  } finally {
+    try { db.close() } catch { /* noop */ }
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a backup carries the deliverable files, and a restore puts back a body that was deleted', () => {
+  const dir = tempDir('dsh-workbench-files-')
+  const dbPath = join(dir, 'workbench.sqlite')
+  const open = () => {
+    const db = openDatabase(dbPath, { rootPath: dir })
+    return {
+      db,
+      service: createWorkbenchService({
+        db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+      }),
+    }
+  }
+
+  let artifactId = null
+  let itemId = null
+  let body = null
+  {
+    const { db, service } = open()
+    try {
+      const item = readyItem(service, { title: 'Produce a deliverable' })
+      itemId = item.id
+      service.attachFile({
+        workItemId: item.id,
+        name: 'brief.md',
+        contentBase64: Buffer.from('# brief\n').toString('base64'),
+      }, 'human:local')
+      service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+      for (let i = 0; i < 30; i += 1) {
+        if (service.dispatch({ limit: 25 }).claimed === 0) break
+      }
+
+      const primary = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+      assert.ok(primary, 'the run produced a deliverable')
+      artifactId = primary.id
+      const before = service.artifactContent({ id: artifactId })
+      assert.equal(before.available, true)
+      body = before.content
+
+      const backup = service.backup()
+      assert.equal(backup.filesError, null)
+      // The deliverable, the receipts beside it, and the attachment handed to the task.
+      assert.ok(backup.files.count >= 3, `expected the backup to carry files, got ${backup.files.count}`)
+      assert.ok(backup.files.bytes > 0)
+      assert.equal(existsSync(join(dir, 'workbench', 'backups', 'files', backup.name, 'manifest.json')), true)
+      const listed = service.listBackups()
+      assert.equal(listed[0].kind, 'manual')
+      assert.deepEqual(listed[0].files, backup.files)
+
+      // The body is gone from the store, as a failed disk or a stray `rm` leaves it.
+      rmSync(join(dir, 'workbench', 'artifacts', primary.contentPath))
+      rmSync(join(dir, 'workbench', 'attachments', item.id), { recursive: true, force: true })
+      assert.equal(service.artifactContent({ id: artifactId }).available, false)
+
+      const staged = service.restore({ name: backup.name })
+      assert.equal(staged.staged, true)
+      assert.ok(staged.safetyBackup)
+    } finally {
+      db.close()
+    }
+  }
+
+  {
+    const { db, service } = open()
+    try {
+      const health = storeHealth(db)
+      assert.equal(health.restore.applied, true)
+      assert.ok(health.restore.files.artifacts >= 1)
+      assert.equal(health.restore.files.attachments, 1)
+
+      const after = service.artifactContent({ id: artifactId })
+      assert.equal(after.available, true)
+      assert.equal(after.content, body)
+      assert.equal(readFileSync(join(dir, 'workbench', 'attachments', itemId, 'brief.md'), 'utf8'), '# brief\n')
+
+      // What the restore replaced was kept, as a backup of its own.
+      const kinds = service.listBackups().map((backup) => backup.kind)
+      assert.equal(kinds.filter((kind) => kind === 'before-restore').length, 1)
+    } finally {
+      db.close()
+    }
+  }
+
+  rmSync(dir, { recursive: true, force: true })
+})
+
 test('a restore is staged, and the next open of the store is the backup', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-restore-'))
+  const dir = tempDir('dsh-workbench-restore-')
   const dbPath = join(dir, 'workbench.sqlite')
   const open = () => {
     const db = openDatabase(dbPath)
@@ -232,12 +387,12 @@ test('a restore is staged, and the next open of the store is the backup', () => 
 })
 
 test('a store that is not a database still loads the plugin, and only recovery answers', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-corrupt-'))
+  const dir = tempDir('dsh-workbench-corrupt-')
   const dbPath = join(dir, 'workbench.sqlite')
   writeFileSync(dbPath, 'this was never a database\n'.repeat(400))
 
   // A backup from a healthy store, put where the broken one looks for it.
-  const healthy = mkdtempSync(join(tmpdir(), 'dsh-workbench-healthy-'))
+  const healthy = tempDir('dsh-workbench-healthy-')
   const healthyPath = join(healthy, 'workbench.sqlite')
   const healthyDb = openDatabase(healthyPath)
   const healthyService = createWorkbenchService({
@@ -323,7 +478,7 @@ test('a store that is not a database still loads the plugin, and only recovery a
 })
 
 test('delivered and skipped outbox rows are forgotten after 30 days; pending and failed rows stay', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-outbox-'))
+  const dir = tempDir('dsh-workbench-outbox-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = openDatabase(dbPath)
   try {

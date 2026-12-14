@@ -6,16 +6,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { resolveConfig } from '../src/config.js'
 import { ensureDefaultWorkspace } from '../src/application/workspace-bootstrap.js'
 import { withWorkbench } from './fixtures.js'
+import { tempDir } from './helpers.js'
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-const scratch = () => mkdtempSync(join(tmpdir(), 'dsh-workbench-bootstrap-'))
+const scratch = () => tempDir('dsh-workbench-bootstrap-')
 
 test('a missing default workspace becomes a repository with one empty commit', () => {
   const dir = scratch()
@@ -102,7 +102,7 @@ test('only the default location is the workbench\'s own', () => {
 })
 
 test('the plugin creates its default workspace at boot, and the settings name it', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'dsh-workbench-home-'))
+  const home = tempDir('dsh-workbench-home-')
   const saved = process.env.DSH_HOME
   process.env.DSH_HOME = home
   const logs = []

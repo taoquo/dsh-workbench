@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase } from '../src/persistence/db.js'
 import { withWorkbench, readyItem } from './fixtures.js'
+import { tempDir } from './helpers.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -173,7 +173,7 @@ const EVENT_INSERT = 'INSERT INTO domain_event'
 
 /** A workbench whose event insert can be made to fail in the middle of a command. */
 function withCrashingWorkbench(fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-crash-'))
+  const dir = tempDir('dsh-workbench-crash-')
   const db = openDatabase(join(dir, 'workbench.sqlite'))
   const crash = { armed: false }
   try {

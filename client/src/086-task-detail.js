@@ -48,8 +48,8 @@
       // Completing is the only move with no reverse edge. Undo reopens the
       // task exactly where it was (verdicts and deliverable untouched), so a
       // mistaken click costs one press instead of a new revision of work.
-      const offerCompleteUndo = () => {
-        showNotice?.(t('workCompleted'), 10000, {
+      const offerCompleteUndo = (automatic = false) => {
+        showNotice?.(automatic ? t('workAutoCompleted') : t('workCompleted'), 10000, {
           label: t('undo'),
           run: () => act(async () => {
             const fresh = await queries.workItem(item.id)
@@ -125,13 +125,19 @@
       const primaryArtifact = (detail.artifacts ?? [])
         .find((artifact) => artifact.role === 'primary') ?? null
       const primaryAccepted = primaryArtifact === null || primaryArtifact.reviewStatus === 'accepted'
-      const canComplete = requiredCriteria.length > 0 && unmet.length === 0 && primaryAccepted
+      // The server's gate is the one that would decide; the local count is the
+      // same rule with more detail for the hint. Both have to hold.
+      const serverGate = detail.completion ?? null
+      const gateOpen = serverGate === null || serverGate.ok === true
+      const canComplete = requiredCriteria.length > 0 && unmet.length === 0 && primaryAccepted && gateOpen
       // "Verify first" is wrong once a human already verified a criterion and
       // failed it: that one needs rework, not another click on 标记通过.
       const failedRequired = requiredCriteria.filter((criterion) => criterion.status === 'failed').length
       // Pending and inconclusive both mean "no human verdict yet".
       const pendingRequired = unmet.length - failedRequired
-      const blockedCopy = requiredCriteria.length === 0
+      const blockedCopy = !gateOpen
+        ? t('completeBlockedUnverified')
+        : requiredCriteria.length === 0
         ? t('completeBlockedNoCriteria')
         : unmet.length === 0 && !primaryAccepted
           ? t('completeBlockedDeliverable')
@@ -357,6 +363,16 @@
                 'next-step-criteria', showCriteria, true)],
             }
           }
+          if (unmet.length === 0 && primaryAccepted && !gateOpen) {
+            // Every criterion reads "passed" and the delivery is accepted, yet
+            // the gate is shut: a verdict no person stands behind.
+            return {
+              key: 'review-unverified',
+              title: t('nextStepReviewReadyTitle'),
+              body: t('completeBlockedUnverified'),
+              actions: [],
+            }
+          }
           if (unmet.length === 0 && primaryAccepted) {
             return {
               key: 'review-complete',
@@ -445,7 +461,9 @@
             className: `wb-waiting-chip${waiting.overdue === true ? ' wb-waiting-overdue' : ''}`,
             'data-testid': 'detail-waiting',
             'data-kind': waiting.kind,
-            title: waiting.reason ?? undefined,
+            title: waiting.reason === null || waiting.reason === undefined
+              ? undefined
+              : (transitionReasonText(waiting.reason, t) || waiting.reason),
           }, [
             h('span', { key: 'dot', className: 'wb-waiting-dot', 'aria-hidden': 'true' }),
             h('span', { key: 'text' }, fmt(t(waiting.summaryKey), waiting.params ?? {})),
@@ -757,6 +775,9 @@
         act,
         busy,
         showNotice,
+        // Accepting the delivery and applying an auto review can each close
+        // the task. Both offer the same undo the last verdict does.
+        onAutoCompleted: () => offerCompleteUndo(true),
         items,
         item,
         roomClosed,
@@ -892,6 +913,7 @@
           t,
           busy,
           act,
+          onAutoCompleted: () => offerCompleteUndo(true),
           onRequestChanges: () => {
             setChangeNote({ artifact: previewArtifact })
             setPreviewArtifact(null)

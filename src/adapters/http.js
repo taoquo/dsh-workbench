@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import { WorkbenchError } from '../domain/errors.js'
 
 export const API_PREFIX = '/workbench/api'
@@ -24,6 +25,16 @@ const RECOVERY_PATHS = new Set(['/health', '/queries/integrity', '/queries/backu
 
 /** The header a webhook caller presents a trigger's secret in. */
 const TRIGGER_SECRET_HEADER = 'x-workbench-trigger-secret'
+
+/** The header a caller presents the workbench's own API token in. */
+const API_TOKEN_HEADER = 'x-workbench-token'
+
+/** Equal without telling a guesser how much of the token was right. */
+function sameToken(presented, expected) {
+  const a = Buffer.from(presented, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
 
 function sendJson(res, status, body, extraHeaders = {}) {
   const payload = JSON.stringify(body)
@@ -154,6 +165,10 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
   const resolveConnection = typeof config.getConnection === 'function'
     ? config.getConnection
     : () => config.connection ?? null
+  // The workbench's own credential, for a host with no connection service.
+  // Read per request, like the connection: a re-applied plugin replaces it.
+  const resolveToken = typeof config.getToken === 'function' ? config.getToken : () => config.token ?? null
+  let fallbackAnnounced = false
   // Rebound at the top of every request: routeQuery and routeCommand read this
   // binding, so one assignment moves all of them to the current service.
   let service = resolveService()
@@ -177,21 +192,48 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
    *
    * With the host's connection service, the only person is the owner of an
    * admitted Peer: the browser panel carries the host's signed session cookie
-   * on same-origin requests, and nothing else does. Without that service
-   * there is no credential to check, so the boundary is the loopback
-   * interface plus the same-origin rule, and the actor header is taken at
-   * its word. `index.js` warns about that fallback when it starts.
+   * on same-origin requests, and nothing else does.
+   *
+   * Without that service nothing tells the owner's browser apart from a
+   * command a stage ran in its worktree: both are loopback clients that can
+   * send any header, and a stage that can run `bash` can call this API as the
+   * human. So the workbench asks for a credential of its own — a token this
+   * process made, which a stage has no way to read — on top of the loopback
+   * and same-origin rules. The actor header is then a label on a caller the
+   * token has already identified.
    *
    * @returns {Promise<{actor: string} | {status: number, code: string, message: string}>}
    */
   async function identify(req) {
     const connection = resolveConnection()
     if (connection === null || typeof connection.admit !== 'function') {
+      if (!fallbackAnnounced) {
+        fallbackAnnounced = true
+        // The first request that finds no connection service is when the
+        // fallback is really in use, and when its token has to be printed.
+        config.onFallback?.()
+      }
       if (!isLoopbackHost(req.headers.host)) {
         return { status: 403, code: 'FORBIDDEN', message: 'this API is only reachable on the loopback interface' }
       }
       if (!originAllowed(req)) {
         return { status: 403, code: 'FORBIDDEN', message: 'cross-origin request rejected' }
+      }
+      const expected = resolveToken()
+      if (typeof expected !== 'string' || expected === '') {
+        return {
+          status: 503,
+          code: 'UNAVAILABLE',
+          message: 'this host has no connection service and the workbench has no API token, so it cannot tell its owner from any other process on this machine',
+        }
+      }
+      const presented = req.headers[API_TOKEN_HEADER]
+      if (typeof presented !== 'string' || !sameToken(presented, expected)) {
+        return {
+          status: 401,
+          code: 'TOKEN_REQUIRED',
+          message: 'this API needs the workbench token, which the host printed when it was first asked',
+        }
       }
       return { actor: actorOf(req) ?? 'human:local' }
     }

@@ -204,3 +204,57 @@ test('a task moved back for rework says no run has started, not that the team is
     assert.equal(row.nextStep.key, 'idle')
   })
 })
+
+test('a row says whether the task could be completed now, and what is missing', () => {
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, { title: 'Two halves of done' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+
+    const row = () => service.listWorkItems().find((entry) => entry.id === item.id)
+    const detail = () => service.getWorkItem(item.id)
+    // The rubric is unjudged: the gate would refuse, and the row says why.
+    const unjudged = { ok: false, reason: 'unverified_criteria', unmet: 1 }
+    assert.deepEqual(row().completion, unjudged)
+    assert.deepEqual(detail().completion, unjudged)
+    assert.throws(
+      () => service.transition({
+        id: item.id, to: 'completed', expectedRevision: revisionOf(service, item.id),
+      }, 'human:local'),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'unverified_criteria',
+    )
+
+    const criterion = detail().workItem.acceptanceCriteria[0]
+    service.verifyCriterion({
+      id: item.id,
+      criterionId: criterion.id,
+      status: 'passed',
+      expectedRevision: revisionOf(service, item.id),
+    }, 'human:local')
+    // Rubric done, delivery not accepted: the other half.
+    const unaccepted = { ok: false, reason: 'deliverable_not_accepted', unmet: 0 }
+    assert.deepEqual(row().completion, unaccepted)
+    assert.deepEqual(detail().completion, unaccepted)
+
+    const primary = detail().artifacts.find((artifact) => artifact.role === 'primary')
+    service.acceptDeliverable({ id: primary.id, complete: false }, 'human:local')
+    // Both halves hold: the gate would let it through. The task stays open
+    // until someone closes it; the row only says it could be closed.
+    assert.equal(detail().workItem.status, 'awaiting_review')
+    assert.deepEqual(row().completion, { ok: true, reason: null, unmet: 0 })
+    assert.deepEqual(detail().completion, { ok: true, reason: null, unmet: 0 })
+  })
+})
+
+test('a task with no criteria says it cannot be completed at all', () => {
+  withWorkbench(({ service }) => {
+    const item = service.createWorkItem({
+      title: 'Unverifiable task',
+      objective: 'Nothing measurable.',
+      status: 'ready',
+    })
+    const completion = { ok: false, reason: 'no_acceptance_criteria', unmet: 0 }
+    assert.deepEqual(service.listWorkItems().find((entry) => entry.id === item.id).completion, completion)
+    assert.deepEqual(service.getWorkItem(item.id).completion, completion)
+  })
+})

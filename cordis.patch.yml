@@ -27,7 +27,15 @@
         # the `edit` / `execute` capability and a worktree before either class
         # is granted, and a name this host does not expose is dropped.
         writableTools: [write, edit, apply_patch, str_replace_editor]
-        shellTools: [bash]
+        # No command tool by default. Measured on a real host on 2026-12-13
+        # (docs/evidence/host-capability-probe.md §6): a stage's `bash` ran with
+        # the worktree as its working directory, but it could write the main
+        # repository and its `.git`, the worktrees directory and the workbench
+        # store, read every file the user can (SSH keys, the real DSH home and
+        # its store) and reach the network. The host's sandbox kept it out of
+        # the home directory and `/usr/local`, which is not the worktree. An
+        # operator who accepts that gives the stage `shellTools: [bash]`.
+        shellTools: []
         # One attached file, at most.
         maxAttachmentBytes: 10485760
         # A brief is enough to start: when no criteria are supplied the

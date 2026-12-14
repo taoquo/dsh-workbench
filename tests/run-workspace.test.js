@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GitError, createGit } from '../src/application/git.js'
 import { WorkspaceError, createWorkspaceManager } from '../src/application/run-workspace.js'
+import { tempDir } from './helpers.js'
 
 // Everything here runs real git in throwaway repositories under the temp
 // directory; without git there is nothing to test.
@@ -32,7 +32,7 @@ function rawGit(cwd, env) {
  * configuration cannot change a result.
  */
 async function withWorkspace(run, { manager: overrides = {} } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'wb-git-'))
+  const root = tempDir('wb-git-')
   try {
     const home = join(root, 'home')
     const xdg = join(root, 'xdg')

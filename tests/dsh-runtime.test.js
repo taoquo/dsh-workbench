@@ -8,6 +8,13 @@ import { createSessionTap, normalizeSessionEvent, summarizeArguments } from '../
 function fakeHost({
   reply = '阶段交付内容', failCreate = null, hold = false, toolCalls = [],
   hostTools = null, toolsVisible = null, presets = null,
+  // A real host runs setup during create and waits for it. `runSetup: false`
+  // is a host that never runs it; `unawaitedSetup` is one that starts it and
+  // does not wait for the answer.
+  runSetup = true, unawaitedSetup = false,
+  // `restrictFails` is a tools service that refuses every allowlist; a preset
+  // with `delayMs` takes that long to mount.
+  restrictFails = false,
   // How the session feed behaves: `ctx` gives the agent a context to subscribe
   // on, `deliver` decides whether an appended event is also published to it,
   // `singleArg` publishes the event alone, `noSeq` numbers nothing.
@@ -31,20 +38,25 @@ function fakeHost({
   const gate = new Promise((resolve) => { release = resolve })
   /** Every handle created so far, in creation order, so a test can drive a slice. */
   const created = []
+  /** How many sessions were asked for: a session's index is fixed when create is called, not when it finishes. */
+  let creations = 0
   const agents = {
     factory: {},
     async create(options) {
-      const index = created.length
+      const index = creations
+      creations += 1
       seen.setup = options.setup
-      // A real host runs setup during create, before the first prompt. With
-      // `toolsVisible` the fake does the same, so a test can see what the
-      // brief and the report were built from.
-      if (toolsVisible !== null) {
+      // A real host runs setup during create, before the first prompt. The
+      // fake does the same, so a test can see what the brief and the report
+      // were built from. Without `toolsVisible` its tools service cannot
+      // enumerate, which is a host that loads no tool package.
+      if (runSetup) {
         const calls = []
         const presetsService = presets === null ? undefined : {
           async mount(_ctx, id) {
             seen.mounted.push(id ?? null)
             seen.order.push('mount')
+            if (presets.delayMs) await new Promise((resolve) => { setTimeout(resolve, presets.delayMs) })
             if (presets.fail) throw new Error(presets.fail)
             return { id: id ?? presets.default ?? 'standard' }
           },
@@ -52,15 +64,21 @@ function fakeHost({
         const ctx = {
           get(name) { return name === 'agentPresets' ? presetsService : undefined },
           tools: {
-            schemas(scope) { seen.setupScope = scope; return toolsVisible.map((name) => ({ name })) },
-            restrict(filter) { calls.push(filter); seen.order.push('restrict') },
+            ...(toolsVisible === null
+              ? {}
+              : { schemas(scope) { seen.setupScope = scope; return toolsVisible.map((name) => ({ name })) } }),
+            restrict(filter) {
+              if (restrictFails) throw new Error('tools service is closed')
+              calls.push(filter)
+              seen.order.push('restrict')
+            },
           },
         }
         seen.setupCalls = calls
         seen.setupResult = options.setup(ctx, { id: 'fake-agent' })
         // A real host awaits setup before publishing the agent, so the brief
         // is always composed from the tools the preset contributed.
-        await seen.setupResult
+        if (!unawaitedSetup) await seen.setupResult
       }
       if (failCreate !== null) throw new Error(failCreate)
       const messages = []
@@ -114,6 +132,7 @@ function fakeHost({
         }
         messages.push(message)
         seen.prompts.push(message)
+        seen.order.push('prompt')
         turn += 1
         append('turn/start', { turn })
         if (manual) {
@@ -262,6 +281,29 @@ function workItem() {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 25))
+
+/** Poll until `check` holds, so a test waits for an outcome and not for a length of time. */
+async function until(check, ms = 3000) {
+  const deadline = Date.now() + ms
+  while (!check() && Date.now() < deadline) await tick()
+  return check()
+}
+
+/** The activity entries a run has emitted so far, in order, as `kind:event` lines. */
+function linesOf(events) {
+  return events
+    .filter((event) => event.type === 'assignment.activity')
+    .flatMap((event) => event.payload.entries)
+    .map(describeEntry)
+}
+
+/** The payload of the `session_created` entry, which says what the session was given. */
+function createdIn(events) {
+  return events
+    .filter((event) => event.type === 'assignment.activity')
+    .flatMap((event) => event.payload.entries)
+    .find((entry) => entry.kind === 'system' && entry.payload.event === 'session_created')?.payload
+}
 
 test('dsh runtime is available only when enabled and the host can create agents', () => {
   const host = fakeHost()
@@ -517,7 +559,7 @@ test('a stage mounts the profile preset before narrowing its tools', async () =>
   await host.seen.setupResult
 
   assert.deepEqual(host.seen.mounted, [null], 'the profile default preset is mounted')
-  assert.deepEqual(host.seen.order, ['mount', 'restrict'], 'mount happens before the allowlist is computed')
+  assert.deepEqual(host.seen.order, ['mount', 'restrict', 'prompt'], 'mount happens before the allowlist is computed, and the brief after it')
   assert.deepEqual(host.seen.setupCalls, [{ allow: ['read', 'glob', 'web_search'] }])
   const prompt = host.seen.prompts[0].content[0].text
   assert.match(prompt, /只读工具：read、glob、web_search/)
@@ -832,6 +874,7 @@ for (const [label, options] of [
     assert.deepEqual(entries.map(describeEntry), [
       'system:session_created',
       'brief:true',
+      'system:approval_policy',
       'system:turn_started',
       'tool:read call',
       'tool:read result',
@@ -924,6 +967,7 @@ test('an interrupt aborts the running turn and the stage delivers the next turn\
   assert.deepEqual(lines, [
     'system:session_created',
     'brief:true',
+    'system:approval_policy',
     'system:turn_started',
     'system:interrupted',
     'assistant:被中断的前半句',
@@ -1217,14 +1261,14 @@ test('a read-only stage asks for no sandbox mode, and a host that refuses one ch
   await tick()
   await host.seen.setupResult
 
-  assert.deepEqual(host.seen.appended, [], 'nothing was appended to the session')
+  assert.deepEqual(host.seen.appended, [
+    { type: 'approval/policy', data: { policy: 'never' } },
+  ], 'no sandbox mode was asked for, and the stage says it runs unattended')
   const report = events.find((event) => event.type === 'assignment.completed').payload.report
   assert.deepEqual(report.tools, ['read'])
-  const created = events
-    .filter((event) => event.type === 'assignment.activity')
-    .flatMap((event) => event.payload.entries)
-    .find((entry) => entry.kind === 'system' && entry.payload.event === 'session_created')
-  assert.equal(created.payload.sandbox, 'default')
+  assert.equal(createdIn(events).sandbox, 'default')
+  assert.equal(createdIn(events).unattended, true)
+  assert.ok(linesOf(events).includes('system:approval_policy'), 'the stream records the policy the stage runs under')
 })
 
 test('a writable stage records the sandbox mode and the approval policy it was given', async () => {
@@ -1257,6 +1301,202 @@ test('a writable stage records the sandbox mode and the approval policy it was g
   assert.deepEqual(lines.slice(0, 4), [
     'system:session_created', 'brief:true', 'system:sandbox_mode', 'system:approval_policy',
   ])
+})
+
+// ── nobody is at the UI: the tools must have been narrowed, and no stage waits for approval ──
+
+test('a host that never runs the session setup is refused: no stage runs with every tool the profile has', async () => {
+  const host = fakeHost({ runSetup: false })
+  const runtime = createDshRuntime({
+    getService: host.getService,
+    enabled: true,
+    setupGraceMs: 60,
+    tools: ['read'],
+    writableTools: ['write'],
+    shellTools: ['bash'],
+  })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage({ capabilities: ['read', 'edit', 'execute'] }),
+    context: { isolation: { kind: 'worktree' } },
+    emit: (event) => events.push(event),
+  })
+  await until(() => events.some((event) => event.type === 'assignment.failed'))
+
+  const failed = events.find((event) => event.type === 'assignment.failed')
+  assert.ok(failed, 'the stage failed')
+  assert.match(failed.payload.error.message, /did not run this session's tool setup/)
+  assert.equal(host.seen.prompts.length, 0, 'no brief was sent to a session whose tools were not narrowed')
+  assert.equal(host.seen.disposed, 1, 'the session that was created is not left behind')
+  assert.equal(events.some((event) => event.type === 'assignment.completed'), false)
+  assert.deepEqual(runtime.pending(), [])
+})
+
+test('a host that starts setup without waiting for it is waited for: the brief describes the session that was narrowed', async () => {
+  const host = fakeHost({
+    unawaitedSetup: true,
+    presets: { default: 'standard', delayMs: 120 },
+    toolsVisible: ['read', 'glob', 'web_search'],
+  })
+  const runtime = createDshRuntime({
+    getService: host.getService, enabled: true, setupGraceMs: 2000, tools: ['web_search'],
+  })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
+  })
+  await until(() => events.some((event) => event.type === 'assignment.completed' || event.type === 'assignment.failed'))
+
+  assert.ok(events.some((event) => event.type === 'assignment.completed'), 'the stage ran')
+  assert.deepEqual(host.seen.order, ['mount', 'restrict', 'prompt'], 'the prompt came after the tools were narrowed')
+  assert.deepEqual(host.seen.setupCalls, [{ allow: ['web_search'] }])
+  assert.deepEqual(createdIn(events).tools, ['web_search'])
+})
+
+test('a setup that fails after the host has moved on is refused, and its session is disposed', async () => {
+  // The preset mounts late, so the failure arrives after the host has
+  // published the session: nothing but this adapter is left to refuse it.
+  const host = fakeHost({
+    unawaitedSetup: true,
+    restrictFails: true,
+    presets: { default: 'standard', delayMs: 60 },
+    toolsVisible: ['read', 'write', 'bash'],
+  })
+  const runtime = createDshRuntime({
+    getService: host.getService,
+    enabled: true,
+    setupGraceMs: 2000,
+    tools: ['read'],
+    writableTools: ['write'],
+    shellTools: ['bash'],
+    warn: () => {},
+  })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage({ capabilities: ['read', 'edit', 'execute'] }),
+    context: { isolation: { kind: 'worktree' } },
+    emit: (event) => events.push(event),
+  })
+  await until(() => events.some((event) => event.type === 'assignment.failed'))
+
+  const failed = events.find((event) => event.type === 'assignment.failed')
+  assert.ok(failed, 'the stage failed')
+  assert.match(failed.payload.error.message, /its tool restrictions could not be applied/)
+  assert.match(failed.payload.error.message, /refusing an unrestricted stage/)
+  assert.equal(host.seen.prompts.length, 0)
+  assert.equal(host.seen.disposed, 1)
+  assert.deepEqual(runtime.pending(), [])
+})
+
+test('a host that refuses the unattended policy for a read-only stage still runs it, and the stream says the policy is not in force', async () => {
+  const host = fakeHost({
+    presets: { default: 'standard' },
+    toolsVisible: ['read', 'write', 'bash'],
+    failAppend: 'approval/policy',
+  })
+  const runtime = createDshRuntime({
+    getService: host.getService,
+    enabled: true,
+    tools: ['read'],
+    writableTools: ['write'],
+    shellTools: ['bash'],
+  })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage({ capabilities: ['read'] }),
+    context: { isolation: { kind: 'worktree' } },
+    emit: (event) => events.push(event),
+  })
+  await until(() => events.some((event) => event.type === 'assignment.completed' || event.type === 'assignment.failed'))
+
+  assert.equal(host.seen.prompts.length, 1, 'a stage that cannot write is not held back by the refusal')
+  const report = events.find((event) => event.type === 'assignment.completed').payload.report
+  assert.deepEqual(report.tools, ['read'])
+  const created = createdIn(events)
+  assert.equal(created.sandbox, 'default')
+  assert.equal(created.unattended, false)
+  const unavailable = events
+    .filter((event) => event.type === 'assignment.activity')
+    .flatMap((event) => event.payload.entries)
+    .find((entry) => entry.kind === 'system' && entry.payload.event === 'unattended_policy_unavailable')
+  assert.ok(unavailable, 'the stream says the policy could not be set')
+  assert.match(unavailable.payload.reason, /host refuses approval\/policy/)
+})
+
+// ── a wait that ends without the turn settling stops the turn ───────────────
+
+test('a stage that times out tells the host to stop the turn it would otherwise leave running', async () => {
+  const host = fakeHost({ manual: true })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 100 })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
+  })
+  await until(() => events.some((event) => event.type === 'assignment.failed'))
+
+  const failed = events.find((event) => event.type === 'assignment.failed')
+  assert.match(failed.payload.error.message, /timed out/)
+  assert.equal(host.seen.prompts.length, 1, 'the brief was sent and the turn began')
+  assert.deepEqual(host.seen.cancelCauses, [{ kind: 'disposed' }], 'the turn was stopped, not just the session disposed')
+  assert.equal(host.seen.disposed, 1)
+  assert.equal(events.some((event) => event.type === 'assignment.completed'), false)
+  assert.deepEqual(runtime.pending(), [])
+})
+
+test('a stage that finishes leaves its turn alone', async () => {
+  const host = fakeHost()
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000 })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
+  })
+  await until(() => events.some((event) => event.type === 'assignment.completed'))
+  assert.deepEqual(host.seen.cancelCauses, [])
+  assert.equal(host.seen.disposed, 1)
+})
+
+test('a criteria draft or a review that times out stops its turn too', async () => {
+  const host = fakeHost({ manual: true })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 100 })
+
+  await assert.rejects(
+    runtime.draftCriteria({ brief: { title: '修复 README 里的错别字', objective: 'recieve → receive' } }),
+    /timed out/,
+  )
+  assert.deepEqual(host.seen.cancelCauses, [{ kind: 'disposed' }])
+  assert.equal(host.seen.disposed, 1)
+
+  await assert.rejects(
+    runtime.reviewReport({ workItem: workItem(), criteria: [], report: { content: '报告正文' } }),
+    /timed out/,
+  )
+  assert.deepEqual(host.seen.cancelCauses, [{ kind: 'disposed' }, { kind: 'disposed' }])
+  assert.equal(host.seen.disposed, 2)
+})
+
+test('a host that never runs the setup of a drafting or review session is refused', async () => {
+  const host = fakeHost({ runSetup: false })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, setupGraceMs: 60, timeoutMs: 2000 })
+
+  await assert.rejects(
+    runtime.draftCriteria({ brief: { title: '修复 README 里的错别字', objective: 'recieve → receive' } }),
+    /did not run this session's tool setup/,
+  )
+  assert.equal(host.seen.prompts.length, 0, 'no brief was sent to an unrestricted session')
+  assert.equal(host.seen.disposed, 1)
+
+  await assert.rejects(
+    runtime.reviewReport({ workItem: workItem(), criteria: [], report: { content: '报告正文' } }),
+    /did not run this session's tool setup/,
+  )
+  assert.equal(host.seen.prompts.length, 0)
+  assert.equal(host.seen.disposed, 2)
 })
 
 // ── the session tap: one entry per event, whichever view saw it ─────────────
@@ -1390,6 +1630,7 @@ for (const [label, options] of [
     assert.deepEqual(entries.map(describeEntry), [
       'system:session_created',
       'brief:true',
+      'system:approval_policy',
       'system:turn_started',
       'tool:read call',
       'tool:read result',
@@ -1513,6 +1754,7 @@ test('an abort that never settles fails the stage: no truncated deliverable is l
   assert.deepEqual(lines, [
     'system:session_created',
     'brief:true',
+    'system:approval_policy',
     'system:turn_started',
     'system:interrupted',
     'assistant:被中断的前半句',

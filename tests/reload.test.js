@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { makeWorkbench, startApi, apiJson } from './helpers.js'
+import { tempDir,  makeWorkbench, startApi, apiJson } from './helpers.js'
 import { withWorkbench, readyItem } from './fixtures.js'
+
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 // The host keeps a plugin's prefix handler after disposing the plugin, and a
 // reload applies the plugin again beside it. Both halves of that are covered
@@ -42,7 +43,7 @@ test('the handler a reload leaves behind answers from the newest service', async
 })
 
 test('disposal stops the dispatcher but leaves the store readable', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-dispose-'))
+  const dir = tempDir('dsh-workbench-dispose-')
   const dbPath = join(dir, 'workbench.sqlite')
   const disposers = []
   const ctx = {
@@ -63,7 +64,7 @@ test('disposal stops the dispatcher but leaves the store readable', () => {
 
     // Still answering: the host may route to this plugin's handler after the
     // plugin itself is gone, and a closed store made every such request a 500.
-    assert.equal(service.settings().pluginVersion, '0.2.0')
+    assert.equal(service.settings().pluginVersion, VERSION)
     assert.equal(service.integrity().ok, true)
   } finally {
     try { service.stopDispatcher() } catch { /* already stopped */ }
@@ -73,7 +74,7 @@ test('disposal stops the dispatcher but leaves the store readable', () => {
 })
 
 test('the dispatcher starts only after the boot sweep has finished, and never after disposal', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-order-'))
+  const dir = tempDir('dsh-workbench-order-')
   const disposers = []
   const ctx = () => ({
     effect: (fn) => { disposers.push(fn()) },
@@ -154,7 +155,7 @@ test('unloading stops what the runtime holds and releases the workspace manager'
 })
 
 test('disposal starts the unload at once and leaves the store readable', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-dispose-'))
+  const dir = tempDir('dsh-workbench-dispose-')
   const dbPath = join(dir, 'workbench.sqlite')
   const disposers = []
   const ctx = {
@@ -178,7 +179,7 @@ test('disposal starts the unload at once and leaves the store readable', async (
 
     // Still answering: the host may route to this plugin's handler after the
     // plugin itself is gone, and a closed store made every such request a 500.
-    assert.equal(service.settings().pluginVersion, '0.2.0')
+    assert.equal(service.settings().pluginVersion, VERSION)
     assert.equal(service.integrity().ok, true)
   } finally {
     try { service.stopDispatcher() } catch { /* already stopped */ }

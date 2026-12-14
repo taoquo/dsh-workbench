@@ -19,9 +19,34 @@ export function registryOf(...adapters) {
   return registry
 }
 
+/**
+ * Every temporary directory a test makes goes through here. A test that
+ * forgot to remove its own used to leave it in the system temp directory for
+ * good, and a full run leaked hundreds of them; the exit hook removes whatever
+ * is still there when the test process ends. A test that removes its directory
+ * early says so with `dropTempDir`, so the hook does not try again.
+ */
+const tempDirs = new Set()
+process.on('exit', () => {
+  for (const dir of tempDirs) {
+    try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+  }
+})
+
+export function tempDir(prefix = 'dsh-workbench-') {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.add(dir)
+  return dir
+}
+
+export function dropTempDir(dir) {
+  tempDirs.delete(dir)
+  rmSync(dir, { recursive: true, force: true })
+}
+
 /** A complete workbench (SQLite + service) in a throwaway directory. */
 export function makeWorkbench(options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
+  const dir = tempDir('dsh-workbench-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = openDatabase(dbPath)
   const { runtime, runtimes = [], ...rest } = options
@@ -41,7 +66,7 @@ export function makeWorkbench(options = {}) {
     close() {
       try { service.stopDispatcher() } catch { /* not started */ }
       try { db.close() } catch { /* already closed */ }
-      rmSync(dir, { recursive: true, force: true })
+      dropTempDir(dir)
     },
   }
 }
@@ -59,9 +84,12 @@ export function makeTask(service, overrides = {}) {
   })
 }
 
+/** The token a host with no connection service asks for; every test caller presents it. */
+export const TEST_TOKEN = 'test-token'
+
 /** Serve the workbench HTTP handler on an ephemeral loopback port. */
 export function startApi(service, options = {}) {
-  const handler = createHttpHandler(service, options)
+  const handler = createHttpHandler(service, { token: TEST_TOKEN, ...options })
   const server = createServer((req, res) => {
     handler(req, res).catch((error) => {
       res.writeHead(500, { 'content-type': 'application/json' })
@@ -99,8 +127,10 @@ export function stubConnection(admit = undefined) {
 }
 
 /** JSON request helper; returns `{ status, body }` for both success and failure. */
-export async function apiJson(base, path, { method = 'GET', body, headers = {} } = {}) {
+export async function apiJson(base, path, { method = 'GET', body, headers = {}, token = TEST_TOKEN } = {}) {
   const init = { method, headers: { ...headers } }
+  // `token: null` is a caller that presents none.
+  if (token !== null) init.headers['x-workbench-token'] = token
   if (body !== undefined) {
     init.headers['content-type'] = init.headers['content-type'] ?? 'application/json'
     init.body = typeof body === 'string' ? body : JSON.stringify(body)

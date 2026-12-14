@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withWorkbench, readyItem } from './fixtures.js'
+import { tempDir } from './helpers.js'
 
 const revisionOf = (service, id) => service.getWorkItem(id).workItem.revision
 const verifyAll = (service, id) => {
@@ -213,7 +213,7 @@ test('a chain creates child nodes and gated edges in one plan revision', () => {
 })
 
 test('a brief outside the workspace stops for a mount and requeues when it is added', () => {
-  const outside = mkdtempSync(join(tmpdir(), 'dsh-wb-outside-'))
+  const outside = tempDir('dsh-wb-outside-')
   writeFileSync(join(outside, 'notes.txt'), 'outside the workspace')
   try {
     withWorkbench(({ service, drain }) => {
@@ -333,5 +333,112 @@ test('a new task starts at the workspace default autonomy unless it says otherwi
       () => service.updateWorkspacePolicy({ policy: { defaultAutonomy: 'yolo' } }, 'human:local'),
       (error) => error.code === 'VALIDATION',
     )
+  })
+})
+
+test('removing the last open edge releases a queued dependent', () => {
+  withWorkbench(({ service, drain }) => {
+    const a = readyItem(service, { title: 'Prerequisite' })
+    const b = readyItem(service, { title: 'Dependent' })
+    const c = readyItem(service, { title: 'Other prerequisite' })
+    service.addDependency({ workItemId: b.id, dependsOnId: a.id, expectedRevision: b.revision })
+    service.addDependency({ workItemId: b.id, dependsOnId: c.id, expectedRevision: revisionOf(service, b.id) })
+    service.transition({ id: b.id, to: 'queued', expectedRevision: revisionOf(service, b.id) }, 'human:local')
+    assert.equal(service.dispatch({ limit: 10 }).claimed, 0, 'two open edges hold the dependent')
+
+    const first = service.removeDependency({
+      workItemId: b.id, dependsOnId: a.id, expectedRevision: revisionOf(service, b.id),
+    }, 'human:local')
+    assert.equal(first.released, false, 'one edge still holds it')
+    assert.equal(service.dispatch({ limit: 10 }).claimed, 0)
+
+    const second = service.removeDependency({
+      workItemId: b.id, dependsOnId: c.id, expectedRevision: revisionOf(service, b.id),
+    }, 'human:local')
+    assert.equal(second.released, true)
+    assert.ok(service.getWorkItem(b.id).events.some((event) => event.type === 'work_item.dispatch_released'
+      && event.payload.cause === 'dependency_removed'))
+
+    drain()
+    assert.ok(service.getWorkItem(b.id).events.some((event) => event.type === 'run.started'), 'the dependent ran')
+  })
+})
+
+test('changing a gate to one the prerequisite already satisfies releases a queued dependent', () => {
+  withWorkbench(({ service, drain }) => {
+    const a = readyItem(service, { title: 'Prerequisite' })
+    const b = readyItem(service, { title: 'Dependent' })
+    service.addDependency({
+      workItemId: b.id, dependsOnId: a.id, expectedRevision: b.revision, gate: 'accepted',
+    })
+    service.transition({ id: b.id, to: 'queued', expectedRevision: revisionOf(service, b.id) }, 'human:local')
+    service.transition({ id: a.id, to: 'queued', expectedRevision: revisionOf(service, a.id) }, 'human:local')
+    drain()
+    const aDetail = service.getWorkItem(a.id)
+    assert.equal(aDetail.workItem.status, 'awaiting_review')
+    assert.ok(aDetail.artifacts.some((artifact) => artifact.role === 'primary'), 'the delivery exists')
+    assert.equal(service.getWorkItem(b.id).workItem.status, 'queued', 'a delivery is not an accepted delivery')
+    assert.equal(service.dispatch({ limit: 10 }).claimed, 0)
+
+    // The same edge, waiting only for the delivery to exist: a gate the
+    // prerequisite already satisfies is a gate that has opened.
+    const updated = service.updateDependency({
+      workItemId: b.id, dependsOnId: a.id, gate: 'artifact', expectedRevision: revisionOf(service, b.id),
+    }, 'human:local')
+    assert.equal(updated.released, true)
+    assert.ok(service.getWorkItem(b.id).events.some((event) => event.type === 'work_item.dispatch_released'
+      && event.payload.cause === 'dependency_updated'))
+
+    drain()
+    assert.ok(service.getWorkItem(b.id).events.some((event) => event.type === 'run.started'), 'the dependent ran')
+  })
+})
+
+test('a closed task cannot have its deliverable accepted', () => {
+  withWorkbench(({ service, drain }) => {
+    const a = readyItem(service, { title: 'Prerequisite' })
+    const b = readyItem(service, { title: 'Dependent' })
+    service.addDependency({
+      workItemId: b.id, dependsOnId: a.id, expectedRevision: b.revision, gate: 'accepted',
+    })
+    service.transition({ id: b.id, to: 'queued', expectedRevision: revisionOf(service, b.id) }, 'human:local')
+    service.transition({ id: a.id, to: 'queued', expectedRevision: revisionOf(service, a.id) }, 'human:local')
+    drain()
+    const primary = service.getWorkItem(a.id).artifacts.find((artifact) => artifact.role === 'primary')
+    assert.equal(primary.reviewStatus, 'pending')
+
+    service.transition({ id: a.id, to: 'canceled', expectedRevision: revisionOf(service, a.id) }, 'human:local')
+    assert.throws(
+      () => service.acceptDeliverable({ id: primary.id, note: '其实还行' }, 'human:local'),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'task_closed' && error.details.status === 'canceled',
+    )
+    const after = service.getWorkItem(a.id)
+    assert.equal(after.artifacts.find((artifact) => artifact.id === primary.id).reviewStatus, 'pending')
+    assert.equal(after.events.filter((event) => event.type === 'artifact.reviewed').length, 0)
+    assert.equal(service.getWorkItem(b.id).workItem.status, 'queued', 'a refused acceptance releases nobody')
+    assert.equal(service.dispatch({ limit: 10 }).claimed, 0)
+  })
+})
+
+test('accepting a deliverable twice is idempotent once the task has completed', () => {
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, { title: 'Accept twice' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+    verifyAll(service, item.id)
+    const primary = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+
+    const first = service.acceptDeliverable({ id: primary.id, note: 'good' }, 'human:local')
+    assert.equal(first.completed, true)
+    assert.equal(first.alreadyAccepted, undefined)
+
+    const again = service.acceptDeliverable({ id: primary.id, note: 'good again' }, 'human:local')
+    assert.equal(again.alreadyAccepted, true)
+    assert.equal(again.completed, false)
+    assert.equal(again.commitQueued, false)
+    const detail = service.getWorkItem(item.id)
+    assert.equal(detail.workItem.status, 'completed')
+    assert.equal(detail.events.filter((event) => event.type === 'artifact.reviewed').length, 1)
+    assert.equal(detail.artifacts.find((artifact) => artifact.id === primary.id).reviewStatus, 'accepted')
   })
 })

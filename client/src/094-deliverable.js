@@ -39,7 +39,7 @@
     }
 
     function DeliverableDialog({
-      artifact, item, origin, simulatedRuntime, t, busy, act, onRequestChanges, onClose,
+      artifact, item, origin, simulatedRuntime, t, busy, act, onAutoCompleted, onRequestChanges, onClose,
     }) {
       // Saving into the project's knowledge or changing a review verdict are
       // writes; a closed task's deliverables are read-only history.
@@ -302,10 +302,19 @@
               // Closing before the command resolves lost the failure: the
               // dialog was gone and only an off-screen banner said why.
               onClick: async () => {
-                if (await act(
+                let completed = false
+                const accepted = await act(
                   () => commands.acceptDeliverable({ id: artifact.id }),
-                  t('deliverableAccepted'),
-                )) onClose()
+                  (result) => {
+                    // Accepting the last open half closes the task; the
+                    // undo travels with the confirmation.
+                    completed = result?.completed === true
+                    return t('deliverableAccepted')
+                  },
+                )
+                if (!accepted) return
+                if (completed) onAutoCompleted?.()
+                onClose()
               },
             }, t('deliverableAccept')) : null,
           ]),

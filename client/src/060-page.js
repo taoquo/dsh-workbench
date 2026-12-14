@@ -111,6 +111,30 @@
         try { window.localStorage.setItem(LOCALE_KEY, next) } catch { /* private mode */ }
         setLocale(next)
       }, [])
+      // A host with no connection service: the API asks for a token of its own,
+      // and nothing on the page can load until one is accepted.
+      const [tokenPrompt, setTokenPrompt] = React.useState(() => tokenState)
+      React.useEffect(() => watchToken(setTokenPrompt), [])
+      const confirmToken = React.useCallback(async (token) => {
+        rememberToken(token)
+        try {
+          await queries.settings()
+        } catch (cause) {
+          if (isTokenError(cause)) {
+            // A token the API refuses is not kept: the next load must not send it again.
+            rememberToken(null)
+            announceToken({ needed: true, rejected: true })
+            return false
+          }
+          // Anything else is not the token's fault. It is kept, and the page's
+          // own error panel says what failed.
+        }
+        announceToken({ needed: false, rejected: false })
+        setError(null)
+        await refresh()
+        return true
+      }, [refresh])
+
       const [feed, setFeed] = React.useState(null)
       // A bell that cannot reach its feed is not a bell with nothing to say.
       // The failure used to be swallowed, which left the panel on 「加载中…」
@@ -123,8 +147,16 @@
           .catch((cause) => { setFeedError(cause) })
       }, [])
       React.useEffect(() => {
-        loadFeed()
-        const timer = setInterval(loadFeed, 10000)
+        // Same rule as usePolling: a feed read that has not answered is not
+        // asked again, so a slow host cannot stack bell reads either.
+        let pending = false
+        const tick = () => {
+          if (pending) return
+          pending = true
+          Promise.resolve().then(loadFeed).finally(() => { pending = false })
+        }
+        tick()
+        const timer = setInterval(tick, 10000)
         return () => clearInterval(timer)
       }, [loadFeed])
 
@@ -361,13 +393,12 @@
           return true
         } catch (cause) {
           if (cause.code === 'CONFLICT') {
-            // CONFLICT covers both a stale revision and a refused plan edit
-            // (cycle, duplicate edge). Saying "someone else changed this" for a
-            // cycle teaches the user to retry the same rejected action.
-            const reason = String(cause.message ?? '')
-            if (/cycle/.test(reason)) showNotice(t('planCycleHint'), 4000)
-            else if (/already exists/.test(reason)) showNotice(t('dependencyExists'), 3000)
-            else showNotice(t('conflict'), 3000)
+            // A conflict is several different things — a stale revision, a
+            // closed completion gate, a closed task, a refused plan edit — and
+            // "someone else changed this" is wrong for most of them. The
+            // server says which in `details`; the notice says that.
+            const notice = conflictNotice(cause, t)
+            showNotice(notice.text, notice.ms, null, { tone: notice.tone, detail: notice.detail })
           } else {
             // The banner belongs to loading, not to a command: it sits at the
             // top of the scrolling page, so a failure from the bottom of a
@@ -560,6 +591,19 @@
         ? openProjectId
         : ((boardItems ?? []).find((item) => item.id === selectedId)?.projectId ?? '')
 
+      // Two facts about this process that change what every control below can
+      // do, so they sit above every tab: another process owns the store (this
+      // page only reads), or the stages run on the simulator.
+      const banners = settings === null ? [] : [
+        settings.process?.mode === 'standby' ? h('div', {
+          key: 'standby', className: 'wb-banner wb-banner-warn', role: 'status',
+          'data-testid': 'banner-standby',
+        }, t('standbyBanner')) : null,
+        settings.runtime?.selected === 'local' ? h('div', {
+          key: 'simulator', className: 'wb-banner wb-banner-warn', role: 'status',
+          'data-testid': 'banner-simulator',
+        }, t('simulatorBanner')) : null,
+      ].filter((entry) => entry !== null)
       const header = h('header', { className: 'wb-header' },
         h('div', { className: 'wb-brand' },
           h('div', { className: 'wb-mark' }, h(WorkbenchGlyph, { size: 22 })),
@@ -763,10 +807,15 @@
         // host never admitted this page: then the only fix is to reopen the
         // panel from the address the host printed, and saying so is the whole
         // difference between a dead panel and a fixable one.
-        body = isAuthError(error)
-          ? h('div', { className: 'wb-error-panel', 'data-testid': 'panel-auth' }, [
-            h('h2', { key: 'title' }, t('authTitle')),
-            h('p', { key: 'body' }, t('authBody')),
+        body = isAuthError(error) || isTokenError(error) || error.code === 'UNAVAILABLE'
+          ? h('div', {
+            className: 'wb-error-panel',
+            'data-testid': isAuthError(error) ? 'panel-auth' : 'panel-token',
+          }, [
+            h('h2', { key: 'title' }, errorTitle(error, t)),
+            h('p', {
+              key: 'body',
+            }, t(isAuthError(error) ? 'authBody' : isTokenError(error) ? 'tokenBody' : 'errorUnavailableHint')),
             h('p', {
               key: 'detail', className: 'wb-muted wb-small',
               title: error.message === undefined ? undefined : String(error.message),
@@ -774,7 +823,7 @@
           ])
           : h('div', { className: 'wb-error-panel', 'data-testid': 'panel-error' }, [
             h('h2', { key: 'title', title: error.message === undefined ? undefined : String(error.message) }, errorTitle(error, t)),
-            h('p', { key: 'hint' }, t('errorPanelHint')),
+            h('p', { key: 'hint' }, t(error.code === 'UNAVAILABLE' ? 'errorUnavailableHint' : 'errorPanelHint')),
             h('div', { key: 'actions', className: 'wb-error-actions' }, [
               h('button', { key: 'retry', type: 'button', className: 'wb-btn', onClick: () => { setError(null); refresh() } }, t('retry')),
               h('button', {
@@ -1069,6 +1118,7 @@
           'aria-atomic': 'true',
         }, liveError),
         header,
+        banners.length === 0 ? null : h('div', { key: 'banners', className: 'wb-banners' }, banners),
         tabBar,
         // `role` replaces the implicit role of the element it sits on, so
         // putting `role="tabpanel"` on <main> left the page with no main
@@ -1121,64 +1171,79 @@
                 status: 'draft',
               })
               let current = created
-              if (draft.workflowId !== undefined || draft.planSummary !== null) {
-                const applied = await commands.applyPlan({
-                  id: created.id,
-                  expectedRevision: created.revision,
-                  summary: draft.planSummary ?? undefined,
-                  workflowId: draft.workflowId,
-                  patch: {
-                    objective: draft.objective,
-                    scope: draft.scope,
-                    exclusions: draft.exclusions,
-                    // An empty list means "let the workbench draft them"; it
-                    // must not overwrite the criteria the server just wrote.
-                    ...(draft.acceptanceCriteria.length === 0
-                      ? {}
-                      : { acceptanceCriteria: draft.acceptanceCriteria }),
-                  },
-                })
-                current = applied.workItem
-              }
-              // Attachments go on before the task can start: a stage that began
-              // without them would already have been given the wrong brief. A
-              // file that fails leaves the task a draft with the rest attached,
-              // and the notice names what is missing.
-              const failed = []
-              for (const file of draft.files ?? []) {
-                try {
-                  await commands.attachFile({
-                    workItemId: created.id,
-                    name: file.name,
-                    mime: file.type === '' ? undefined : file.type,
-                    contentBase64: await fileToBase64(file),
+              try {
+                if (draft.workflowId !== undefined || draft.planSummary !== null) {
+                  const applied = await commands.applyPlan({
+                    id: created.id,
+                    expectedRevision: created.revision,
+                    summary: draft.planSummary ?? undefined,
+                    workflowId: draft.workflowId,
+                    patch: {
+                      objective: draft.objective,
+                      scope: draft.scope,
+                      exclusions: draft.exclusions,
+                      // An empty list means "let the workbench draft them"; it
+                      // must not overwrite the criteria the server just wrote.
+                      ...(draft.acceptanceCriteria.length === 0
+                        ? {}
+                        : { acceptanceCriteria: draft.acceptanceCriteria }),
+                    },
                   })
-                } catch (cause) {
-                  failed.push(file.name)
+                  current = applied.workItem
                 }
-              }
-              if (failed.length > 0) {
+                // Attachments go on before the task can start: a stage that began
+                // without them would already have been given the wrong brief. A
+                // file that fails leaves the task a draft with the rest attached,
+                // and the notice names what is missing.
+                const failed = []
+                for (const file of draft.files ?? []) {
+                  try {
+                    await commands.attachFile({
+                      workItemId: created.id,
+                      name: file.name,
+                      mime: file.type === '' ? undefined : file.type,
+                      contentBase64: await fileToBase64(file),
+                    })
+                  } catch (cause) {
+                    failed.push(file.name)
+                  }
+                }
+                if (failed.length > 0) {
+                  setCreating(false)
+                  setSelectedId(created.id)
+                  setTab('work')
+                  showNotice(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }), 10000, null, {
+                    tone: 'error',
+                  })
+                  return false
+                }
+                if (draft.start) {
+                  // Ready is the dispatch trigger: the server queues the task
+                  // itself. Only a surface with auto-dispatch turned off answers
+                  // with a task that is still ready, and that one needs the
+                  // explicit move the dispatcher reacts to.
+                  const moved = await commands.transition({
+                    id: current.id, to: 'ready', expectedRevision: current.revision,
+                  })
+                  if (moved.status === 'ready') {
+                    await commands.transition({
+                      id: moved.id, to: 'queued', expectedRevision: moved.revision,
+                    })
+                  }
+                }
+              } catch (cause) {
+                // The task exists now. A failure after this point used to leave
+                // a draft nobody could find while the dialog stayed open, so
+                // the next click created a second one. Close the dialog, open
+                // the draft, and say what failed.
                 setCreating(false)
                 setSelectedId(created.id)
                 setTab('work')
-                showNotice(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }), 10000, null, {
+                showNotice(fmt(t('draftKeptAfterFailure'), { title: created.title }), 10000, null, {
                   tone: 'error',
+                  detail: String(cause?.message ?? cause),
                 })
                 return false
-              }
-              if (draft.start) {
-                // Ready is the dispatch trigger: the server queues the task
-                // itself. Only a surface with auto-dispatch turned off answers
-                // with a task that is still ready, and that one needs the
-                // explicit move the dispatcher reacts to.
-                const moved = await commands.transition({
-                  id: current.id, to: 'ready', expectedRevision: current.revision,
-                })
-                if (moved.status === 'ready') {
-                  await commands.transition({
-                    id: moved.id, to: 'queued', expectedRevision: moved.revision,
-                  })
-                }
               }
               setCreating(false)
               setSelectedId(created.id)
@@ -1186,6 +1251,12 @@
               return true
             }, (created) => (created === false ? null : t('taskCreated')))
           },
+        }) : null,
+        tokenPrompt.needed ? h(TokenDialog, {
+          key: 'token',
+          t,
+          rejected: tokenPrompt.rejected,
+          onConfirm: confirmToken,
         }) : null)
     }
 

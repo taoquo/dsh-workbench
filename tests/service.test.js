@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase } from '../src/persistence/db.js'
 import { createWorkbenchService } from '../src/application/service.js'
@@ -9,7 +8,7 @@ import { createCommand } from '../src/application/command.js'
 import { bounded } from '../src/application/validators.js'
 import { forbidden, notFound } from '../src/domain/errors.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
-import { makeTask, makeWorkbench, registryOf } from './helpers.js'
+import { tempDir, makeTask, makeWorkbench, registryOf } from './helpers.js'
 
 const codeOf = (fn) => {
   try {
@@ -274,7 +273,7 @@ test('dependency DAG refuses cycles and self-edges', () => {
 })
 
 test('state survives close and reopen with the same schema version', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-reopen-'))
+  const dir = tempDir('dsh-workbench-reopen-')
   const dbPath = join(dir, 'workbench.sqlite')
   try {
     const first = openDatabase(dbPath)
@@ -645,13 +644,15 @@ test('a task list runs the same number of queries however many rows it has', () 
   const counts = [2, 24].map((count) => {
     const wb = makeWorkbench()
     const counter = { queries: 0 }
-    // A second service on the same store, reading through the counter.
+    // A second service on the same store, reading through the counter. It
+    // only reads, so it takes no part in who owns the store.
     const service = createWorkbenchService({
       db: countingDb(wb.db, counter),
       dbPath: wb.dbPath,
       rootPath: wb.dir,
       pluginVersion: 'test',
       registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+      lease: false,
     })
     try {
       seedEveryStatus(wb.service, count)
@@ -692,8 +693,7 @@ test('a task list runs the same number of queries however many rows it has', () 
  * routes the HTTP adapter answers.
  */
 const PUBLIC_METHODS = [
-  'acceptDeliverable', 'addDependency', 'addProjectKnowledge', 'addReviewComment', 'applyAutoReview',
-  'applyPlan', 'artifactContent', 'attachFile', 'autoReview', 'backup', 'cancelRun', 'cleanupWorkspace',
+  'acceptDeliverable', 'addDependency', 'addProjectKnowledge', 'addReviewComment', 'applyAutoReview', 'applyPlan', 'artifactContent', 'attachFile', 'autoBackup', 'autoReview', 'backup', 'cancelRun', 'cleanupWorkspace',
   'createProject', 'createSavedView', 'createTrigger', 'createWorkItem', 'createWorkItemDrafting',
   'decideApproval', 'deleteProject', 'deleteProjectKnowledge', 'deleteSavedView', 'deleteTrigger',
   'dependencyGraph', 'dispatch', 'dispatchAsync', 'dispatcherStatus', 'executeApprovedAction', 'fireTrigger',
@@ -701,13 +701,15 @@ const PUBLIC_METHODS = [
   'listCommands', 'listEvents', 'listOutbox', 'listPlanRevisions', 'listPlaybooks', 'listProjects',
   'listReviewComments', 'listRunsForItem', 'listTriggers', 'listVerifications', 'listWorkItems',
   'listWorkflows', 'markNotificationRead', 'notifications', 'overview', 'pauseRun', 'pauseTrigger',
-  'pauseWakeupRule', 'previewPlan', 'previewTransition', 'principles', 'pruneActivity', 'pruneOutbox',
+  'pauseWakeupRule', 'previewPlan', 'previewTransition', 'principles', 'processInfo', 'pruneActivity',
+  'pruneOutbox',
   'reclaimOutboxLeases', 'recordProjectDecision', 'recordVerification', 'recover', 'removeAttachment',
   'removeDependency', 'reopenWorkItem', 'reorderWorkItem', 'requestApproval', 'requestChanges',
   'resolveReviewComment', 'restore', 'restoreNotification', 'resumeRun', 'resumeTrigger', 'resumeWakeupRule',
   'retryOutbox', 'retryRun', 'retryWorkspaceCommit', 'routeWorkItem', 'runWorkspace', 'runtimeInfo',
   'saveArtifactToProject', 'savedViews', 'sendCommand', 'settings', 'shutdown', 'snoozeNotification',
-  'startDispatcher', 'startRun', 'stopDispatcher', 'sweepAttachments', 'sweepWorkspaces', 'teamRoster',
+  'startDispatcher', 'startOwnership', 'startRun', 'stopDispatcher', 'stopOwnership', 'sweepAttachments',
+  'sweepWorkspaces', 'teamRoster',
   'transition', 'triggerRuns', 'updateDependency', 'updateProject', 'updateProjectContext', 'updateTrigger',
   'updateWorkItem', 'updateWorkspacePolicy', 'verifyCriterion', 'wakeupRules', 'webhookSecretMatches',
   'workspaceInfo',
@@ -770,7 +772,7 @@ test('the public surface is a snapshot: the method table and the routes', () => 
 function commandHarness() {
   const calls = []
   const item = { id: 'wi_1', revision: 3, status: 'ready' }
-  const db = openDatabase(join(mkdtempSync(join(tmpdir(), 'wb-command-')), 'store.sqlite'))
+  const db = openDatabase(join(tempDir('wb-command-'), 'store.sqlite'))
   const command = createCommand({
     db,
     load: (id) => {

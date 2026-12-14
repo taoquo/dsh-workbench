@@ -191,10 +191,16 @@ export function resolveConfig(config = {}) {
   const writableTools = hostToolNames(config.writableTools, 'writableTools', warnings)
   const shellTools = hostToolNames(config.shellTools, 'shellTools', warnings)
 
-  const runtime = config.runtime === 'dsh' ? 'dsh' : 'local'
+  // The real runtime is the default. The simulator is a test double: what it
+  // "delivers" is a fixed template, and a configuration that never named a
+  // runtime must not hand that over as work. `runtime: local` chooses it.
+  const runtime = config.runtime === 'local' ? 'local' : 'dsh'
   if (config.runtime !== undefined && config.runtime !== null && config.runtime !== 'dsh' && config.runtime !== 'local') {
-    warnings.push(`runtime: ${describe(config.runtime)} is not an adapter (local or dsh); using local`)
+    warnings.push(`runtime: ${describe(config.runtime)} is not an adapter (local or dsh); using dsh`)
   }
+  // The credential the API asks for when the host has no connection service.
+  // Left unset, the plugin makes one per run and prints it.
+  const apiToken = typeof config.apiToken === 'string' && config.apiToken.trim() !== '' ? config.apiToken.trim() : null
   // A stage may run on a different model than the profile default. The
   // reviewer uses its own route so judging is not the same model grading
   // itself. Both are optional; without them the profile default is used.
@@ -222,6 +228,7 @@ export function resolveConfig(config = {}) {
     scriptTimeoutMs: numberOf(config.scriptTimeoutMs, 'scriptTimeoutMs', { fallback: 600_000, max: MAX_TIMER_MS }, warnings),
     maxBodyBytes: numberOf(config.maxBodyBytes, 'maxBodyBytes', { fallback: 1_048_576, max: MAX_BYTES }, warnings),
     runtime,
+    apiToken,
     // The local runtime is deterministic: one tick per step, no model call.
     runtimeStepMs: numberOf(config.runtimeStepMs, 'runtimeStepMs', { fallback: 900, min: 0, max: MAX_TIMER_MS }, warnings),
     // One real stage is one model turn; a long research answer needs room.

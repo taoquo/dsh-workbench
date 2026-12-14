@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withWorkbench, readyItem } from './fixtures.js'
 import { createDshRuntime } from '../src/runtime/dsh.js'
 import { createGit } from '../src/application/git.js'
 import { createWorkspaceManager } from '../src/application/run-workspace.js'
+import { tempDir } from './helpers.js'
 
 // The whole writable path against real git: a run that may change files gets
 // its own worktree, the stages write and run commands in it, the last stage
@@ -25,9 +25,14 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20))
  * files and runs a command in the directory its session was created in. Every
  * host call the DSH runtime makes is answered the way the real host answers.
  */
-function writingHost() {
+function writingHost({ holdFirstTurn = false } = {}) {
   const seen = { prompts: [], appended: [], cwds: [], restricted: [] }
   const turns = new Map()
+  // With `holdFirstTurn` the first turn stays open until it is canceled: a run
+  // that can be canceled in the middle of its work.
+  let held = false
+  let release = () => {}
+  const gate = new Promise((resolve) => { release = resolve })
   const agents = {
     factory: {},
     async create(options) {
@@ -65,6 +70,7 @@ function writingHost() {
             seen.prompts.push(message)
             const turn = (turns.get(cwd) ?? 0) + 1
             turns.set(cwd, turn)
+            if (holdFirstTurn && turn === 1 && !held) held = true
             append('turn/start', { turn })
             // The work of the stage, in the session's own directory.
             writeFileSync(join(cwd, `stage-${turn}.txt`), `written by turn ${turn}\n`)
@@ -86,8 +92,8 @@ function writingHost() {
             append('assistant/message', { turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: lastReply }] } })
             append('turn/end', { turn, reason: 'end_turn' })
           },
-          whenIdle: () => Promise.resolve(),
-          cancel() {},
+          whenIdle: () => (held ? gate.then(() => { held = false }) : Promise.resolve()),
+          cancel() { release() },
           model: { current: () => ({ provider: 'fake', model: 'fake-model' }) },
           session,
           ctx: {
@@ -115,7 +121,7 @@ function writingHost() {
 
 /** A repository with one commit, a worktrees directory and the real manager. */
 function withRepo(run) {
-  const root = mkdtempSync(join(tmpdir(), 'wb-e2e-'))
+  const root = tempDir('wb-e2e-')
   const repo = join(root, 'repo')
   const home = join(root, 'home')
   const worktreesDir = join(root, 'worktrees')
@@ -170,7 +176,7 @@ test('a writable run works in its own worktree, is reviewed as a diff, commits o
       writableTools: ['write', 'edit'],
       shellTools: ['bash'],
     })
-    const serviceDir = mkdtempSync(join(tmpdir(), 'wb-e2e-home-'))
+    const serviceDir = tempDir('wb-e2e-home-')
     try {
       await withWorkbench(async ({ service, db, drain, drainAsync }) => {
         // The workspace is the repository; the workbench's own files live elsewhere.
@@ -271,6 +277,93 @@ test('a writable run works in its own worktree, is reviewed as a diff, commits o
 
         // And a boot afterwards finds nothing left to do.
         assert.deepEqual(await service.sweepWorkspaces(), { requeued: [], removed: [], orphans: [], pruned: [repo], strays: [] })
+      }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
+    } finally {
+      rmSync(serviceDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('cancelling a run keeps what it had changed on the run branch; a retry starts from the last accepted state', { skip }, async () => {
+  await withRepo(async ({ repo, worktreesDir, workspaces, raw }) => {
+    const host = writingHost({ holdFirstTurn: true })
+    const runtime = createDshRuntime({
+      getService: host.getService, enabled: true, timeoutMs: 5000, workspace: workspaces,
+      tools: ['read', 'glob', 'grep'],
+      writableTools: ['write', 'edit'],
+      shellTools: ['bash'],
+    })
+    const serviceDir = tempDir('wb-e2e-home-')
+    try {
+      await withWorkbench(async ({ service, db, drain, drainAsync }) => {
+        db.prepare('UPDATE workspace SET root_path = ?').run(repo)
+        service.updateWorkspacePolicy({ policy: { writeRoots: [repo] } }, 'human:local')
+        const head = raw('rev-parse', 'HEAD').trim()
+
+        const item = readyItem(service, { title: 'Change some files' })
+        service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+        drain()
+        const run1 = service.listRunsForItem(item.id)[0]
+        await drainAsync()
+        const work1 = service.getRun(run1.id).workspace
+        assert.equal(work1.status, 'ready')
+
+        // The first stage is at work and has already written a file; its turn stays open.
+        drain()
+        for (let attempt = 0; attempt < 200 && !existsSync(join(work1.path, 'stage-1.txt')); attempt += 1) await tick()
+        assert.equal(existsSync(join(work1.path, 'stage-1.txt')), true, 'the stage wrote into the worktree')
+        assert.equal(service.getRun(run1.id).run.status, 'running')
+
+        const canceled = service.cancelRun({ runId: run1.id }, 'human:local')
+        assert.equal(canceled.run.status, 'canceled')
+        await drainAsync()
+
+        // The worktree is gone; what it held is on the run's branch.
+        assert.equal(service.getRun(run1.id).workspace.status, 'removed')
+        assert.equal(existsSync(work1.path), false)
+        const sha = raw('rev-parse', `workbench/${run1.id}`).trim()
+        assert.notEqual(sha, head)
+        assert.equal(
+          raw('log', '-1', '--format=%s', `workbench/${run1.id}`).trim(),
+          `workbench: Change some files (run ${run1.id}, canceled before review)`,
+        )
+        assert.deepEqual(raw('show', '--name-only', '--format=', sha).trim().split('\n'), ['stage-1.txt'])
+        assert.equal(raw('status', '--porcelain'), '', 'the main working tree was never touched')
+        assert.equal(raw('rev-parse', 'HEAD').trim(), head)
+        const events = service.listEvents(item.id)
+        const rescued = events.find((event) => event.type === 'run.workspace_rescued')
+        assert.equal(rescued.payload.sha, sha)
+        assert.equal(rescued.payload.branch, `workbench/${run1.id}`)
+        const removed = events.find((event) => event.type === 'run.workspace_removed')
+        assert.equal(removed.payload.rescued, sha)
+
+        // The stage that was at work ends with the run; nothing of it is left pending.
+        const terminal = () => service.getRun(run1.id).assignments
+          .every((assignment) => ['completed', 'failed', 'canceled', 'lost'].includes(assignment.status))
+        for (let attempt = 0; attempt < 200 && !terminal(); attempt += 1) await tick()
+        assert.equal(terminal(), true)
+
+        // A retry starts from the last accepted state — the repository's HEAD —
+        // not from what the canceled run left on its branch.
+        const moveTo = (status) => {
+          const current = service.getWorkItem(item.id).workItem
+          service.transition({ id: item.id, to: status, expectedRevision: current.revision }, 'human:local')
+        }
+        assert.equal(service.getWorkItem(item.id).workItem.status, 'blocked')
+        moveTo('ready')
+        moveTo('queued')
+        assert.equal(service.getWorkItem(item.id).workItem.status, 'queued')
+        const run2 = service.startRun({ workItemId: item.id }, 'human:local').run
+        assert.notEqual(run2.id, run1.id)
+        await drainAsync()
+        const work2 = service.getRun(run2.id).workspace
+        assert.equal(work2.status, 'ready')
+        assert.equal(work2.baseCommit, head, 'not from the rescued work of the canceled run')
+        assert.equal(existsSync(join(work2.path, 'stage-1.txt')), false)
+        assert.equal(raw('rev-parse', `workbench/${run1.id}`).trim(), sha, 'the rescued commit is still there')
+
+        const finished = await settle(service, drain, drainAsync, run2.id)
+        assert.equal(finished.status, 'completed', JSON.stringify(finished.waitingReason ?? ''))
       }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
     } finally {
       rmSync(serviceDir, { recursive: true, force: true })

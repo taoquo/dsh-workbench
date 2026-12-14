@@ -279,11 +279,26 @@ test('an unauthenticated panel session says so instead of "出错了"', () => {
   assert.match(source, /error\.code = 'PANEL_UNAUTHENTICATED'/)
   assert.match(source, /function isAuthError\(error\)/)
   assert.match(source, /response\.status === 401 \|\| response\.status === 403/)
-  assert.match(source, /'data-testid': 'panel-auth'/)
+  assert.match(source, /'data-testid': isAuthError\(error\) \? 'panel-auth' : 'panel-token'/)
   assert.match(source, /'data-testid': 'auth-banner'/)
   definedTwice('authTitle')
   definedTwice('authBody')
   assert.match(source, /if \(isAuthError\(error\)\) return t\('authTitle'\)/)
+})
+
+test('a host without a connection service: the panel sends its token, and asks for one when the API refuses', () => {
+  assert.match(source, /const TOKEN_HEADER = 'x-workbench-token'/)
+  assert.match(source, /if \(presented !== null\) headers\[TOKEN_HEADER\] = presented/)
+  // A refusal that arrives after the token was changed is about the old one.
+  assert.match(source, /if \(presented === readToken\(\)\) announceToken\(\{ needed: true, rejected: presented !== null \}\)/)
+  assert.match(source, /function isTokenError\(error\)/)
+  assert.match(source, /function TokenDialog\(\{ t, rejected, onConfirm \}\)/)
+  assert.match(source, /'data-testid': 'token-dialog'/)
+  assert.match(source, /tokenPrompt\.needed \? h\(TokenDialog, \{/)
+  assert.match(source, /if \(isTokenError\(error\)\) return t\('tokenTitle'\)/)
+  definedTwice('tokenTitle')
+  definedTwice('tokenBody')
+  definedTwice('tokenRejected')
 })
 
 test('the trigger form can set a secret and never reads one back', () => {
@@ -324,4 +339,67 @@ test('S5-3: every room tab is its own component', () => {
   assert.match(source, /function roomLayout\(id, children, rail\)/)
   // The five trees are no longer built side by side in the room.
   assert.doesNotMatch(source, /room === 'brief' \? withRail\('brief'/)
+})
+
+test('S8: the board offers "completed" only when the server says the task could be completed', () => {
+  assert.match(source, /const canMoveItem = \(item, to\) => canMove\(item\.status, to\)\n\s+&& \(to !== 'completed' \|\| item\.completion\?\.ok === true\)/)
+  // Every way a card moves goes through that gate: the select, the drag and
+  // the move action itself.
+  assert.match(source, /!canMoveItem\(item, to\)\) return/)
+  assert.match(source, /targetStatusFor\(item, column\) === null\) return/)
+  assert.match(source, /\.filter\(\(target\) => canMoveItem\(item, target\)\)/)
+  // And the option that is there but disabled says what is missing.
+  assert.match(source, /const blockedComplete = item\.status === 'awaiting_review'[\s\S]{0,140}completionBlockText\(item\.completion, t\)/)
+  assert.match(source, /key: 'completed-blocked', value: 'completed', disabled: true/)
+})
+
+test('S8: a refused action is routed by the kind of conflict, not shown as one message', () => {
+  assert.match(source, /const notice = conflictNotice\(cause, t\)/)
+  assert.match(source, /showNotice\(notice\.text, notice\.ms, null, \{ tone: notice\.tone, detail: notice\.detail \}\)/)
+  for (const reason of ['no_acceptance_criteria', 'deliverable_not_accepted', 'dependencies_unmet', 'task_closed', 'lease_held']) {
+    assert.match(source, new RegExp(`reason === '${reason}'`))
+  }
+})
+
+test('S8: the room reads a live run once per tick, however many panels show it', () => {
+  assert.match(source, /const runStore = createRunStore\(\(runId\) => queries\.run\(runId\)\)/)
+  assert.equal(count('useRunDetail(runId, revision, live)'), 3, 'defined once, used by the two panels')
+  assert.match(source, /live: run\.status === 'running' \|\| run\.status === 'waiting_approval'/)
+  assert.match(source, /live: activeRun\.status === 'running' \|\| activeRun\.status === 'waiting_approval'/)
+})
+
+test('S8: a page that cannot write, or runs on the simulator, says so above every tab', () => {
+  assert.match(source, /settings\.process\?\.mode === 'standby'/)
+  assert.match(source, /'data-testid': 'banner-standby'/)
+  assert.match(source, /settings\.runtime\?\.selected === 'local'/)
+  assert.match(source, /'data-testid': 'banner-simulator'/)
+  assert.match(source, /backups: \(\) => call\('\/queries\/backups'\)/)
+  assert.match(source, /'data-testid': 'backups-list'/)
+})
+
+test('S9: every automatic completion can be undone where it is confirmed', () => {
+  // Accepting the delivery closes the task when the gate passes.
+  assert.match(source, /completed = result\?\.completed === true/)
+  assert.match(source, /if \(completed\) onAutoCompleted\?\.\(\)/)
+  // So does applying an auto review.
+  assert.match(source, /const applyAutoReview = \(\) => act\([\s\S]{0,420}result\?\.status === 'completed'\) onAutoCompleted\?\.\(\)/)
+  // Both go through the one undo, which reopens the task.
+  assert.equal(count('onAutoCompleted: () => offerCompleteUndo(true)'), 2)
+  assert.match(source, /const offerCompleteUndo = \(automatic = false\) => \{[\s\S]{0,120}automatic \? t\('workAutoCompleted'\) : t\('workCompleted'\)[\s\S]{0,260}commands\.reopenWorkItem/)
+})
+
+test('S9: a create that fails after the task exists opens the draft instead of leaving it behind', () => {
+  assert.match(source, /let current = created\n\s+try \{/)
+  assert.match(source, /\} catch \(cause\) \{[\s\S]{0,500}showNotice\(fmt\(t\('draftKeptAfterFailure'\)/)
+  assert.match(source, /t\('draftKeptAfterFailure'\), \{ title: created\.title \}\), 10000, null, \{\n\s+tone: 'error',/)
+})
+
+test('S9: no poll stacks a second request on one that has not answered', () => {
+  assert.match(source, /pendingSince !== null && Date\.now\(\) - pendingSince < POLL_STACK_LIMIT_MS/)
+  assert.match(source, /const tick = \(\) => \{\n\s+if \(pending\) return\n\s+pending = true/)
+  assert.match(source, /const runs = useRunSummaries\(activeRunIds, liveRunIds\)/)
+  // The hook lives inside the store: the board calling a bare name that
+  // nothing binds is a ReferenceError the first time the board renders.
+  assert.match(source, /const useRunSummaries = runStore\.useRunSummaries/)
+  assert.doesNotMatch(source, /setRunTick/)
 })

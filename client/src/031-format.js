@@ -98,10 +98,72 @@
       if (error === null || error === undefined) return t('error')
       if (error.code === undefined) return t('loadingFailed')
       if (isAuthError(error)) return t('authTitle')
+      if (isTokenError(error)) return t('tokenTitle')
+      if (error.code === 'UNAVAILABLE') return t('errorUnavailable')
       if (error.code === 'VALIDATION') return t('errorValidation')
       if (error.code === 'NOT_FOUND') return t('errorNotFound')
       if (error.code === 'INTERNAL') return t('errorInternal')
       return t('error')
+    }
+
+    /**
+     * What a backup on disk carries besides the database: its deliverable and
+     * attachment files, or nothing.
+     */
+    function backupFilesText(files, t = localeRef) {
+      if (files === null || files === undefined) return t('backupFilesNone')
+      if (files.failed !== undefined) return t('backupFilesFailed')
+      return fmt(t('backupFiles'), { count: files.count ?? 0, size: formatBytes(files.bytes ?? 0) })
+    }
+
+    /**
+     * Why a task cannot be completed, in one sentence, from the server's own
+     * completion summary. An empty string means the gate is open.
+     */
+    function completionBlockText(completion, t = localeRef) {
+      if (completion === null || completion === undefined || completion.ok === true) return ''
+      const count = Number(completion.unmet) || 0
+      if (completion.reason === 'no_acceptance_criteria') return t('completeBlockedNoCriteria')
+      if (completion.reason === 'deliverable_not_accepted') return t('completeBlockedDeliverable')
+      return count === 1 ? t('completeBlockedOne') : fmt(t('completeBlocked'), { count })
+    }
+
+    /**
+     * What a refused command was refused for. A CONFLICT is several different
+     * things — a stale revision, a closed completion gate, a closed task, a
+     * refused plan edit — and "someone else changed this" is wrong for most of
+     * them. The server says which in `details`; this turns that into one
+     * sentence and keeps the server's own words as the tooltip.
+     */
+    function conflictNotice(error, t = localeRef) {
+      const details = error?.details ?? null
+      const message = String(error?.message ?? '')
+      const reason = details?.reason ?? null
+      const refused = (text, ms = 7000) => ({ text, ms, tone: 'error', detail: message })
+      if (reason === 'no_acceptance_criteria') return refused(t('conflictNoCriteria'))
+      if (reason === 'deliverable_not_accepted') return refused(t('conflictDeliverable'))
+      if (reason === 'dependencies_unmet') return refused(t('conflictDependencies'))
+      if (reason === 'lease_held') return refused(t('conflictLeaseHeld'), 8000)
+      if (reason === 'task_closed') {
+        return refused(fmt(t('conflictTaskClosed'), { status: statusLabel(details.status, t) }))
+      }
+      // The completion gate lists the criteria it could not accept. An empty
+      // list with that reason is the "no criteria" case above.
+      if (reason === 'unverified_criteria' || (reason === null && Array.isArray(details?.unmet))) {
+        const count = Array.isArray(details.unmet) ? details.unmet.length : Number(details?.unmet) || 0
+        return refused(count === 1 ? t('conflictCriteriaOne') : fmt(t('conflictCriteria'), { count }))
+      }
+      if (/cycle/.test(message)) return { text: t('planCycleHint'), ms: 4000, tone: null, detail: null }
+      if (/already exists/.test(message)) return { text: t('dependencyExists'), ms: 3000, tone: null, detail: null }
+      if (details?.from !== undefined && details?.to !== undefined) {
+        return refused(fmt(t('conflictTransition'), {
+          from: statusLabel(details.from, t), to: statusLabel(details.to, t),
+        }))
+      }
+      if (details?.expectedRevision !== undefined && details?.actualRevision !== undefined) {
+        return { text: t('conflict'), ms: 3000, tone: null, detail: null }
+      }
+      return refused(t('conflictRefused'), 8000)
     }
 
     /**
@@ -698,6 +760,17 @@
       if (match) return fmt(t('event_reason_protected_action'), { action: actionLabel(match[1], t) })
       match = /^approval\s+\S+\s+pending for\s+(\S+)$/.exec(reason)
       if (match) return fmt(t('event_reason_approval_pending'), { action: actionLabel(match[1], t) })
+      // The rest are the fixed sentences the run service writes when a run
+      // stops. Each one used to reach the page as English inside an
+      // otherwise Chinese row; a note a person or a model wrote is not a
+      // fixed sentence and stays as written.
+      match = /^stage (\S+) failed: (.*)$/.exec(reason)
+      if (match) return fmt(t('event_reason_stage_failed'), { stage: stageLabel(match[1], t), message: match[2] })
+      match = /^setup script timed out after (\d+) ms$/.exec(reason)
+      if (match) return fmt(t('event_reason_setup_timeout'), { ms: match[1] })
+      match = /^setup script failed with exit code (.+)$/.exec(reason)
+      if (match) return fmt(t('event_reason_setup_failed'), { code: match[1] })
+      if (reason === 'paused by you') return t('event_reason_paused')
       if (reason === 'run finished; every criterion needs a human verdict') return t('event_reason_run_finished')
       if (reason === 'run canceled' || /^run \S+ canceled$/.test(reason)) return t('event_reason_run_canceled')
       if (reason === 'blocked from Workbench UI') return t('event_reason_blocked_ui')

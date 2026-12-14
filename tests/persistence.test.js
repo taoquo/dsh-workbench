@@ -4,16 +4,15 @@ import { openDatabase, transaction } from '../src/persistence/db.js'
 import { migrate, SCHEMA_VERSION } from '../src/persistence/migrations.js'
 import { createWorkbenchService } from '../src/application/service.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
-import { registryOf } from './helpers.js'
+import { tempDir,  registryOf } from './helpers.js'
 import { createRuntimeRepo } from '../src/persistence/runtime-repo.js'
 import { createRepositories } from '../src/persistence/repositories.js'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 function withDb(fn) {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-db-'))
+  const dir = tempDir('dsh-workbench-db-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = openDatabase(dbPath)
   try {
@@ -57,7 +56,7 @@ test('foreign keys are enforced', () => {
 })
 
 test('migration is idempotent across repeated opens', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-idem-'))
+  const dir = tempDir('dsh-workbench-idem-')
   const dbPath = join(dir, 'workbench.sqlite')
   try {
     openDatabase(dbPath).close()
@@ -227,7 +226,7 @@ function schemaObjects(db) {
 const userVersion = (db) => Number(db.prepare('PRAGMA user_version').get().user_version)
 
 test('a store from schema v1 is migrated up to the current version with its rows intact', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-v1-'))
+  const dir = tempDir('dsh-workbench-v1-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = new DatabaseSync(dbPath)
   try {
@@ -277,7 +276,7 @@ test('a store from schema v1 is migrated up to the current version with its rows
 
     // An upgraded store is the same store a fresh one is: same tables, same
     // indexes. A migration that only works on an empty database fails here.
-    const freshDir = mkdtempSync(join(tmpdir(), 'dsh-workbench-fresh-'))
+    const freshDir = tempDir('dsh-workbench-fresh-')
     const fresh = openDatabase(join(freshDir, 'workbench.sqlite'))
     try {
       assert.deepEqual(schemaObjects(db), schemaObjects(fresh))
@@ -292,7 +291,7 @@ test('a store from schema v1 is migrated up to the current version with its rows
 })
 
 test('a store written by a newer plugin is refused, not migrated down', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-newer-'))
+  const dir = tempDir('dsh-workbench-newer-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = new DatabaseSync(dbPath)
   try {
@@ -445,7 +444,7 @@ test('a store whose user_version was lost is migrated again without moving its d
 })
 
 test('a step that fails is rolled back whole, and a rollback that fails does not hide why', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-workbench-step-'))
+  const dir = tempDir('dsh-workbench-step-')
   const dbPath = join(dir, 'workbench.sqlite')
   const db = new DatabaseSync(dbPath)
   try {

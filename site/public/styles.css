@@ -1,0 +1,376 @@
+/* workbench — the plugin's site.
+ *
+ * The vocabulary is the family's: an eyebrow, a large serif wordmark, figures
+ * in paper frames, hairline cards. One voice only — the family serif. Every
+ * colour comes from tokens.json's roles[*].web and is declared once, in :root
+ * below; the audit reads this file as a registered surface, so an unregistered
+ * value fails. No webfont, no JavaScript.
+ */
+
+:root {
+  --page: #f6f0ea;
+  --card: #fbf7f3;
+  --rule: #e6dacd;
+  --ink: #191514;
+  --ink-warm: #3a312d;
+  --muted: #756a63;
+  --accent: #b83d2e;
+  --on-accent: #ffffff;
+
+  --max: 1120px;
+  --serif: "Source Serif 4", Charter, Georgia, "Songti SC", "Noto Serif CJK SC", "STSong", SimSun, Palatino, serif;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { background: var(--page); }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+}
+
+.skip:focus {
+  left: 16px;
+  top: 16px;
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  z-index: 10;
+}
+
+/* ---------- top bar ---------- */
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 20px clamp(20px, 5vw, 64px) 0;
+}
+
+.brandline {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.brandline:hover { color: var(--accent); }
+
+.lang-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lang-switch a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink-warm);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.lang-switch a:hover:not(.active) {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.lang-switch a.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.lang-switch .repo {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.lang-switch .repo svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+/* ---------- page ---------- */
+
+.page {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: clamp(40px, 8vh, 88px) clamp(20px, 5vw, 64px) 96px;
+}
+
+/* ---------- hero ---------- */
+
+.hero-mark {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 0 28px;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.eyebrow .n { color: var(--accent); }
+
+.wordmark {
+  margin: 0 0 12px;
+  font-family: var(--serif);
+  font-size: clamp(64px, 11vw, 106px);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -1.2px;
+  color: var(--ink);
+}
+
+.tagline {
+  margin: 0;
+  max-width: 920px;
+  font-family: var(--serif);
+  font-size: clamp(20px, 2.4vw, 25px);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.status {
+  display: inline-block;
+  margin: 30px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--muted);
+}
+
+/* ---------- sections ---------- */
+
+.block {
+  margin-top: clamp(56px, 9vh, 88px);
+  padding-top: clamp(32px, 5vh, 48px);
+  border-top: 1px solid var(--rule);
+  scroll-margin-top: 24px;
+}
+
+.block-title {
+  margin: 0 0 22px;
+  max-width: 30ch;
+  font-family: var(--serif);
+  font-size: clamp(26px, 3.2vw, 34px);
+  font-weight: 500;
+  line-height: 1.22;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.block-text {
+  margin: 0 0 22px;
+  max-width: 58ch;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink-warm);
+}
+
+/* ---------- figure ---------- */
+
+.fig { margin: clamp(26px, 4vh, 40px) 0 0; }
+
+.fig-frame {
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.fig-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+
+.fig-cap {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+/* ---------- guarantee cards ---------- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  padding: 22px 24px 26px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.card-n {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.card h3 {
+  margin: 12px 0 10px;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.card p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.62;
+  color: var(--ink-warm);
+}
+
+/* ---------- install ---------- */
+
+.code {
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 20px 24px;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--card);
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--ink);
+  white-space: pre;
+  tab-size: 2;
+}
+
+.code code { font: inherit; }
+
+.note {
+  margin: 16px 0 0;
+  max-width: 58ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---------- colophon ---------- */
+
+.colophon {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  margin-top: clamp(56px, 10vh, 96px);
+  padding-top: 22px;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.colophon-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+}
+
+.colophon a {
+  color: var(--ink-warm);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 4px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.colophon a:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+/* ---------- narrow ---------- */
+
+@media (max-width: 860px) {
+  .cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .page { padding-top: 32px; padding-bottom: 64px; }
+
+  .hero-mark { width: 56px; height: 56px; margin-bottom: 22px; }
+
+  .wordmark { font-size: clamp(56px, 16vw, 84px); letter-spacing: -0.8px; }
+
+  .fig-frame { padding: 7px; }
+
+  .code { padding: 16px 14px; font-size: 13px; }
+
+  .colophon { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brandline,
+  .lang-switch a,
+  .colophon a { transition: none; }
+}

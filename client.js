@@ -292,11 +292,20 @@ window.__ModuleLoader__.load({
       completeBlockedMixedOne: '1 项未通过、{count} 项尚无判定',
       completeBlockedNoCriteria: '没有验收标准，添加一条后才能完成',
       completeBlockedDeliverable: '主交付物还没有接受；打开交付物并接受后才能完成',
+      completeBlockedUnverified: '判定不是人做的，需要人重新判定后才能完成',
       addCriteria: '添加验收标准',
       editCriteria: '编辑标准',
       criteriaEditorHint: '每行一条；保存会替换整份列表。行数不变时，改措辞不会改变「必需 / 可选」；新加的行默认必需。',
       criteriaAdded: '验收标准已添加',
       conflict: '任务已被其他操作修改，已刷新',
+      conflictCriteria: '任务不能完成：还有 {count} 项必需要素没有通过判定',
+      conflictCriteriaOne: '任务不能完成：还有 1 项必需要素没有通过判定',
+      conflictNoCriteria: '任务不能完成：没有验收标准，先添加一条',
+      conflictDeliverable: '任务不能完成：主交付物还没有接受',
+      conflictTaskClosed: '任务已关闭（{status}），不能再这样改；先重新打开',
+      conflictTransition: '任务不能从「{from}」直接移到「{to}」',
+      conflictDependencies: '任务不能开始：依赖还没有满足',
+      conflictRefused: '操作被拒绝',
       newProject: '新建项目',
       projectName: '项目名称',
       loadingFailed: '无法连接 Workbench API',
@@ -304,6 +313,15 @@ window.__ModuleLoader__.load({
       errorPanelHint: '先重试一次；还不行就刷新页面。刷新后仍然出错，再检查插件是否在当前 profile 启用。',
       authTitle: '面板会话未通过验证',
       authBody: '工作台接口现在只接受宿主验证过的浏览器会话。请从宿主启动时打印的地址重新打开这个面板。',
+      tokenTitle: '需要工作台访问令牌',
+      tokenBody: '当前宿主没有会话验证服务，接口无法分辨这个页面和本机上的其他进程。宿主打印过一枚工作台令牌，请粘贴到这里；它只保存在这个浏览器里。',
+      tokenInput: '访问令牌',
+      tokenPlaceholder: '粘贴宿主打印的令牌',
+      tokenRejected: '这枚令牌没有被接受，请核对后重新粘贴。',
+      tokenSubmit: '验证并进入',
+      tokenChecking: '正在验证…',
+      errorUnavailable: '这个宿主没有可用的访问方式',
+      errorUnavailableHint: '宿主没有会话验证服务，工作台也没有配置访问令牌，所以无法安全地开放接口。请在插件配置里设置 apiToken，或换用带会话验证的宿主。',
       reloadPage: '刷新页面',
       errorSectionLoad: '{name}暂时无法加载',
       errorRetryHint: '可能是暂时性的网络问题，请稍后重试。',
@@ -558,6 +576,16 @@ window.__ModuleLoader__.load({
       backup: '立即备份',
       backupResult: '已备份到 {path} · {size} · {time}',
       backupFailed: '备份失败：{message}',
+      backupsListTitle: '已有备份（最新在前）',
+      backupKind_manual: '手动',
+      backupKind_scheduled: '自动',
+      'backupKind_before-restore': '恢复前',
+      backupFiles: '含 {count} 个文件（{size}）',
+      backupFilesNone: '只有数据库',
+      backupFilesFailed: '文件未能一并备份',
+      standbyBanner: '另一个工作台进程正在使用这个存储。这个页面只能查看，不能修改；等对方退出后刷新即可。',
+      simulatorBanner: '当前执行阶段的是本地模拟器：它不会真的运行，产出是固定模板。要用真实模型，请在插件配置里设 runtime: dsh。',
+      conflictLeaseHeld: '另一个工作台进程正在使用这个存储，这个页面不能修改',
       adapterAvailable: '可用',
       adapterDisabled: '未启用',
       adapterDisabledHint: '在 bundle 配置中设置 runtime="dsh" 后启用',
@@ -817,6 +845,10 @@ window.__ModuleLoader__.load({
       event_reason_run_canceled: '运行已取消',
       event_reason_blocked_ui: '从工作台界面阻塞',
       event_reason_approval_resolved: '审批已处理；运行已恢复',
+      event_reason_stage_failed: '阶段「{stage}」失败：{message}',
+      event_reason_setup_timeout: '准备脚本超时（{ms} 毫秒）',
+      event_reason_setup_failed: '准备脚本失败，退出码 {code}',
+      event_reason_paused: '你已暂停',
       commandBar: '搜索与跳转',
       palettePlaceholder: '搜索任务、项目、能力…',
       commandGroupWork: '工作',
@@ -1309,6 +1341,8 @@ window.__ModuleLoader__.load({
       actor_system: '系统',
       workCompleted: '已标记完成',
       workReopened: '已撤销完成，任务回到待审查',
+      workAutoCompleted: '任务已自动完成',
+      draftKeptAfterFailure: '任务已存为草稿「{title}」，但后续步骤失败；可以在任务里继续处理',
       reopenWork: '重新打开',
       approveConfirmTitle: '批准并执行？',
       approveConfirmBody: '这个动作会立即执行，之后无法撤回。',
@@ -1581,11 +1615,20 @@ window.__ModuleLoader__.load({
       completeBlockedMixedOne: '1 did not pass, {count} still unjudged',
       completeBlockedNoCriteria: 'Add an acceptance criterion before completing this task',
       completeBlockedDeliverable: 'The primary deliverable is not accepted yet; accept it before completing the task',
+      completeBlockedUnverified: 'A verdict was not recorded by a person; a person has to judge it again',
       addCriteria: 'Add acceptance criteria',
       editCriteria: 'Edit criteria',
       criteriaEditorHint: 'One per line; saving replaces the whole list. With the same number of lines, rewording keeps each line’s required switch; new lines are required.',
       criteriaAdded: 'Acceptance criteria added',
       conflict: 'Task changed elsewhere; refreshed',
+      conflictCriteria: 'The task cannot be completed: {count} required criteria still have no passing verdict',
+      conflictCriteriaOne: 'The task cannot be completed: 1 required criterion still has no passing verdict',
+      conflictNoCriteria: 'The task cannot be completed: add an acceptance criterion first',
+      conflictDeliverable: 'The task cannot be completed: the primary deliverable is not accepted yet',
+      conflictTaskClosed: 'The task is closed ({status}) and can no longer be changed this way; reopen it first',
+      conflictTransition: 'A task cannot move from “{from}” to “{to}”',
+      conflictDependencies: 'The task cannot start: its dependencies are not met',
+      conflictRefused: 'The action was refused',
       newProject: 'New project',
       projectName: 'Project name',
       loadingFailed: 'Cannot reach the Workbench API',
@@ -1593,6 +1636,15 @@ window.__ModuleLoader__.load({
       errorPanelHint: 'Try again first; if that does not help, reload the page. If it still fails after reloading, check that the plugin is enabled in this profile.',
       authTitle: 'The panel session is not authenticated',
       authBody: 'The Workbench API now only accepts a browser session the host has verified. Reopen this panel from the address the host printed at startup.',
+      tokenTitle: 'The workbench token is required',
+      tokenBody: 'This host has no session service, so the API cannot tell this page from any other process on this machine. The host printed a workbench token; paste it here. It is kept in this browser only.',
+      tokenInput: 'Access token',
+      tokenPlaceholder: 'Paste the token the host printed',
+      tokenRejected: 'That token was not accepted. Check it and paste it again.',
+      tokenSubmit: 'Verify and continue',
+      tokenChecking: 'Verifying…',
+      errorUnavailable: 'This host offers no way in',
+      errorUnavailableHint: 'The host has no session service and the workbench has no access token configured, so the API cannot be opened safely. Set apiToken in the plugin configuration, or use a host that verifies sessions.',
       reloadPage: 'Reload page',
       errorSectionLoad: '{name} could not be loaded',
       errorRetryHint: 'This may be a temporary connection problem. Try again in a moment.',
@@ -1850,6 +1902,16 @@ window.__ModuleLoader__.load({
       backup: 'Back up now',
       backupResult: 'Backed up to {path} · {size} · {time}',
       backupFailed: 'Backup failed: {message}',
+      backupsListTitle: 'Existing backups (newest first)',
+      backupKind_manual: 'Manual',
+      backupKind_scheduled: 'Automatic',
+      'backupKind_before-restore': 'Before restore',
+      backupFiles: '{count} files ({size})',
+      backupFilesNone: 'database only',
+      backupFilesFailed: 'files could not be included',
+      standbyBanner: 'Another workbench process is using this store. This page can only read; refresh once that process has exited.',
+      simulatorBanner: 'Stages are running on the local simulator: nothing is really executed and the output is a fixed template. Set runtime: dsh in the plugin config to use a real model.',
+      conflictLeaseHeld: 'Another workbench process is using this store, so this page cannot change anything',
       adapterAvailable: 'Available',
       adapterDisabled: 'Disabled',
       adapterDisabledHint: 'Set runtime="dsh" in the bundle config to enable it',
@@ -2115,6 +2177,10 @@ window.__ModuleLoader__.load({
       event_reason_run_canceled: 'run canceled',
       event_reason_blocked_ui: 'blocked from Workbench UI',
       event_reason_approval_resolved: 'approval resolved; run resumed',
+      event_reason_stage_failed: 'Stage "{stage}" failed: {message}',
+      event_reason_setup_timeout: 'The setup script timed out after {ms} ms',
+      event_reason_setup_failed: 'The setup script failed with exit code {code}',
+      event_reason_paused: 'Paused by you',
       commandBar: 'Search and jump',
       palettePlaceholder: 'Search tasks, projects, capabilities…',
       commandGroupWork: 'Work',
@@ -2596,6 +2662,8 @@ window.__ModuleLoader__.load({
       actor_system: 'system',
       workCompleted: 'Marked complete',
       workReopened: 'Completion undone; the task is back in review',
+      workAutoCompleted: 'The task was completed automatically',
+      draftKeptAfterFailure: 'The task was saved as the draft "{title}", but a later step failed; you can continue from the task',
       reopenWork: 'Reopen',
       approveConfirmTitle: 'Approve and execute?',
       approveConfirmBody: 'The action runs immediately and cannot be taken back.',
@@ -2638,15 +2706,65 @@ window.__ModuleLoader__.load({
       return error?.code === 'PANEL_UNAUTHENTICATED'
     }
 
+    // A host with no connection service cannot tell this page from any other
+    // process on this machine, so there the API asks for a token of its own
+    // (see `identify` in src/adapters/http.js). It is kept in this browser and
+    // sent with every call. The API answers 401 TOKEN_REQUIRED when it has none
+    // or the wrong one; the page asks for it and nothing else can load until
+    // it is given.
+    const TOKEN_KEY = 'workbench.api-token'
+    const TOKEN_HEADER = 'x-workbench-token'
+
+    // Private mode can refuse localStorage; the token then lasts for this page.
+    let memoryToken = null
+
+    function readToken() {
+      if (memoryToken !== null) return memoryToken
+      try {
+        const stored = window.localStorage.getItem(TOKEN_KEY)
+        return stored === null || stored === '' ? null : stored
+      } catch {
+        return null
+      }
+    }
+
+    function rememberToken(token) {
+      memoryToken = token
+      try {
+        if (token === null) window.localStorage.removeItem(TOKEN_KEY)
+        else window.localStorage.setItem(TOKEN_KEY, token)
+      } catch { /* private mode */ }
+    }
+
+    /** `needed`: the API wants a token. `rejected`: it refused the one it was given. */
+    let tokenState = { needed: false, rejected: false }
+    const tokenWatchers = new Set()
+
+    function announceToken(next) {
+      if (next.needed === tokenState.needed && next.rejected === tokenState.rejected) return
+      tokenState = next
+      for (const watcher of tokenWatchers) watcher(tokenState)
+    }
+
+    /** Watch the token state; the watcher is called now and on every change. */
+    function watchToken(watcher) {
+      tokenWatchers.add(watcher)
+      watcher(tokenState)
+      return () => { tokenWatchers.delete(watcher) }
+    }
+
+    function isTokenError(error) {
+      return error?.code === 'TOKEN_REQUIRED'
+    }
+
     async function call(path, body) {
+      const presented = readToken()
+      const headers = {}
+      if (body !== undefined) headers['content-type'] = 'application/json'
+      if (presented !== null) headers[TOKEN_HEADER] = presented
       const init = body === undefined
-        ? { method: 'GET', credentials: 'same-origin' }
-        : {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          }
+        ? { method: 'GET', credentials: 'same-origin', headers }
+        : { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }
       let response
       try {
         response = await fetch(`${API}${path}`, init)
@@ -2668,8 +2786,15 @@ window.__ModuleLoader__.load({
       }
       if (response.status === 401 || response.status === 403) {
         const error = new Error(parsed?.error?.message ?? `${path} returned ${response.status}`)
-        error.code = 'PANEL_UNAUTHENTICATED'
         error.status = response.status
+        if (parsed?.error?.code === 'TOKEN_REQUIRED') {
+          error.code = 'TOKEN_REQUIRED'
+          // A refusal that arrives after the token was changed is about the
+          // old one: the dialog the user is looking at must not be reopened.
+          if (presented === readToken()) announceToken({ needed: true, rejected: presented !== null })
+          throw error
+        }
+        error.code = 'PANEL_UNAUTHENTICATED'
         throw error
       }
       if (parsed?.ok !== true) {
@@ -2693,6 +2818,7 @@ window.__ModuleLoader__.load({
       },
       workItem: (id) => call(`/queries/work-item?id=${encodeURIComponent(id)}`),
       settings: () => call('/queries/settings'),
+      backups: () => call('/queries/backups'),
       run: (id) => call(`/queries/run?id=${encodeURIComponent(id)}`),
       activity: (runId, after = 0, limit = 200) => call(
         `/queries/activity?runId=${encodeURIComponent(runId)}&after=${after}&limit=${limit}`,
@@ -2892,10 +3018,72 @@ window.__ModuleLoader__.load({
       if (error === null || error === undefined) return t('error')
       if (error.code === undefined) return t('loadingFailed')
       if (isAuthError(error)) return t('authTitle')
+      if (isTokenError(error)) return t('tokenTitle')
+      if (error.code === 'UNAVAILABLE') return t('errorUnavailable')
       if (error.code === 'VALIDATION') return t('errorValidation')
       if (error.code === 'NOT_FOUND') return t('errorNotFound')
       if (error.code === 'INTERNAL') return t('errorInternal')
       return t('error')
+    }
+
+    /**
+     * What a backup on disk carries besides the database: its deliverable and
+     * attachment files, or nothing.
+     */
+    function backupFilesText(files, t = localeRef) {
+      if (files === null || files === undefined) return t('backupFilesNone')
+      if (files.failed !== undefined) return t('backupFilesFailed')
+      return fmt(t('backupFiles'), { count: files.count ?? 0, size: formatBytes(files.bytes ?? 0) })
+    }
+
+    /**
+     * Why a task cannot be completed, in one sentence, from the server's own
+     * completion summary. An empty string means the gate is open.
+     */
+    function completionBlockText(completion, t = localeRef) {
+      if (completion === null || completion === undefined || completion.ok === true) return ''
+      const count = Number(completion.unmet) || 0
+      if (completion.reason === 'no_acceptance_criteria') return t('completeBlockedNoCriteria')
+      if (completion.reason === 'deliverable_not_accepted') return t('completeBlockedDeliverable')
+      return count === 1 ? t('completeBlockedOne') : fmt(t('completeBlocked'), { count })
+    }
+
+    /**
+     * What a refused command was refused for. A CONFLICT is several different
+     * things — a stale revision, a closed completion gate, a closed task, a
+     * refused plan edit — and "someone else changed this" is wrong for most of
+     * them. The server says which in `details`; this turns that into one
+     * sentence and keeps the server's own words as the tooltip.
+     */
+    function conflictNotice(error, t = localeRef) {
+      const details = error?.details ?? null
+      const message = String(error?.message ?? '')
+      const reason = details?.reason ?? null
+      const refused = (text, ms = 7000) => ({ text, ms, tone: 'error', detail: message })
+      if (reason === 'no_acceptance_criteria') return refused(t('conflictNoCriteria'))
+      if (reason === 'deliverable_not_accepted') return refused(t('conflictDeliverable'))
+      if (reason === 'dependencies_unmet') return refused(t('conflictDependencies'))
+      if (reason === 'lease_held') return refused(t('conflictLeaseHeld'), 8000)
+      if (reason === 'task_closed') {
+        return refused(fmt(t('conflictTaskClosed'), { status: statusLabel(details.status, t) }))
+      }
+      // The completion gate lists the criteria it could not accept. An empty
+      // list with that reason is the "no criteria" case above.
+      if (reason === 'unverified_criteria' || (reason === null && Array.isArray(details?.unmet))) {
+        const count = Array.isArray(details.unmet) ? details.unmet.length : Number(details?.unmet) || 0
+        return refused(count === 1 ? t('conflictCriteriaOne') : fmt(t('conflictCriteria'), { count }))
+      }
+      if (/cycle/.test(message)) return { text: t('planCycleHint'), ms: 4000, tone: null, detail: null }
+      if (/already exists/.test(message)) return { text: t('dependencyExists'), ms: 3000, tone: null, detail: null }
+      if (details?.from !== undefined && details?.to !== undefined) {
+        return refused(fmt(t('conflictTransition'), {
+          from: statusLabel(details.from, t), to: statusLabel(details.to, t),
+        }))
+      }
+      if (details?.expectedRevision !== undefined && details?.actualRevision !== undefined) {
+        return { text: t('conflict'), ms: 3000, tone: null, detail: null }
+      }
+      return refused(t('conflictRefused'), 8000)
     }
 
     /**
@@ -3492,6 +3680,17 @@ window.__ModuleLoader__.load({
       if (match) return fmt(t('event_reason_protected_action'), { action: actionLabel(match[1], t) })
       match = /^approval\s+\S+\s+pending for\s+(\S+)$/.exec(reason)
       if (match) return fmt(t('event_reason_approval_pending'), { action: actionLabel(match[1], t) })
+      // The rest are the fixed sentences the run service writes when a run
+      // stops. Each one used to reach the page as English inside an
+      // otherwise Chinese row; a note a person or a model wrote is not a
+      // fixed sentence and stays as written.
+      match = /^stage (\S+) failed: (.*)$/.exec(reason)
+      if (match) return fmt(t('event_reason_stage_failed'), { stage: stageLabel(match[1], t), message: match[2] })
+      match = /^setup script timed out after (\d+) ms$/.exec(reason)
+      if (match) return fmt(t('event_reason_setup_timeout'), { ms: match[1] })
+      match = /^setup script failed with exit code (.+)$/.exec(reason)
+      if (match) return fmt(t('event_reason_setup_failed'), { code: match[1] })
+      if (reason === 'paused by you') return t('event_reason_paused')
       if (reason === 'run finished; every criterion needs a human verdict') return t('event_reason_run_finished')
       if (reason === 'run canceled' || /^run \S+ canceled$/.test(reason)) return t('event_reason_run_canceled')
       if (reason === 'blocked from Workbench UI') return t('event_reason_blocked_ui')
@@ -3829,6 +4028,11 @@ window.__ModuleLoader__.load({
       }, [])
     }
 
+    // How long a poll waits for an answer before it lets the next tick ask
+    // anyway. Long enough that a slow host is never asked twice at once,
+    // short enough that one request that never answers cannot stop the poll.
+    const POLL_STACK_LIMIT_MS = 15000
+
     // One timer, one cadence, one sequence. `task` is asked for a *writer*
     // rather than writing itself: the poll decides whether the answer is still
     // the newest one and only then runs it, so an old payload cannot land on
@@ -3845,9 +4049,18 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (!enabled) return undefined
         let live = true
+        // A tick whose answer has not arrived is not asked again. On a slow
+        // host the requests used to pile up, one per interval, each holding
+        // a connection and a ticket, and every answer but the last was
+        // dropped. The wait is bounded: past the limit the ticks overlap
+        // again, and the ticket is what keeps the older answer from landing.
+        let pendingSince = null
         const tick = () => {
           if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          if (pendingSince !== null && Date.now() - pendingSince < POLL_STACK_LIMIT_MS) return
           const guard = takeTicket()
+          const startedAt = Date.now()
+          pendingSince = startedAt
           Promise.resolve()
             .then(() => taskRef.current(guard))
             .then((write) => {
@@ -3856,6 +4069,7 @@ window.__ModuleLoader__.load({
               if (live && guard.isCurrent() && typeof write === 'function') write()
             })
             .catch(() => { /* a failed poll keeps what the panel already shows */ })
+            .finally(() => { if (pendingSince === startedAt) pendingSince = null })
         }
         const timer = setInterval(tick, intervalMs)
         return () => { live = false; clearInterval(timer) }
@@ -4093,6 +4307,100 @@ window.__ModuleLoader__.load({
               disabled: busy || answer.trim() === '',
               onClick: () => onConfirm(answer.trim()),
             }, t('answerSend')),
+          ]),
+        ]))
+    }
+
+    /**
+     * A host with no connection service leaves the API unable to tell this page
+     * from any other process on the machine, so it asks for the token the host
+     * printed. There is nothing to cancel to: without the token the panel is
+     * empty, so the dialog stays until a token is accepted.
+     */
+    function TokenDialog({ t, rejected, onConfirm }) {
+      const [token, setToken] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const modalRef = React.useRef(null)
+      const titleId = 'wb-token-title'
+
+      const trapTab = (event) => {
+        if (event.key !== 'Tab') return
+        const root = modalRef.current
+        if (root === null) return
+        const focusable = Array.from(root.querySelectorAll(
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'))
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement
+        if (event.shiftKey) {
+          if (active === first || !root.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || !root.contains(active)) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+
+      const submit = async () => {
+        const value = token.trim()
+        if (value === '' || busy) return
+        setBusy(true)
+        try {
+          await onConfirm(value)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('div', { className: 'wb-modal-backdrop' },
+        h('div', {
+          ref: modalRef,
+          className: 'wb-modal wb-modal-narrow',
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-labelledby': titleId,
+          'data-testid': 'token-dialog',
+          tabIndex: -1,
+          onKeyDown: trapTab,
+        }, [
+          h('div', { key: 'head', className: 'wb-modal-head' }, [
+            h('h2', { key: 'title', id: titleId }, t('tokenTitle')),
+          ]),
+          h('p', { key: 'body', className: 'wb-muted' }, t('tokenBody')),
+          rejected
+            ? h('p', { key: 'rejected', className: 'wb-error-text', role: 'alert' }, t('tokenRejected'))
+            : null,
+          h('label', { key: 'input', className: 'wb-field' }, h('span', null, t('tokenInput')),
+            h('input', {
+              className: 'wb-input',
+              type: 'text',
+              value: token,
+              autoFocus: true,
+              autoComplete: 'off',
+              autoCorrect: 'off',
+              autoCapitalize: 'none',
+              spellCheck: false,
+              placeholder: t('tokenPlaceholder'),
+              'data-testid': 'token-input',
+              onChange: (event) => setToken(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter' || event.isComposing) return
+                event.preventDefault()
+                submit()
+              },
+            })),
+          h('div', { key: 'actions', className: 'wb-modal-actions' }, [
+            h('button', {
+              key: 'send',
+              type: 'button',
+              className: 'wb-btn wb-btn-primary',
+              'data-testid': 'token-submit',
+              disabled: busy || token.trim() === '',
+              onClick: submit,
+            }, busy ? t('tokenChecking') : t('tokenSubmit')),
           ]),
         ]))
     }
@@ -4885,6 +5193,30 @@ window.__ModuleLoader__.load({
         try { window.localStorage.setItem(LOCALE_KEY, next) } catch { /* private mode */ }
         setLocale(next)
       }, [])
+      // A host with no connection service: the API asks for a token of its own,
+      // and nothing on the page can load until one is accepted.
+      const [tokenPrompt, setTokenPrompt] = React.useState(() => tokenState)
+      React.useEffect(() => watchToken(setTokenPrompt), [])
+      const confirmToken = React.useCallback(async (token) => {
+        rememberToken(token)
+        try {
+          await queries.settings()
+        } catch (cause) {
+          if (isTokenError(cause)) {
+            // A token the API refuses is not kept: the next load must not send it again.
+            rememberToken(null)
+            announceToken({ needed: true, rejected: true })
+            return false
+          }
+          // Anything else is not the token's fault. It is kept, and the page's
+          // own error panel says what failed.
+        }
+        announceToken({ needed: false, rejected: false })
+        setError(null)
+        await refresh()
+        return true
+      }, [refresh])
+
       const [feed, setFeed] = React.useState(null)
       // A bell that cannot reach its feed is not a bell with nothing to say.
       // The failure used to be swallowed, which left the panel on 「加载中…」
@@ -4897,8 +5229,16 @@ window.__ModuleLoader__.load({
           .catch((cause) => { setFeedError(cause) })
       }, [])
       React.useEffect(() => {
-        loadFeed()
-        const timer = setInterval(loadFeed, 10000)
+        // Same rule as usePolling: a feed read that has not answered is not
+        // asked again, so a slow host cannot stack bell reads either.
+        let pending = false
+        const tick = () => {
+          if (pending) return
+          pending = true
+          Promise.resolve().then(loadFeed).finally(() => { pending = false })
+        }
+        tick()
+        const timer = setInterval(tick, 10000)
         return () => clearInterval(timer)
       }, [loadFeed])
 
@@ -5135,13 +5475,12 @@ window.__ModuleLoader__.load({
           return true
         } catch (cause) {
           if (cause.code === 'CONFLICT') {
-            // CONFLICT covers both a stale revision and a refused plan edit
-            // (cycle, duplicate edge). Saying "someone else changed this" for a
-            // cycle teaches the user to retry the same rejected action.
-            const reason = String(cause.message ?? '')
-            if (/cycle/.test(reason)) showNotice(t('planCycleHint'), 4000)
-            else if (/already exists/.test(reason)) showNotice(t('dependencyExists'), 3000)
-            else showNotice(t('conflict'), 3000)
+            // A conflict is several different things — a stale revision, a
+            // closed completion gate, a closed task, a refused plan edit — and
+            // "someone else changed this" is wrong for most of them. The
+            // server says which in `details`; the notice says that.
+            const notice = conflictNotice(cause, t)
+            showNotice(notice.text, notice.ms, null, { tone: notice.tone, detail: notice.detail })
           } else {
             // The banner belongs to loading, not to a command: it sits at the
             // top of the scrolling page, so a failure from the bottom of a
@@ -5334,6 +5673,19 @@ window.__ModuleLoader__.load({
         ? openProjectId
         : ((boardItems ?? []).find((item) => item.id === selectedId)?.projectId ?? '')
 
+      // Two facts about this process that change what every control below can
+      // do, so they sit above every tab: another process owns the store (this
+      // page only reads), or the stages run on the simulator.
+      const banners = settings === null ? [] : [
+        settings.process?.mode === 'standby' ? h('div', {
+          key: 'standby', className: 'wb-banner wb-banner-warn', role: 'status',
+          'data-testid': 'banner-standby',
+        }, t('standbyBanner')) : null,
+        settings.runtime?.selected === 'local' ? h('div', {
+          key: 'simulator', className: 'wb-banner wb-banner-warn', role: 'status',
+          'data-testid': 'banner-simulator',
+        }, t('simulatorBanner')) : null,
+      ].filter((entry) => entry !== null)
       const header = h('header', { className: 'wb-header' },
         h('div', { className: 'wb-brand' },
           h('div', { className: 'wb-mark' }, h(WorkbenchGlyph, { size: 22 })),
@@ -5537,10 +5889,15 @@ window.__ModuleLoader__.load({
         // host never admitted this page: then the only fix is to reopen the
         // panel from the address the host printed, and saying so is the whole
         // difference between a dead panel and a fixable one.
-        body = isAuthError(error)
-          ? h('div', { className: 'wb-error-panel', 'data-testid': 'panel-auth' }, [
-            h('h2', { key: 'title' }, t('authTitle')),
-            h('p', { key: 'body' }, t('authBody')),
+        body = isAuthError(error) || isTokenError(error) || error.code === 'UNAVAILABLE'
+          ? h('div', {
+            className: 'wb-error-panel',
+            'data-testid': isAuthError(error) ? 'panel-auth' : 'panel-token',
+          }, [
+            h('h2', { key: 'title' }, errorTitle(error, t)),
+            h('p', {
+              key: 'body',
+            }, t(isAuthError(error) ? 'authBody' : isTokenError(error) ? 'tokenBody' : 'errorUnavailableHint')),
             h('p', {
               key: 'detail', className: 'wb-muted wb-small',
               title: error.message === undefined ? undefined : String(error.message),
@@ -5548,7 +5905,7 @@ window.__ModuleLoader__.load({
           ])
           : h('div', { className: 'wb-error-panel', 'data-testid': 'panel-error' }, [
             h('h2', { key: 'title', title: error.message === undefined ? undefined : String(error.message) }, errorTitle(error, t)),
-            h('p', { key: 'hint' }, t('errorPanelHint')),
+            h('p', { key: 'hint' }, t(error.code === 'UNAVAILABLE' ? 'errorUnavailableHint' : 'errorPanelHint')),
             h('div', { key: 'actions', className: 'wb-error-actions' }, [
               h('button', { key: 'retry', type: 'button', className: 'wb-btn', onClick: () => { setError(null); refresh() } }, t('retry')),
               h('button', {
@@ -5843,6 +6200,7 @@ window.__ModuleLoader__.load({
           'aria-atomic': 'true',
         }, liveError),
         header,
+        banners.length === 0 ? null : h('div', { key: 'banners', className: 'wb-banners' }, banners),
         tabBar,
         // `role` replaces the implicit role of the element it sits on, so
         // putting `role="tabpanel"` on <main> left the page with no main
@@ -5895,64 +6253,79 @@ window.__ModuleLoader__.load({
                 status: 'draft',
               })
               let current = created
-              if (draft.workflowId !== undefined || draft.planSummary !== null) {
-                const applied = await commands.applyPlan({
-                  id: created.id,
-                  expectedRevision: created.revision,
-                  summary: draft.planSummary ?? undefined,
-                  workflowId: draft.workflowId,
-                  patch: {
-                    objective: draft.objective,
-                    scope: draft.scope,
-                    exclusions: draft.exclusions,
-                    // An empty list means "let the workbench draft them"; it
-                    // must not overwrite the criteria the server just wrote.
-                    ...(draft.acceptanceCriteria.length === 0
-                      ? {}
-                      : { acceptanceCriteria: draft.acceptanceCriteria }),
-                  },
-                })
-                current = applied.workItem
-              }
-              // Attachments go on before the task can start: a stage that began
-              // without them would already have been given the wrong brief. A
-              // file that fails leaves the task a draft with the rest attached,
-              // and the notice names what is missing.
-              const failed = []
-              for (const file of draft.files ?? []) {
-                try {
-                  await commands.attachFile({
-                    workItemId: created.id,
-                    name: file.name,
-                    mime: file.type === '' ? undefined : file.type,
-                    contentBase64: await fileToBase64(file),
+              try {
+                if (draft.workflowId !== undefined || draft.planSummary !== null) {
+                  const applied = await commands.applyPlan({
+                    id: created.id,
+                    expectedRevision: created.revision,
+                    summary: draft.planSummary ?? undefined,
+                    workflowId: draft.workflowId,
+                    patch: {
+                      objective: draft.objective,
+                      scope: draft.scope,
+                      exclusions: draft.exclusions,
+                      // An empty list means "let the workbench draft them"; it
+                      // must not overwrite the criteria the server just wrote.
+                      ...(draft.acceptanceCriteria.length === 0
+                        ? {}
+                        : { acceptanceCriteria: draft.acceptanceCriteria }),
+                    },
                   })
-                } catch (cause) {
-                  failed.push(file.name)
+                  current = applied.workItem
                 }
-              }
-              if (failed.length > 0) {
+                // Attachments go on before the task can start: a stage that began
+                // without them would already have been given the wrong brief. A
+                // file that fails leaves the task a draft with the rest attached,
+                // and the notice names what is missing.
+                const failed = []
+                for (const file of draft.files ?? []) {
+                  try {
+                    await commands.attachFile({
+                      workItemId: created.id,
+                      name: file.name,
+                      mime: file.type === '' ? undefined : file.type,
+                      contentBase64: await fileToBase64(file),
+                    })
+                  } catch (cause) {
+                    failed.push(file.name)
+                  }
+                }
+                if (failed.length > 0) {
+                  setCreating(false)
+                  setSelectedId(created.id)
+                  setTab('work')
+                  showNotice(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }), 10000, null, {
+                    tone: 'error',
+                  })
+                  return false
+                }
+                if (draft.start) {
+                  // Ready is the dispatch trigger: the server queues the task
+                  // itself. Only a surface with auto-dispatch turned off answers
+                  // with a task that is still ready, and that one needs the
+                  // explicit move the dispatcher reacts to.
+                  const moved = await commands.transition({
+                    id: current.id, to: 'ready', expectedRevision: current.revision,
+                  })
+                  if (moved.status === 'ready') {
+                    await commands.transition({
+                      id: moved.id, to: 'queued', expectedRevision: moved.revision,
+                    })
+                  }
+                }
+              } catch (cause) {
+                // The task exists now. A failure after this point used to leave
+                // a draft nobody could find while the dialog stayed open, so
+                // the next click created a second one. Close the dialog, open
+                // the draft, and say what failed.
                 setCreating(false)
                 setSelectedId(created.id)
                 setTab('work')
-                showNotice(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }), 10000, null, {
+                showNotice(fmt(t('draftKeptAfterFailure'), { title: created.title }), 10000, null, {
                   tone: 'error',
+                  detail: String(cause?.message ?? cause),
                 })
                 return false
-              }
-              if (draft.start) {
-                // Ready is the dispatch trigger: the server queues the task
-                // itself. Only a surface with auto-dispatch turned off answers
-                // with a task that is still ready, and that one needs the
-                // explicit move the dispatcher reacts to.
-                const moved = await commands.transition({
-                  id: current.id, to: 'ready', expectedRevision: current.revision,
-                })
-                if (moved.status === 'ready') {
-                  await commands.transition({
-                    id: moved.id, to: 'queued', expectedRevision: moved.revision,
-                  })
-                }
               }
               setCreating(false)
               setSelectedId(created.id)
@@ -5960,6 +6333,12 @@ window.__ModuleLoader__.load({
               return true
             }, (created) => (created === false ? null : t('taskCreated')))
           },
+        }) : null,
+        tokenPrompt.needed ? h(TokenDialog, {
+          key: 'token',
+          t,
+          rejected: tokenPrompt.rejected,
+          onConfirm: confirmToken,
         }) : null)
     }
 
@@ -8996,15 +9375,155 @@ window.__ModuleLoader__.load({
       ])
     }
 
-    function RunStages({ runId, revision, t }) {
-      const [runDetail, setRunDetail] = React.useState(null)
-      React.useEffect(() => {
-        let live = true
-        queries.run(runId)
-          .then((value) => { if (live) setRunDetail(value) })
-          .catch(() => { if (live) setRunDetail(null) })
-        return () => { live = false }
-      }, [runId, revision])
+    /**
+     * One run's detail, read once per tick and shared by every panel that
+     * shows it: the room draws the phase chips and the stage list from the
+     * same payload, so one run is one request however many panels show it.
+     * A run that is still going is re-read every 2 s; a finished one is read
+     * once per `revision` (the task row the panel was given changed).
+     *
+     * `read(runId)` is what fetches it, so the store can be driven without a
+     * host.
+     */
+    const RUN_POLL_MS = 2000
+
+    function createRunStore(read, pollMs = RUN_POLL_MS) {
+      const entries = new Map()
+
+      const entryFor = (runId) => {
+        let entry = entries.get(runId)
+        if (entry === undefined) {
+          entry = {
+            value: null, listeners: new Set(), live: 0, timer: null, ticket: 0, loading: false, forget: null,
+          }
+          entries.set(runId, entry)
+        }
+        return entry
+      }
+
+      const fetch = (runId, entry) => {
+        // A second panel mounting while a read is on its way waits for that
+        // one instead of starting another.
+        if (entry.loading) return
+        const ticket = entry.ticket + 1
+        entry.ticket = ticket
+        entry.loading = true
+        Promise.resolve()
+          .then(() => read(runId))
+          .then((value) => {
+            entry.loading = false
+            // An answer to an older question must not paint over a newer one.
+            if (ticket !== entry.ticket) return
+            entry.value = value
+            for (const listener of [...entry.listeners]) listener()
+          })
+          .catch(() => { entry.loading = false })
+      }
+
+      const sync = (runId, entry) => {
+        const wanted = entry.live > 0 && entry.listeners.size > 0
+        if (wanted && entry.timer === null) {
+          entry.timer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+            fetch(runId, entry)
+          }, pollMs)
+        } else if (!wanted && entry.timer !== null) {
+          clearInterval(entry.timer)
+          entry.timer = null
+        }
+      }
+
+      // One subscriber in, one function out. The room's panels and the board's
+      // cards both go through this, so a run is read once per tick however
+      // many places show it.
+      const attach = (runId, live, listener) => {
+        const current = entryFor(runId)
+        // A panel whose props changed unsubscribes and subscribes again in
+        // the same commit: what was already read has to still be there.
+        if (current.forget !== null) {
+          clearTimeout(current.forget)
+          current.forget = null
+        }
+        current.listeners.add(listener)
+        if (live) current.live += 1
+        fetch(runId, current)
+        sync(runId, current)
+        return () => {
+          current.listeners.delete(listener)
+          if (live) current.live -= 1
+          sync(runId, current)
+          if (current.listeners.size > 0 || current.forget !== null) return
+          if (current.timer !== null) {
+            clearInterval(current.timer)
+            current.timer = null
+          }
+          // Forgotten only once the next commit has had its chance to
+          // subscribe again, so a re-render never flashes "loading".
+          current.forget = setTimeout(() => {
+            if (current.listeners.size === 0) entries.delete(runId)
+          }, 0)
+        }
+      }
+
+      function useRunDetail(runId, revision, live) {
+        const entry = entryFor(runId)
+        const [, setTick] = React.useState(0)
+        const force = React.useCallback(() => setTick((value) => value + 1), [])
+        React.useEffect(() => attach(runId, live, force), [runId, revision, live, force])
+        return entry.value
+      }
+
+      // Many runs at once, for the board's cards: `runIds` is every run a card
+      // shows, `liveRunIds` the ones still advancing. A live run is polled; a
+      // finished one is read once. A run that appears, or whose liveness
+      // changes, is read again; the others are left alone.
+      function useRunSummaries(runIds, liveRunIds) {
+        const key = runIds.join('|')
+        const liveKey = liveRunIds.join('|')
+        const [, setTick] = React.useState(0)
+        // What this component is subscribed to: run id → { live, off }.
+        const attached = React.useRef(new Map())
+        // The subscription is reconciled, not torn down and rebuilt, so a card
+        // whose run starts or finishes costs one read rather than a read of
+        // every run on the board. Unmount is the only thing that ends it all.
+        React.useEffect(() => () => {
+          for (const entry of attached.current.values()) entry.off()
+          attached.current.clear()
+        }, [])
+        React.useEffect(() => {
+          const ids = key === '' ? [] : key.split('|')
+          const wanted = new Set(ids)
+          const liveSet = new Set(liveKey === '' ? [] : liveKey.split('|'))
+          const force = () => setTick((value) => value + 1)
+          const current = attached.current
+          for (const [runId, entry] of [...current]) {
+            if (wanted.has(runId) && entry.live === liveSet.has(runId)) continue
+            entry.off()
+            current.delete(runId)
+          }
+          for (const runId of ids) {
+            if (current.has(runId)) continue
+            const live = liveSet.has(runId)
+            current.set(runId, { live, off: attach(runId, live, force) })
+          }
+        }, [key, liveKey])
+        const summaries = {}
+        for (const runId of key === '' ? [] : key.split('|')) {
+          const value = entries.get(runId)?.value
+          if (value !== null && value !== undefined) summaries[runId] = value
+        }
+        return summaries
+      }
+
+      return { useRunDetail, useRunSummaries, size: () => entries.size }
+    }
+
+    const runStore = createRunStore((runId) => queries.run(runId))
+    const useRunDetail = runStore.useRunDetail
+    const useRunSummaries = runStore.useRunSummaries
+
+    function RunStages({ runId, revision, live, t }) {
+      const runDetail = useRunDetail(runId, revision, live)
 
       if (runDetail === null) return h('p', { className: 'wb-muted wb-small' }, t('loading'))
       const assignmentsByStage = new Map()
@@ -9147,6 +9666,12 @@ window.__ModuleLoader__.load({
       model_retry: ['模型重试', 'Model retry'],
       compaction_started: ['上下文压缩', 'Context compaction'],
       canceled: ['已取消', 'Canceled'],
+      workspace_ready: ['工作区已就绪', 'Workspace ready'],
+      workspace_failed: ['工作区准备失败', 'Workspace preparation failed'],
+      workspace_committed: ['已提交到分支', 'Committed to the branch'],
+      workspace_rescued: ['取消前的改动已保留到分支', 'Changes kept on the branch before cancel'],
+      workspace_rescue_failed: ['取消前的改动未能保留', 'Changes could not be kept before cancel'],
+      unattended_policy_unavailable: ['宿主不支持无人值守策略', 'Host has no unattended policy'],
       lost: ['运行时已丢失', 'Lost by the runtime'],
       interrupted: ['已中断', 'Interrupted'],
       resumed: ['已恢复', 'Resumed'],
@@ -9314,15 +9839,8 @@ window.__ModuleLoader__.load({
     }
 
     /** Live phase for the Work Room: current stage plus every stage's owner. */
-    function RunPhase({ runId, revision, t }) {
-      const [run, setRun] = React.useState(null)
-      React.useEffect(() => {
-        let live = true
-        queries.run(runId)
-          .then((value) => { if (live) setRun(value) })
-          .catch(() => { if (live) setRun(null) })
-        return () => { live = false }
-      }, [runId, revision])
+    function RunPhase({ runId, revision, live, t }) {
+      const run = useRunDetail(runId, revision, live)
       if (run === null) return h('p', { className: 'wb-muted wb-small' }, t('loading'))
       const stages = run.stages ?? []
       const current = stages.find((stage) => stage.status === 'running')
@@ -9505,46 +10023,18 @@ window.__ModuleLoader__.load({
         if (target !== null && typeof target.focus === 'function' && document.contains(target)) target.focus()
         return undefined
       }, [confirmOpen])
-      // Runs are extra context per card. Collect the active run ids once and
-      // fetch them together; the joined key keeps the effect stable across
-      // renders that only reshuffle `items`.
-      const activeRunKey = (items ?? [])
+      // Runs are extra context per card, read through the same store the room
+      // uses: a run is fetched once per tick however many cards and panels
+      // show it. Only a card whose task is in progress has a run that is still
+      // advancing; a finished run is read once.
+      const activeRunIds = (items ?? [])
         .map((item) => item.activeWorkflowRunId)
         .filter((id) => id !== null && id !== undefined)
-        .join('|')
-      const [runs, setRuns] = React.useState({})
-      // A run keeps the same id while it advances from stage 1 to 3, so the id
-      // key alone would freeze the chip at whatever stage it had on mount.
-      // Tick the fetch while any card has a live run.
-      const [runTick, setRunTick] = React.useState(0)
-      React.useEffect(() => {
-        if (activeRunKey === '') return undefined
-        const timer = setInterval(() => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-          setRunTick((value) => value + 1)
-        }, 2000)
-        return () => clearInterval(timer)
-      }, [activeRunKey])
-      React.useEffect(() => {
-        const ids = activeRunKey === '' ? [] : activeRunKey.split('|')
-        if (ids.length === 0) {
-          setRuns({})
-          return undefined
-        }
-        let live = true
-        Promise.all(ids.map((id) => queries.run(id)
-          .then((run) => ({ id, run }))
-          .catch(() => ({ id, run: null }))))
-          .then((results) => {
-            if (!live) return
-            const next = {}
-            for (const result of results) {
-              if (result.run !== null && result.run !== undefined) next[result.id] = result.run
-            }
-            setRuns(next)
-          })
-        return () => { live = false }
-      }, [activeRunKey, runTick])
+      const liveRunIds = (items ?? [])
+        .filter((item) => item.status === 'in_progress'
+          && item.activeWorkflowRunId !== null && item.activeWorkflowRunId !== undefined)
+        .map((item) => item.activeWorkflowRunId)
+      const runs = useRunSummaries(activeRunIds, liveRunIds)
 
       // Prefer the live stage, then the most recently finished one, then the
       // next one that has not started. Runs that never exposed a stage simply
@@ -9596,9 +10086,15 @@ window.__ModuleLoader__.load({
       const emptyCount = columns.filter((column) => !populated.has(column.id)).length
       const visibleColumns = showEmpty ? columns : columns.filter((column) => populated.has(column.id))
       const canMove = (from, to) => (BOARD_TRANSITIONS[from] ?? []).includes(to)
+      // "Completed" is the one move the state machine allows on paper and the
+      // completion gate refuses in fact. Each row carries the server's own
+      // answer for the gate, so the board offers the move only when it would
+      // go through.
+      const canMoveItem = (item, to) => canMove(item.status, to)
+        && (to !== 'completed' || item.completion?.ok === true)
       // A column is a drop target when it owns at least one status the card can
       // legally reach; the first such status is the one the drop commits.
-      const targetStatusFor = (item, column) => column.statuses.find((status) => canMove(item.status, status)) ?? null
+      const targetStatusFor = (item, column) => column.statuses.find((status) => canMoveItem(item, status)) ?? null
       const draggedItem = () => (draggingId === null
         ? null
         : (allItems.find((item) => item.id === draggingId) ?? null))
@@ -9615,7 +10111,7 @@ window.__ModuleLoader__.load({
         }, fmt(t('taskMoved'), { to: statusLabel(to, t) }))
       }
       const move = async (item, to) => {
-        if (busy || item === null || item === undefined || !canMove(item.status, to)) return
+        if (busy || item === null || item === undefined || !canMoveItem(item, to)) return
         if (to === 'canceled' || to === 'archived') {
           returnFocusRef.current = document.activeElement
           setConfirmMove({ item, to })
@@ -10224,7 +10720,14 @@ window.__ModuleLoader__.load({
                                 ? null
                                 : (runs[item.activeWorkflowRunId] ?? null)
                               const stage = stageFor(run)
-                              const targets = BOARD_TRANSITIONS[item.status] ?? []
+                              const targets = (BOARD_TRANSITIONS[item.status] ?? [])
+                                .filter((target) => canMoveItem(item, target))
+                              // A refused "completed" stays in the menu, greyed out and
+                              // with its reason, so the reader learns what is missing
+                              // instead of finding the option simply gone.
+                              const blockedComplete = item.status === 'awaiting_review'
+                                && item.completion?.ok !== true
+                                ? completionBlockText(item.completion, t) : ''
                               const waiting = item.status === 'awaiting_input' || item.status === 'blocked'
                               const reorderable = columnItems.length > 1
                               // On "all projects" a card has to say whose work it
@@ -10290,7 +10793,7 @@ window.__ModuleLoader__.load({
                                     ? h('span', {
                                       key: 'waiting', className: 'wb-waiting-reason',
                                       'data-testid': `board-waiting-${item.id}`,
-                                      title: item.waitingReason,
+                                      title: transitionReasonText(item.waitingReason, t) || item.waitingReason,
                                     }, transitionReasonText(item.waitingReason, t) || item.waitingReason)
                                     : null,
                                   h('span', {
@@ -10348,6 +10851,7 @@ window.__ModuleLoader__.load({
                                       className: 'wb-input wb-select wb-card-move',
                                       'data-testid': `board-move-${item.id}`,
                                       'aria-label': fmt(t('moveTaskTo'), { title: item.title }),
+                                      title: blockedComplete === '' ? undefined : blockedComplete,
                                       value: '',
                                       disabled: busy,
                                       onClick: (event) => event.stopPropagation(),
@@ -10363,6 +10867,9 @@ window.__ModuleLoader__.load({
                                       ...targets.map((target) => h('option', {
                                         key: target, value: target,
                                       }, statusLabel(target, t))),
+                                      blockedComplete === '' ? null : h('option', {
+                                        key: 'completed-blocked', value: 'completed', disabled: true,
+                                      }, `${statusLabel('completed', t)} · ${blockedComplete}`),
                                     ]),
                                   ]),
                                 ]),
@@ -10988,7 +11495,10 @@ window.__ModuleLoader__.load({
                   h('code', { key: 'command', className: 'wb-run-merge-cmd' }, mergeCommand),
                   h(CopyButton, { key: 'copy', text: mergeCommand, t, testid: `run-workspace-merge-copy-${run.id}` }),
                 ]),
-                h(RunStages, { key: `stages-${run.id}`, runId: run.id, revision: item.revision, t }),
+                h(RunStages, {
+                  key: `stages-${run.id}`, runId: run.id, revision: item.revision,
+                  live: run.status === 'running' || run.status === 'waiting_approval', t,
+                }),
                 h(RunActivity, {
                   key: `activity-${run.id}`,
                   runId: run.id,
@@ -11044,7 +11554,10 @@ window.__ModuleLoader__.load({
       // card and 执行 it read as a stray paragraph about nothing on screen.
       const phaseBlock = activeRun === null
         ? null
-        : h(RunPhase, { key: 'phase', runId: activeRun.id, revision: item.revision, t })
+        : h(RunPhase, {
+          key: 'phase', runId: activeRun.id, revision: item.revision,
+          live: activeRun.status === 'running' || activeRun.status === 'waiting_approval', t,
+        })
       const stageRows = detail.stageRuns ?? []
       const upcoming = stageRows.find((row) => row.status === 'pending')
         ?? stageRows.filter((row) => row.status !== 'completed').at(-1)
@@ -11206,7 +11719,7 @@ window.__ModuleLoader__.load({
     }
 
     function EvidenceRoom(props) {
-      const { detail, t, act, busy, item, roomClosed, verdictsReadOnly, notes, setNotes, setReportAssignment, setConfirmVerify, autoReviewState, setAutoReviewState, showAllVerifications, setShowAllVerifications, openEvidence, setOpenEvidence, editingCriteria, canAddCriteria, factsRail, openCriteriaEditor, criteriaEditor, giveVerdict, verifications, visibleVerifications } = props
+      const { detail, t, act, busy, item, roomClosed, verdictsReadOnly, notes, setNotes, setReportAssignment, setConfirmVerify, autoReviewState, setAutoReviewState, showAllVerifications, setShowAllVerifications, openEvidence, onAutoCompleted, setOpenEvidence, editingCriteria, canAddCriteria, factsRail, openCriteriaEditor, criteriaEditor, giveVerdict, verifications, visibleVerifications } = props
       // A failed criterion is not a dead end: it means the work goes back for
       // rework, and the room should say so where the verdict was given.
       const failedCriteria = item.acceptanceCriteria.filter((criterion) => criterion.status === 'failed')
@@ -11264,7 +11777,12 @@ window.__ModuleLoader__.load({
       }
       const applyAutoReview = () => act(() => commands.applyAutoReview({
         id: item.id, expectedRevision: item.revision,
-      }), t('autoReviewApplied'))
+      }), (result) => {
+        // Applying a recommendation can close the task; the undo travels
+        // with the confirmation, as it does for the other automatic closes.
+        if (result?.status === 'completed') onAutoCompleted?.()
+        return t('autoReviewApplied')
+      })
       const autoReviewPanel = !canAutoReview && autoVerdicts.length === 0 ? null : h('section', {
         className: 'wb-section wb-auto-review', 'data-testid': 'auto-review',
       }, [
@@ -11816,8 +12334,8 @@ window.__ModuleLoader__.load({
       // Completing is the only move with no reverse edge. Undo reopens the
       // task exactly where it was (verdicts and deliverable untouched), so a
       // mistaken click costs one press instead of a new revision of work.
-      const offerCompleteUndo = () => {
-        showNotice?.(t('workCompleted'), 10000, {
+      const offerCompleteUndo = (automatic = false) => {
+        showNotice?.(automatic ? t('workAutoCompleted') : t('workCompleted'), 10000, {
           label: t('undo'),
           run: () => act(async () => {
             const fresh = await queries.workItem(item.id)
@@ -11893,13 +12411,19 @@ window.__ModuleLoader__.load({
       const primaryArtifact = (detail.artifacts ?? [])
         .find((artifact) => artifact.role === 'primary') ?? null
       const primaryAccepted = primaryArtifact === null || primaryArtifact.reviewStatus === 'accepted'
-      const canComplete = requiredCriteria.length > 0 && unmet.length === 0 && primaryAccepted
+      // The server's gate is the one that would decide; the local count is the
+      // same rule with more detail for the hint. Both have to hold.
+      const serverGate = detail.completion ?? null
+      const gateOpen = serverGate === null || serverGate.ok === true
+      const canComplete = requiredCriteria.length > 0 && unmet.length === 0 && primaryAccepted && gateOpen
       // "Verify first" is wrong once a human already verified a criterion and
       // failed it: that one needs rework, not another click on 标记通过.
       const failedRequired = requiredCriteria.filter((criterion) => criterion.status === 'failed').length
       // Pending and inconclusive both mean "no human verdict yet".
       const pendingRequired = unmet.length - failedRequired
-      const blockedCopy = requiredCriteria.length === 0
+      const blockedCopy = !gateOpen
+        ? t('completeBlockedUnverified')
+        : requiredCriteria.length === 0
         ? t('completeBlockedNoCriteria')
         : unmet.length === 0 && !primaryAccepted
           ? t('completeBlockedDeliverable')
@@ -12125,6 +12649,16 @@ window.__ModuleLoader__.load({
                 'next-step-criteria', showCriteria, true)],
             }
           }
+          if (unmet.length === 0 && primaryAccepted && !gateOpen) {
+            // Every criterion reads "passed" and the delivery is accepted, yet
+            // the gate is shut: a verdict no person stands behind.
+            return {
+              key: 'review-unverified',
+              title: t('nextStepReviewReadyTitle'),
+              body: t('completeBlockedUnverified'),
+              actions: [],
+            }
+          }
           if (unmet.length === 0 && primaryAccepted) {
             return {
               key: 'review-complete',
@@ -12213,7 +12747,9 @@ window.__ModuleLoader__.load({
             className: `wb-waiting-chip${waiting.overdue === true ? ' wb-waiting-overdue' : ''}`,
             'data-testid': 'detail-waiting',
             'data-kind': waiting.kind,
-            title: waiting.reason ?? undefined,
+            title: waiting.reason === null || waiting.reason === undefined
+              ? undefined
+              : (transitionReasonText(waiting.reason, t) || waiting.reason),
           }, [
             h('span', { key: 'dot', className: 'wb-waiting-dot', 'aria-hidden': 'true' }),
             h('span', { key: 'text' }, fmt(t(waiting.summaryKey), waiting.params ?? {})),
@@ -12525,6 +13061,9 @@ window.__ModuleLoader__.load({
         act,
         busy,
         showNotice,
+        // Accepting the delivery and applying an auto review can each close
+        // the task. Both offer the same undo the last verdict does.
+        onAutoCompleted: () => offerCompleteUndo(true),
         items,
         item,
         roomClosed,
@@ -12660,6 +13199,7 @@ window.__ModuleLoader__.load({
           t,
           busy,
           act,
+          onAutoCompleted: () => offerCompleteUndo(true),
           onRequestChanges: () => {
             setChangeNote({ artifact: previewArtifact })
             setPreviewArtifact(null)
@@ -13379,7 +13919,7 @@ window.__ModuleLoader__.load({
     }
 
     function DeliverableDialog({
-      artifact, item, origin, simulatedRuntime, t, busy, act, onRequestChanges, onClose,
+      artifact, item, origin, simulatedRuntime, t, busy, act, onAutoCompleted, onRequestChanges, onClose,
     }) {
       // Saving into the project's knowledge or changing a review verdict are
       // writes; a closed task's deliverables are read-only history.
@@ -13642,10 +14182,19 @@ window.__ModuleLoader__.load({
               // Closing before the command resolves lost the failure: the
               // dialog was gone and only an off-screen banner said why.
               onClick: async () => {
-                if (await act(
+                let completed = false
+                const accepted = await act(
                   () => commands.acceptDeliverable({ id: artifact.id }),
-                  t('deliverableAccepted'),
-                )) onClose()
+                  (result) => {
+                    // Accepting the last open half closes the task; the
+                    // undo travels with the confirmation.
+                    completed = result?.completed === true
+                    return t('deliverableAccepted')
+                  },
+                )
+                if (!accepted) return
+                if (completed) onAutoCompleted?.()
+                onClose()
               },
             }, t('deliverableAccept')) : null,
           ]),
@@ -14480,6 +15029,17 @@ window.__ModuleLoader__.load({
       const [backupBusy, setBackupBusy] = React.useState(false)
       const [backupResult, setBackupResult] = React.useState(null)
       const [backupError, setBackupError] = React.useState(null)
+      // What is on disk: the newest backups with what each one carries, so a
+      // person can see that the deliverable files are in them.
+      const [backups, setBackups] = React.useState(null)
+      const [backupsTick, setBackupsTick] = React.useState(0)
+      React.useEffect(() => {
+        let alive = true
+        queries.backups()
+          .then((list) => { if (alive) setBackups(Array.isArray(list) ? list : []) })
+          .catch(() => { if (alive) setBackups([]) })
+        return () => { alive = false }
+      }, [backupsTick])
       const [integrityBusy, setIntegrityBusy] = React.useState(false)
       const [integrityResult, setIntegrityResult] = React.useState(null)
       const [dispatchBusy, setDispatchBusy] = React.useState(false)
@@ -14587,6 +15147,7 @@ window.__ModuleLoader__.load({
         try {
           const result = await backup()
           setBackupResult(result)
+          setBackupsTick((value) => value + 1)
         } catch (cause) {
           setBackupResult(null)
           setBackupError(cause)
@@ -15226,6 +15787,19 @@ window.__ModuleLoader__.load({
             size: formatBytes(shownBackup.size),
             time: shortTime(shownBackup.at),
           })),
+          backups === null || backups.length === 0 ? null : h('div', {
+            key: 'backups', className: 'wb-backups', 'data-testid': 'backups-list',
+          }, [
+            h('h3', { key: 'title', className: 'wb-small wb-muted' }, t('backupsListTitle')),
+            h('ul', { key: 'list', className: 'wb-list wb-small' }, backups.slice(0, 10).map((entry) => h('li', {
+              key: entry.name, 'data-testid': `backup-${entry.name}`, 'data-kind': entry.kind,
+            }, [
+              h('span', { key: 'time' }, shortTime(entry.createdAt)),
+              h('span', { key: 'kind', className: 'wb-muted' }, ` · ${t(`backupKind_${entry.kind}`)}`),
+              h('span', { key: 'size', className: 'wb-muted' }, ` · ${formatBytes(entry.size)}`),
+              h('span', { key: 'files', className: 'wb-muted' }, ` · ${backupFilesText(entry.files, t)}`),
+            ]))),
+          ]),
           integrityResult === null ? null : h('p', {
             key: 'integrity-result',
             className: `wb-result ${integrityResult.ok ? 'wb-muted' : 'wb-error-text'}`,
@@ -16729,6 +17303,13 @@ window.__ModuleLoader__.load({
         padding:8px 10px; border-radius:var(--dsw-radius-sm);
         border:0.5px solid color-mix(in srgb, var(--wb-st-blocked) 50%, transparent);
         background:var(--wb-tint); }
+      /* Two facts about the process itself, above every tab: this page only
+         reads (another process owns the store), or the stages run on the
+         simulator. */
+      .wb-banners { margin:0 0 4px; }
+      .wb-banners .wb-banner { margin:0 0 8px; }
+      .wb-banner-warn { border-color:color-mix(in srgb, var(--wb-st-awaiting_input) 50%, transparent);
+        background:color-mix(in srgb, var(--wb-st-awaiting_input) 8%, var(--wb-surface)); }
       .wb-banner-body { flex:1 1 200px; min-width:0; display:flex; flex-wrap:wrap;
         align-items:baseline; gap:2px 10px; }
       .wb-banner-body strong { color:var(--wb-st-blocked); }

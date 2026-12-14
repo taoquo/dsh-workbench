@@ -1,17 +1,16 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase } from '../src/persistence/db.js'
 import { createWorkbenchService } from '../src/application/service.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
-import { registryOf } from './helpers.js'
+import { tempDir,  registryOf } from './helpers.js'
 
 /**
  * Fixture for the orchestration suite: a real SQLite store and a complete
  * service whose runtime is deterministic (stepMs 0) unless a test overrides it.
  */
 export function withWorkbench(fn, options = {}) {
-  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'dsh-workbench-'))
+  const dir = options.dir ?? tempDir('dsh-workbench-')
   const dbPath = join(dir, `${options.name ?? 'workbench'}.sqlite`)
   const db = openDatabase(dbPath)
   const warnings = []

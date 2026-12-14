@@ -611,7 +611,10 @@
                   h('code', { key: 'command', className: 'wb-run-merge-cmd' }, mergeCommand),
                   h(CopyButton, { key: 'copy', text: mergeCommand, t, testid: `run-workspace-merge-copy-${run.id}` }),
                 ]),
-                h(RunStages, { key: `stages-${run.id}`, runId: run.id, revision: item.revision, t }),
+                h(RunStages, {
+                  key: `stages-${run.id}`, runId: run.id, revision: item.revision,
+                  live: run.status === 'running' || run.status === 'waiting_approval', t,
+                }),
                 h(RunActivity, {
                   key: `activity-${run.id}`,
                   runId: run.id,
@@ -667,7 +670,10 @@
       // card and 执行 it read as a stray paragraph about nothing on screen.
       const phaseBlock = activeRun === null
         ? null
-        : h(RunPhase, { key: 'phase', runId: activeRun.id, revision: item.revision, t })
+        : h(RunPhase, {
+          key: 'phase', runId: activeRun.id, revision: item.revision,
+          live: activeRun.status === 'running' || activeRun.status === 'waiting_approval', t,
+        })
       const stageRows = detail.stageRuns ?? []
       const upcoming = stageRows.find((row) => row.status === 'pending')
         ?? stageRows.filter((row) => row.status !== 'completed').at(-1)
@@ -829,7 +835,7 @@
     }
 
     function EvidenceRoom(props) {
-      const { detail, t, act, busy, item, roomClosed, verdictsReadOnly, notes, setNotes, setReportAssignment, setConfirmVerify, autoReviewState, setAutoReviewState, showAllVerifications, setShowAllVerifications, openEvidence, setOpenEvidence, editingCriteria, canAddCriteria, factsRail, openCriteriaEditor, criteriaEditor, giveVerdict, verifications, visibleVerifications } = props
+      const { detail, t, act, busy, item, roomClosed, verdictsReadOnly, notes, setNotes, setReportAssignment, setConfirmVerify, autoReviewState, setAutoReviewState, showAllVerifications, setShowAllVerifications, openEvidence, onAutoCompleted, setOpenEvidence, editingCriteria, canAddCriteria, factsRail, openCriteriaEditor, criteriaEditor, giveVerdict, verifications, visibleVerifications } = props
       // A failed criterion is not a dead end: it means the work goes back for
       // rework, and the room should say so where the verdict was given.
       const failedCriteria = item.acceptanceCriteria.filter((criterion) => criterion.status === 'failed')
@@ -887,7 +893,12 @@
       }
       const applyAutoReview = () => act(() => commands.applyAutoReview({
         id: item.id, expectedRevision: item.revision,
-      }), t('autoReviewApplied'))
+      }), (result) => {
+        // Applying a recommendation can close the task; the undo travels
+        // with the confirmation, as it does for the other automatic closes.
+        if (result?.status === 'completed') onAutoCompleted?.()
+        return t('autoReviewApplied')
+      })
       const autoReviewPanel = !canAutoReview && autoVerdicts.length === 0 ? null : h('section', {
         className: 'wb-section wb-auto-review', 'data-testid': 'auto-review',
       }, [

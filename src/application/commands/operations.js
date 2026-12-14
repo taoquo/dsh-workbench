@@ -6,20 +6,17 @@
  * every one of them that changes something requires a person.
  */
 
-import { mkdirSync, statSync, unlinkSync } from 'node:fs'
-import { join } from 'node:path'
 import { transaction, databaseInfo } from '../../persistence/db.js'
-import { nowIso } from '../../domain/ids.js'
 import { validation } from '../../domain/errors.js'
 import { AUTONOMY, bounded, oneOf, stringList } from '../validators.js'
 import { integrityOf } from '../../persistence/integrity.js'
 import {
-  backupsDir, listBackups as backupsIn, stageRestore,
+  listBackups as backupsIn, stageRestore, takeBackup,
 } from '../../persistence/store-recovery.js'
 import { createCommand } from '../command.js'
 
-/** How many backups are kept. Older ones are not history anyone reads. */
-const BACKUPS_KEPT = 10
+/** How old the newest backup may be before the workbench takes one of its own. */
+const AUTO_BACKUP_MAX_AGE_MS = 24 * 60 * 60_000
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -29,7 +26,7 @@ const BACKUPS_KEPT = 10
 export function createOperationCommands(ctx) {
   const {
     db, dbPath, rootPath, workspaceRoot, pluginVersion, workspaces, worktreesDir, repo, ro, actorOf,
-    definitions, registry, runtimeStatus
+    definitions, registry, runtimeStatus, processInfo, assertWritable, warn
   } = ctx
   const command = createCommand(ctx)
 
@@ -62,37 +59,48 @@ export function createOperationCommands(ctx) {
   }
 
   /**
-   * A copy of the store, written with `VACUUM INTO`. It is a file operation
-   * and a database operation in one, so no transaction wraps it.
+   * A copy of the store and of the files its rows point at. It is a file
+   * operation and a database operation in one, so no transaction wraps it.
    */
-  let backupSequence = 0
-  const runBackup = command({ tx: false, operator: 'backing up the store' }, (_input, _actor, { event }) => {
-    const dir = backupsDir(rootPath)
-    mkdirSync(dir, { recursive: true })
-    // Milliseconds, the process, and a counter: two backups taken in the same
-    // millisecond by the same process are still two files.
-    backupSequence += 1
-    const stamp = new Date().toISOString().replaceAll(':', '-')
-    const target = join(dir, `workbench-${stamp}-${process.pid}-${String(backupSequence).padStart(4, '0')}.sqlite`)
-    db.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`)
-    const size = statSync(target).size
-    // A backup that could not be pruned is still a backup: an old file staying
-    // behind is not worth failing the new one for.
-    let pruned = 0
-    try {
-      for (const stale of backupsIn(rootPath).slice(BACKUPS_KEPT)) {
-        unlinkSync(join(dir, stale.name))
-        pruned += 1
-      }
-    } catch {
-      // Left for the next backup to try again.
-    }
-    event('workspace.backed_up', { path: target, size, pruned }, {
+  function writeBackup(reason, actor) {
+    const backup = takeBackup({ db, rootPath, reason })
+    repo.appendEvent({
       aggregateType: 'workspace',
       aggregateId: repo.defaultIds().workspaceId,
+      type: 'workspace.backed_up',
+      payload: {
+        path: backup.path, size: backup.size, pruned: backup.pruned, reason, files: backup.files,
+        ...(backup.filesError === null ? {} : { filesError: backup.filesError }),
+      },
+      actor,
     })
-    return { path: target, size, at: nowIso(), pruned }
-  })
+    return backup
+  }
+
+  const runBackup = command({ tx: false, operator: 'backing up the store' }, (_input, actor) =>
+    writeBackup('manual', actorOf(actor)))
+
+  /**
+   * The workbench's own backup, when one is due: a store whose newest backup
+   * is more than a day old gets a new one. It never throws — a backup that
+   * could not be taken is a warning, not a failure of whatever asked — and it
+   * only ever adds: the backups it rotates are its own.
+   */
+  function autoBackup({ maxAgeMs = AUTO_BACKUP_MAX_AGE_MS, now = Date.now() } = {}) {
+    assertWritable()
+    const newest = backupsIn(rootPath)[0]
+    if (newest !== undefined && Date.parse(newest.createdAt) > now - maxAgeMs) {
+      return { taken: false, reason: 'recent', newest: newest.name }
+    }
+    try {
+      return { taken: true, backup: writeBackup('scheduled', 'system:backup') }
+    } catch (error) {
+      const detail = error?.message ?? String(error)
+      warn(`workbench: the scheduled backup failed: ${detail}`)
+      return { taken: false, reason: 'failed', detail }
+    }
+  }
+  ctx.autoBackup = autoBackup
 
   return {
     listOutbox(limit = 100, status = null) {
@@ -108,10 +116,12 @@ export function createOperationCommands(ctx) {
     /** The caller names no request and no task: only who is asking. */
     backup: (actor) => runBackup({}, actor),
 
-    /** The backups a restore can name, newest first. */
+    /** The backups a restore can name, newest first: what kind each is, and whether it has its files. */
     listBackups() {
       return backupsIn(rootPath)
     },
+
+    autoBackup,
 
     /**
      * Put a backup back. The running store is not touched: the request is
@@ -119,12 +129,21 @@ export function createOperationCommands(ctx) {
      */
     restore: command({ tx: false, operator: 'restoring a backup' }, ({ name } = {}, actor, { event }) => {
       const staged = stageRestore({ rootPath, dbPath }, name, actorOf(actor))
+      // What is being replaced is kept, so a restore done by mistake is undone
+      // by restoring this one. A store that cannot be backed up is still
+      // restorable; the person is told the copy is missing.
+      let safetyBackup = null
+      try {
+        safetyBackup = writeBackup('before-restore', actorOf(actor)).name
+      } catch (error) {
+        warn(`workbench: the store could not be backed up before the restore: ${error?.message ?? error}`)
+      }
       // The record of the decision belongs to the store being replaced; the
       // backup that takes its place was taken before this existed.
       event('workspace.restore_staged', {
-        name: staged.name, path: staged.path, schemaVersion: staged.schemaVersion,
+        name: staged.name, path: staged.path, schemaVersion: staged.schemaVersion, safetyBackup,
       }, { aggregateType: 'workspace', aggregateId: repo.defaultIds().workspaceId })
-      return staged
+      return { ...staged, safetyBackup }
     }),
 
     /**
@@ -230,6 +249,9 @@ export function createOperationCommands(ctx) {
         workflows: definitions.length,
         // Whether a workflow that changes files can be given a worktree here.
         workspaces: { available: workspaces !== null, worktreesDir },
+        // Who owns the store's background work. `standby` means another
+        // process does, and this instance only reads.
+        process: processInfo(),
       }
     }
   }

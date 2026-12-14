@@ -48,6 +48,10 @@ export function createCommand({
   requireOperator,
   actorOf,
   appendEvent,
+  // Every command changes the store, so every command answers the same first
+  // question: may this process write? (A process that does not own the store
+  // reads and refuses.)
+  assertWritable = () => {},
 }) {
   function command({ tx, cas = null, human = null, operator = null, before = null }, body) {
     if (typeof tx !== 'boolean') {
@@ -63,6 +67,7 @@ export function createCommand({
       // Who may act comes first: nothing below may depend on the store.
       if (human !== null) requireHuman(actor, human)
       if (operator !== null) requireOperator(actor, operator)
+      assertWritable()
       const prepared = before === null ? undefined : before(input ?? {}, actor)
 
       const work = () => {

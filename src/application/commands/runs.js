@@ -19,6 +19,10 @@ import { appendActivity, humanEntry } from '../activity.js'
 import { attachmentDir } from '../attachments.js'
 import { workspaceScope } from '../workspace-scope.js'
 import { createCommand } from '../command.js'
+import { stopAllScripts } from '../scripts.js'
+
+/** How often the wake timer looks for a scheduled backup that is due. */
+const BACKUP_CHECK_MS = 60 * 60_000
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -28,7 +32,7 @@ import { createCommand } from '../command.js'
 export function createRunCommands(ctx) {
   const {
     db, dbPath, rootPath, workspaceRoot, warn, dispatcherIntervalMs, workspaces, repo, ro,
-    attachmentsBase, actorOf, load, runtimeStatus
+    attachmentsBase, actorOf, load, runtimeStatus, processLease, assertWritable, processInfo
   } = ctx
   const command = createCommand(ctx)
 
@@ -236,7 +240,11 @@ export function createRunCommands(ctx) {
 
   /** Whether the outbox dispatcher and the wakeup sweep are running. Reads only. */
   function dispatcherStatus() {
-    return { running: ctx.dispatcher.running(), wakeSweep: ctx.wakeTimer !== null }
+    return {
+      running: ctx.dispatcher.running(),
+      wakeSweep: ctx.wakeTimer !== null,
+      owner: processInfo().mode,
+    }
   }
 
   // What the other modules and the composition root reach through `ctx`.
@@ -245,22 +253,27 @@ export function createRunCommands(ctx) {
 
   return {
     startRun({ workItemId, workflowId } = {}, actor) {
+      assertWritable()
       return ctx.runs.startRun({ workItemId: requireId(workItemId, 'workItemId'), workflowId }, actorOf(actor))
     },
 
     cancelRun({ runId } = {}, actor) {
+      assertWritable()
       return ctx.runs.cancelRun({ runId: requireId(runId, 'runId') }, actorOf(actor))
     },
 
     pauseRun({ runId } = {}, actor) {
+      assertWritable()
       return ctx.runs.pauseRun({ runId: requireId(runId, 'runId') }, actorOf(actor))
     },
 
     resumeRun({ runId } = {}, actor) {
+      assertWritable()
       return ctx.runs.resumeRun({ runId: requireId(runId, 'runId') }, actorOf(actor))
     },
 
     retryRun({ runId } = {}, actor) {
+      assertWritable()
       return ctx.runs.retryRun({ runId: requireId(runId, 'runId') }, actorOf(actor))
     },
 
@@ -304,6 +317,7 @@ export function createRunCommands(ctx) {
 
     /** Queue the commit of a workspace whose commit failed again. */
     retryWorkspaceCommit({ runId } = {}, actor) {
+      assertWritable()
       const id = requireId(runId, 'runId')
       return ctx.runs.retryWorkspaceCommit({ runId: id }, actorOf(actor))
     },
@@ -317,6 +331,7 @@ export function createRunCommands(ctx) {
 
     /** Reconcile the workspace rows with the disk. Called at boot. */
     sweepWorkspaces() {
+      assertWritable()
       return ctx.runs.sweepWorkspaces()
     },
 
@@ -332,6 +347,7 @@ export function createRunCommands(ctx) {
      * queued instruction, with the reason recorded on it.
      */
     sendCommand({ workItemId, body, mode = 'queue', interrupt = false } = {}, actor) {
+      assertWritable()
       const id = requireId(workItemId, 'workItemId')
       const text = requireString(body, 'body', { max: 4000 })
       const resolvedMode = oneOf(mode, ['queue', 'steer'], 'mode', 'queue')
@@ -505,6 +521,7 @@ export function createRunCommands(ctx) {
 
     /** Free the outbox rows whose previous holder let its lease run out. Returns how many. */
     reclaimOutboxLeases() {
+      assertWritable()
       return ctx.dispatcher.reclaimExpiredLeases()
     },
 
@@ -532,22 +549,60 @@ export function createRunCommands(ctx) {
           warn(`workbench: stopping assignment ${assignmentId} failed: ${error?.message ?? error}`)
         }
       }
+      // A setup or cleanup script leads its own process group, so it would
+      // otherwise outlive the workbench that started it — and go on changing
+      // a worktree after the lease below has let another process take over.
+      // Twice: once for what is running now, once for what a dispatch that
+      // was already in flight started while it was being waited for.
+      stopAllScripts()
       await ctx.dispatcher.idle()
+      stopAllScripts()
       try {
         await workspaces?.dispose?.()
       } catch (error) {
         warn(`workbench: releasing the workspace manager failed: ${error?.message ?? error}`)
       }
+      // The lease goes last: everything above is this process's own work, and
+      // a process that still holds the lease while it stops is a process
+      // another one waits for. From here on another host may take the store.
+      processLease?.stop()
+      processLease?.release()
       return { canceled, released: workspaces !== null }
     },
 
     dispatcherStatus,
 
+    /** Whether this process owns the store's background work, and who does when it does not. */
+    processInfo,
+
+    /**
+     * Keep the answer to "who owns this store" current: the holder renews, a
+     * process that stands by looks again, and the callbacks fire when that
+     * changes. `onHeld` is where a process that was standing by does what a
+     * booting owner does — recover, sweep, start dispatching.
+     */
+    startOwnership({ onHeld = null, onLost = null } = {}) {
+      processLease?.start({ onHeld, onLost })
+      return processInfo()
+    },
+
+    stopOwnership() {
+      processLease?.stop()
+    },
+
     startDispatcher({ intervalMs = dispatcherIntervalMs } = {}) {
+      // A dispatcher is the right to move work on its own, so it belongs to
+      // the process that owns the store and to no other.
+      assertWritable()
       ctx.dispatcher.start({ intervalMs })
       if (ctx.wakeTimer === null) {
         // Overdue review is a 48-hour fact, so checking once a minute is
         // already finer than it needs to be.
+        //
+        // The scheduled backup is looked for from the same timer, once an
+        // hour, and not for the first hour: a store that is opened and closed
+        // again and again has had its chance at boot.
+        let nextBackupCheckAt = Date.now() + BACKUP_CHECK_MS
         ctx.wakeTimer = setInterval(() => {
           try {
             ctx.sweepWakes()
@@ -558,6 +613,14 @@ export function createRunCommands(ctx) {
             ctx.tickTriggers()
           } catch (error) {
             warn(`workbench: trigger tick failed: ${error?.message ?? error}`)
+          }
+          if (Date.now() >= nextBackupCheckAt) {
+            nextBackupCheckAt = Date.now() + BACKUP_CHECK_MS
+            try {
+              ctx.autoBackup?.()
+            } catch (error) {
+              warn(`workbench: scheduled backup check failed: ${error?.message ?? error}`)
+            }
           }
         }, Math.max(60_000, intervalMs * 10))
         ctx.wakeTimer.unref?.()

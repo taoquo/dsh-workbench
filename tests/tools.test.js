@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerTools } from '../src/adapters/tools.js'
 import { withWorkbench, readyItem } from './fixtures.js'
+import { tempDir } from './helpers.js'
 
 const TOOL_NAMES = [
   'workbench_create_task',
@@ -363,7 +363,7 @@ test('workbench_record_verification records evidence without deciding the criter
 })
 
 test('file info reports size and time for files and directories, never content', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'wb-file-info-'))
+  const dir = tempDir('wb-file-info-')
   try {
     const file = join(dir, 'sample.mp4')
     await writeFile(file, Buffer.alloc(1234, 7))

@@ -1,14 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { request as httpRequest } from 'node:http'
-import { OWNER_COOKIE, apiJson, makeTask, makeWorkbench, startApi, stubConnection } from './helpers.js'
+import { OWNER_COOKIE, TEST_TOKEN, apiJson, makeTask, makeWorkbench, startApi, stubConnection } from './helpers.js'
 
 /** A GET with a `Host` header of the test's choosing; `fetch` always sends the real one. */
-function getWithHost(base, path, host) {
+function getWithHost(base, path, host, token = TEST_TOKEN) {
   const url = new URL(`${base}${path}`)
   return new Promise((resolve, reject) => {
     const req = httpRequest({
-      host: url.hostname, port: url.port, path: url.pathname + url.search, method: 'GET', headers: { host },
+      host: url.hostname,
+      port: url.port,
+      path: url.pathname + url.search,
+      method: 'GET',
+      headers: token === null ? { host } : { host, 'x-workbench-token': token },
     }, (res) => {
       let raw = ''
       res.setEncoding('utf8')
@@ -448,7 +452,22 @@ test('the webhook is the one write an unadmitted caller may make, and only with 
   }
 })
 
-test('without a connection service the fence is the loopback interface and the same-origin rule', async () => {
+test('without a connection service or a token of its own the API refuses everyone but the health check', async () => {
+  const wb = makeWorkbench()
+  const api = await startApi(wb.service, { token: null })
+  try {
+    const item = makeTask(wb.service)
+    const refused = await apiJson(api.base, `/queries/work-item?id=${item.id}`, { token: null })
+    assert.equal(refused.status, 503)
+    assert.equal(refused.body.error.code, 'UNAVAILABLE')
+    assert.equal((await apiJson(api.base, '/health', { token: null })).status, 200)
+  } finally {
+    await api.close()
+    wb.close()
+  }
+})
+
+test('without a connection service the fence is the loopback interface, the same-origin rule and the workbench token', async () => {
   await withApi(async ({ wb, api }) => {
     const item = makeTask(wb.service)
 
@@ -471,6 +490,43 @@ test('without a connection service the fence is the loopback interface and the s
       const ok = await getWithHost(api.base, `/queries/work-item?id=${item.id}`, host)
       assert.equal(ok.status, 200, host)
     }
+
+    // A command a stage ran in its worktree is a loopback client like any
+    // other. Without the token it reads nothing and changes nothing.
+    const noToken = await getWithHost(api.base, `/queries/work-item?id=${item.id}`, '127.0.0.1:3080', null)
+    assert.equal(noToken.status, 401)
+    assert.equal(noToken.body.error.code, 'TOKEN_REQUIRED')
+    const wrongToken = await apiJson(api.base, '/commands/transition', {
+      method: 'POST',
+      token: 'not-the-token',
+      body: { id: item.id, to: 'ready', expectedRevision: item.revision },
+    })
+    assert.equal(wrongToken.status, 401)
+    assert.equal(wrongToken.body.error.code, 'TOKEN_REQUIRED')
+    assert.equal(wb.service.getWorkItem(item.id).workItem.status, 'draft', 'the refused command changed nothing')
+    // A foreign host is refused before the token is even looked at.
+    const foreignNoToken = await getWithHost(api.base, '/queries/overview', 'workbench.example.com', null)
+    assert.equal(foreignNoToken.status, 403)
+
+    // The two routes a caller without the token may reach are unchanged: the
+    // health check, and a webhook that presents its trigger's own secret.
+    assert.equal((await apiJson(api.base, '/health', { token: null })).status, 200)
+    const guarded = wb.service.createTrigger(
+      { name: 'guarded', kind: 'webhook', template: TRIGGER_TEMPLATE, secret: '{{SECRET_8k9ddq7v}}' }, 'human:local',
+    )
+    const noSecret = await apiJson(api.base, '/hooks/trigger', {
+      method: 'POST', token: null, body: { id: guarded.id },
+    })
+    assert.equal(noSecret.status, 401)
+    assert.equal(noSecret.body.error.code, 'UNAUTHORIZED')
+    const fired = await apiJson(api.base, '/hooks/trigger', {
+      method: 'POST',
+      token: null,
+      headers: { 'x-workbench-trigger-secret': '{{SECRET_8k9ddq7v}}' },
+      body: { id: guarded.id },
+    })
+    assert.equal(fired.status, 200, JSON.stringify(fired.body))
+    assert.equal(fired.body.value.source, 'webhook')
 
     // The old header rule still applies here, and still cannot certify a criterion.
     const asAgent = await apiJson(api.base, '/commands/verify-criterion', {

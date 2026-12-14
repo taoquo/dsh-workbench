@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nowIso } from '../domain/ids.js'
-import { isStatus, nextStatuses } from '../domain/state-machine.js'
+import { completionGate, isStatus, nextStatuses } from '../domain/state-machine.js'
 import { notFound, validation } from '../domain/errors.js'
 import { WAITING_STATUSES, bounded, requireId } from './validators.js'
 import { LIVE_RUN_STATUSES } from './read-model.js'
@@ -353,8 +353,33 @@ export function createQueries(ctx) {
    * A task with its read model attached. A list passes the model built for
    * the whole page; a single task gets its own.
    */
+  /**
+   * Whether a task could be completed right now, and what is missing when it
+   * could not. This is the completion gate itself — every required criterion
+   * passed by a person, and the primary deliverable accepted — so a surface
+   * that offers "completed" and the command that refuses it cannot disagree.
+   *
+   * @returns {{ok: boolean, reason: string | null, unmet: number}}
+   */
+  function completionFor(item, model) {
+    const gate = completionGate(item)
+    if (!gate.ok) {
+      return { ok: false, reason: gate.reason ?? 'unverified_criteria', unmet: gate.unmet.length }
+    }
+    const primary = model.primaries.get(item.id) ?? null
+    if (primary !== null && primary.reviewStatus !== 'accepted') {
+      return { ok: false, reason: 'deliverable_not_accepted', unmet: 0 }
+    }
+    return { ok: true, reason: null, unmet: 0 }
+  }
+
   function decorate(item, model = readModel([item])) {
-    return { ...item, waiting: waitingFor(item, model), nextStep: nextStepFor(item, model) }
+    return {
+      ...item,
+      waiting: waitingFor(item, model),
+      nextStep: nextStepFor(item, model),
+      completion: completionFor(item, model),
+    }
   }
 
   /**
@@ -632,6 +657,7 @@ export function createQueries(ctx) {
         // header, Focus and every other surface that shows the task.
         waiting: waitingFor(item, model),
         nextStep: nextStepFor(item, model),
+        completion: completionFor(item, model),
         dependencies: repo.listDependencies(id).map((row) => ({
           id: row.depends_on_id,
           title: row.title,

@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { minimalEnv, runScript, stopAllScripts, SCRIPT_LIMITS } from '../src/application/scripts.js'
+import { tempDir,  makeWorkbench } from './helpers.js'
 
 // The shell, the signals and `env` are POSIX; the workbench only guarantees
 // macOS and Linux for this path.
@@ -36,7 +37,7 @@ async function withEnv(values, run) {
 }
 
 async function inTempDir(run) {
-  const dir = await mkdtemp(join(tmpdir(), 'wb-scripts-'))
+  const dir = tempDir('wb-scripts-')
   try {
     return await run(dir)
   } finally {
@@ -445,6 +446,29 @@ test('stopAllScripts ends a running script and what it started', { skip: posix.s
     const { result } = await within(script, 8000)
     assert.deepEqual(result, { code: null, signal: 'SIGTERM', timedOut: false, durationMs: result.durationMs })
     assert.equal(await waitFor(() => !alive(pid), 3000), true, 'the background process is still running')
+  })
+})
+
+test('unloading the workbench ends a script that is still running', { skip: posix.skip }, async () => {
+  await inTempDir(async (dir) => {
+    const workbench = makeWorkbench()
+    try {
+      const script = run({
+        command: 'sleep 30 & echo $! > pid; echo started; wait',
+        cwd: dir,
+        env: minimalEnv({ worktree: dir }),
+        timeoutMs: 30_000,
+      })
+      const wrote = await waitFor(() => { try { return existsSync(join(dir, 'pid')) } catch { return false } }, 3000)
+      assert.equal(wrote, true, 'the script never started')
+      const pid = await pidIn(dir)
+      await workbench.service.shutdown()
+      const { result } = await within(script, 8000)
+      assert.deepEqual(result, { code: null, signal: 'SIGTERM', timedOut: false, durationMs: result.durationMs })
+      assert.equal(await waitFor(() => !alive(pid), 3000), true, 'the background process is still running')
+    } finally {
+      workbench.close()
+    }
   })
 })
 

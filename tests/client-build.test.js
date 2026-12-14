@@ -7,13 +7,13 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import os from 'node:os'
 
 import { SOURCES, render, check } from '../scripts/build-client.mjs'
+import { tempDir } from './helpers.js'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const committed = readFileSync(path.join(root, 'client.js'), 'utf8')
@@ -39,7 +39,7 @@ test('npm run check:client passes, and fails on a stale bundle', () => {
 
   // A bundle that no longer matches its sources must exit non-zero, and say
   // where it diverged. The scratch copy keeps the committed file untouched.
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wb-client-'))
+  const dir = tempDir('wb-client-')
   try {
     const stale = path.join(dir, 'client.js')
     writeFileSync(stale, committed.replace('const NS = ', 'const NS =  '))
@@ -54,7 +54,7 @@ test('npm run check:client passes, and fails on a stale bundle', () => {
 function spawnCheck(script, bundle) {
   // `--check` always compares against <root>/client.js, so point the script at
   // a scratch root that has the same layout.
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wb-client-root-'))
+  const dir = tempDir('wb-client-root-')
   try {
     execFileSync('cp', ['-R', path.join(root, 'client'), dir])
     execFileSync('cp', [bundle, path.join(dir, 'client.js')])

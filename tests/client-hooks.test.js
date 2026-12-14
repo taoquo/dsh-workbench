@@ -1,248 +1,17 @@
-// Behavioural half of the frontend guards. `client.js` is one 18k-line closure,
-// so the shape assertions in tests/client-defects.test.js cannot see what the
-// three shared hooks actually do. This file evaluates the same bundle with a
-// stub host, a fake DOM and controllable timers, then drives the hooks through
-// a minimal React of its own (state, refs, effects, callbacks, memos) — enough
-// to prove the two contracts that a static assertion cannot: a slow poll never
-// overwrites a newer answer, and a dialog gives focus back when it closes.
+// Behavioural half of the frontend guards. The shape assertions in
+// tests/client-defects.test.js cannot see what the shared hooks actually do, so
+// this file drives them through the harness in client-harness.js: the same
+// bundle, evaluated with a stub host, a fake DOM and controllable timers, under
+// a minimal React. Enough to prove the contracts a static assertion cannot: a
+// slow poll never overwrites a newer answer, a dialog gives focus back when it
+// closes, and the board and the room share one read per tick.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { advance, drain, loadInternals, makeNode, resetTime, root, timers } from './client-harness.js'
 
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const source = readFileSync(path.join(root, 'client.js'), 'utf8')
-
-// ── controllable time ────────────────────────────────────────────────────────
-// The hooks reach for the global timers; the fake ones below record them so a
-// test can advance the clock instead of waiting.
-const realSetImmediate = globalThis.setImmediate
-let clock = 0
-let nextTimer = 1
-const timers = new Map()
-
-globalThis.setTimeout = (fn, ms = 0, ...args) => {
-  const id = nextTimer += 1
-  timers.set(id, { fn, at: clock + ms, args })
-  return id
-}
-globalThis.clearTimeout = (id) => { timers.delete(id) }
-globalThis.setInterval = (fn, ms = 0, ...args) => {
-  const id = nextTimer += 1
-  timers.set(id, { fn, at: clock + ms, every: ms, args })
-  return id
-}
-globalThis.clearInterval = (id) => { timers.delete(id) }
-
-function resetTime() {
-  timers.clear()
-  clock = 0
-}
-
-function advance(ms) {
-  const target = clock + ms
-  for (;;) {
-    let due = null
-    for (const [id, timer] of timers) {
-      if (timer.at > target) continue
-      if (due === null || timer.at < due.timer.at || (timer.at === due.timer.at && id < due.id)) due = { id, timer }
-    }
-    if (due === null) break
-    clock = due.timer.at
-    if (due.timer.every === undefined) timers.delete(due.id)
-    else due.timer.at += due.timer.every
-    due.timer.fn(...due.timer.args)
-  }
-  clock = target
-}
-
-// Every pending promise chain in the hooks is a microtask; one macrotask turn
-// is enough to drain all of them.
-const drain = () => new Promise((resolve) => { realSetImmediate(resolve) })
-
-// ── a DOM with only what the hooks touch ─────────────────────────────────────
-function makeNode(doc, name) {
-  const node = {
-    name,
-    isConnected: true,
-    focused: 0,
-    focus() { node.focused += 1; doc.activeElement = node },
-    contains(other) { return other === node },
-    querySelector() { return null },
-    querySelectorAll() { return [] },
-  }
-  return node
-}
-
-function makeDocument() {
-  const listeners = new Map()
-  const bySelector = new Map()
-  const doc = {
-    visibilityState: 'visible',
-    activeElement: null,
-    layers: [],
-    body: null,
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, new Set())
-      listeners.get(type).add(fn)
-    },
-    removeEventListener(type, fn) { listeners.get(type)?.delete(fn) },
-    dispatch(type, event) {
-      for (const fn of [...(listeners.get(type) ?? [])]) fn(event)
-    },
-    listenerCount(type) { return listeners.get(type)?.size ?? 0 },
-    querySelector(selector) { return bySelector.get(selector) ?? null },
-    querySelectorAll(selector) { return selector === '.wb-modal-backdrop' ? [...doc.layers] : [] },
-    createElement: () => ({ style: {}, appendChild() {}, remove() {}, setAttribute() {}, addEventListener() {} }),
-    head: { appendChild() {} },
-    documentElement: { lang: 'zh-CN' },
-  }
-  doc.body = makeNode(doc, 'body')
-  doc.activeElement = doc.body
-  const node = (selector, name = selector) => {
-    const made = makeNode(doc, name)
-    bySelector.set(selector, made)
-    return made
-  }
-  return { doc, node }
-}
-
-// ── a React with only the hooks this bundle uses ─────────────────────────────
-function createReact() {
-  let current = null
-  let index = 0
-  const sameDeps = (a, b) => a === undefined || b === undefined
-    || (a.length === b.length && a.every((value, at) => Object.is(value, b[at])))
-
-  const react = {
-    createElement: (type, props, ...children) => ({
-      type,
-      key: props?.key ?? null,
-      props: {
-        ...(props ?? {}),
-        children: children.flat(Infinity)
-          .filter((child) => child !== null && child !== undefined && child !== false),
-      },
-    }),
-    useState(initial) {
-      const slot = current.slots[index]
-        ?? (current.slots[index] = { value: typeof initial === 'function' ? initial() : initial })
-      index += 1
-      const owner = current
-      const set = (next) => {
-        slot.value = typeof next === 'function' ? next(slot.value) : next
-        owner.dirty = true
-      }
-      return [slot.value, set]
-    },
-    useRef(initial) {
-      const slot = current.slots[index] ?? (current.slots[index] = { current: initial })
-      index += 1
-      return slot
-    },
-    useCallback(fn, deps) {
-      const slot = current.slots[index]
-      if (slot === undefined || !sameDeps(slot.deps, deps)) {
-        current.slots[index] = { value: fn, deps }
-        index += 1
-        return fn
-      }
-      index += 1
-      return slot.value
-    },
-    useMemo(fn, deps) {
-      const slot = current.slots[index]
-      if (slot === undefined || !sameDeps(slot.deps, deps)) {
-        current.slots[index] = { value: fn(), deps }
-        index += 1
-        return current.slots[index - 1].value
-      }
-      index += 1
-      return slot.value
-    },
-    useEffect(fn, deps) {
-      const slot = current.slots[index]
-      if (slot === undefined || !sameDeps(slot.deps, deps)) {
-        const next = { fn, deps, cleanup: slot?.cleanup ?? null }
-        current.slots[index] = next
-        current.effects.push(next)
-      }
-      index += 1
-    },
-  }
-  react.useLayoutEffect = react.useEffect
-
-  // One component instance: render, run the effects it queued, and render
-  // again while an effect wrote state (bounded, so a runaway loop fails here
-  // instead of hanging the suite).
-  function mount(Component, props = {}) {
-    const instance = { slots: [], effects: [], dirty: false, renders: 0, output: null }
-    instance.render = () => {
-      for (let pass = 0; pass < 20; pass += 1) {
-        instance.dirty = false
-        instance.renders += 1
-        instance.effects = []
-        current = instance
-        index = 0
-        instance.output = Component(props)
-        current = null
-        const queued = instance.effects
-        for (const effect of queued) {
-          if (typeof effect.cleanup === 'function') effect.cleanup()
-          const cleanup = effect.fn()
-          effect.cleanup = typeof cleanup === 'function' ? cleanup : null
-        }
-        if (!instance.dirty) break
-      }
-      return instance.output
-    }
-    instance.unmount = () => {
-      for (const slot of instance.slots) {
-        if (slot !== null && slot !== undefined && typeof slot.cleanup === 'function') {
-          slot.cleanup()
-          slot.cleanup = null
-        }
-      }
-    }
-    instance.render()
-    return instance
-  }
-
-  return { react, mount }
-}
-
-// ── the bundle, evaluated the way the host evaluates it ──────────────────────
-function loadInternals(extra = []) {
-  const names = ['useRequestSeq', 'usePolling', 'useDialog', 'useWorkbenchData', ...extra]
-  const patched = source.replace(
-    '    return { inject, apply }',
-    `    return { inject, apply, __internals: { ${names.join(', ')} } }`,
-  )
-  assert.notEqual(patched, source, 'the bundle still ends with `return { inject, apply }`')
-
-  const { doc, node } = makeDocument()
-  const { react, mount } = createReact()
-  const specs = []
-  const storage = { getItem: () => null, setItem() {}, removeItem() {} }
-  globalThis.window = {
-    __ModuleLoader__: { load: (spec) => specs.push(spec) },
-    addEventListener() {},
-    removeEventListener() {},
-    localStorage: storage,
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-  }
-  globalThis.document = doc
-  globalThis.localStorage = storage
-  globalThis.self = globalThis
-
-  // eslint-disable-next-line no-new-func -- the bundle is a browser script, not a module
-  new Function(patched)()
-  assert.equal(specs.length, 1, 'bundle registers exactly one module')
-  const module = specs[0].factory((name) => (name === 'react' ? react : {}))
-  return { ...module.__internals, react, mount, doc, node }
-}
 
 // ── useRequestSeq / usePolling ───────────────────────────────────────────────
 test('useRequestSeq: only the newest ticket is current', () => {
@@ -262,14 +31,17 @@ test('useRequestSeq: only the newest ticket is current', () => {
   assert.equal(take().ticket, 3)
 })
 
-test('usePolling: a slow tick cannot overwrite a newer answer', async () => {
+test('usePolling: a tick does not stack on one that has not answered, and a slow answer cannot overwrite a newer one', async () => {
   resetTime()
-  const { usePolling, react, mount } = loadInternals()
+  const { usePolling, useRequestSeq, react, mount } = loadInternals()
   const written = []
   let releaseSlow = null
   let asked = 0
+  let take = null
   const instance = mount(() => {
     const [value, setValue] = react.useState('initial')
+    const nextTicket = useRequestSeq()
+    take = nextTicket
     usePolling(async () => {
       asked += 1
       const mine = asked
@@ -277,7 +49,7 @@ test('usePolling: a slow tick cannot overwrite a newer answer', async () => {
       // Deliberately does not look at the guard: the hook has to refuse the
       // stale write on its own.
       return () => { written.push(mine); setValue(`answer-${mine}`) }
-    }, 100)
+    }, 100, true, nextTicket)
     return value
   })
 
@@ -286,12 +58,19 @@ test('usePolling: a slow tick cannot overwrite a newer answer', async () => {
   assert.equal(asked, 1, 'the first tick asked')
   advance(100)
   await drain()
-  assert.deepEqual(written, [2], 'the newer answer was written')
-  assert.equal(instance.render(), 'answer-2')
+  assert.equal(asked, 1, 'the second tick waits for the first answer instead of stacking on it')
+  assert.deepEqual(written, [])
 
+  // A newer ticket — a manual refresh — makes the slow answer stale.
+  take()
   releaseSlow()
   await drain()
-  assert.deepEqual(written, [2], 'the slow first answer was dropped')
+  assert.deepEqual(written, [], 'the slow answer was dropped')
+
+  advance(100)
+  await drain()
+  assert.equal(asked, 2, 'the next tick asks again once the first has settled')
+  assert.deepEqual(written, [2], 'the newer answer was written')
   assert.equal(instance.render(), 'answer-2')
   instance.unmount()
 })
@@ -614,4 +393,234 @@ test('the room renders one tab, and every tab builds from the context it is give
   }
   assert.equal(seen.size, 5, 'all five tabs were opened')
   instance.unmount()
+})
+
+// ── the shared run store ─────────────────────────────────────────────────────
+test('useRunDetail: one run is one request per tick however many panels show it', async () => {
+  resetTime()
+  const { createRunStore, mount } = loadInternals(['createRunStore'])
+  const reads = []
+  const store = createRunStore(async (runId) => {
+    reads.push(runId)
+    return {
+      run: { id: runId, status: 'running' },
+      stages: [{ id: 's1', stageId: 'reproduce', status: 'running' }],
+    }
+  })
+  const use = (live) => mount(() => store.useRunDetail('run_1', 3, live))
+  const stages = use(true) // the stage chips
+  const phase = use(true) // the phase chips
+  await drain()
+  assert.deepEqual(reads, ['run_1'], 'two panels shared the first read')
+  const payload = stages.render()
+  assert.equal(payload.run.status, 'running')
+  assert.equal(phase.render(), payload, 'both panels see the same payload')
+
+  advance(2000)
+  await drain()
+  assert.deepEqual(reads, ['run_1', 'run_1'], 'one tick is one request')
+
+  advance(2000)
+  await drain()
+  assert.equal(reads.length, 3)
+  assert.equal(store.size(), 1)
+
+  stages.unmount()
+  phase.unmount()
+  advance(0)
+  assert.equal(store.size(), 0, 'nothing is remembered for a run nobody shows')
+  advance(10000)
+  await drain()
+  assert.equal(reads.length, 3, 'and nothing keeps asking')
+})
+
+test('useRunDetail: a run that is not live is read once per revision, and a failed read is tried again', async () => {
+  resetTime()
+  const { createRunStore, mount } = loadInternals(['createRunStore'])
+  let reads = 0
+  let fail = false
+  const store = createRunStore(async (runId) => {
+    reads += 1
+    if (fail) throw new Error('host is down')
+    return { run: { id: runId, status: 'completed' }, stages: [] }
+  })
+  let revision = 1
+  const panel = mount(() => store.useRunDetail('run_2', revision, false))
+  await drain()
+  assert.equal(reads, 1)
+  assert.equal(panel.render().run.status, 'completed')
+  advance(10000)
+  await drain()
+  assert.equal(reads, 1, 'a finished run is not polled')
+
+  fail = true
+  revision = 2
+  panel.render()
+  await drain()
+  assert.equal(reads, 2, 'a new revision asks again')
+  assert.equal(panel.render().run.status, 'completed', 'a failed read keeps what was shown')
+
+  fail = false
+  revision = 3
+  panel.render()
+  await drain()
+  assert.equal(reads, 3)
+  assert.equal(panel.render().run.status, 'completed')
+  panel.unmount()
+  advance(0)
+  assert.equal(store.size(), 0)
+})
+
+// ── refusals say what they were refused for ──────────────────────────────────
+test('conflictNotice: a conflict says which kind of conflict it is', () => {
+  const { conflictNotice, statusLabel, zh, en } = loadInternals(['conflictNotice', 'statusLabel', 'zh', 'en'])
+  const t = (key) => {
+    assert.ok(key in zh && key in en, `both dictionaries have ${key}`)
+    return en[key]
+  }
+  const stale = {
+    code: 'CONFLICT',
+    message: 'work item was modified by another command',
+    details: { expectedRevision: 3, actualRevision: 4 },
+  }
+  const gate = {
+    code: 'CONFLICT',
+    message: 'required acceptance criteria are not verified',
+    details: { reason: 'unverified_criteria', unmet: [{ index: 0 }, { index: 1 }] },
+  }
+  const deliverable = {
+    code: 'CONFLICT',
+    message: 'the primary deliverable is not accepted',
+    details: { reason: 'deliverable_not_accepted', artifactId: 'art_1', status: 'pending' },
+  }
+  const closed = {
+    code: 'CONFLICT',
+    message: 'the task is closed; its deliverable can no longer be accepted',
+    details: { reason: 'task_closed', status: 'completed' },
+  }
+  assert.equal(conflictNotice(stale, t).text, en.conflict)
+  assert.equal(conflictNotice(gate, t).text, en.conflictCriteria.replace('{count}', '2'))
+  assert.equal(
+    conflictNotice({ ...gate, details: { ...gate.details, unmet: [{ index: 0 }] } }, t).text,
+    en.conflictCriteriaOne,
+  )
+  assert.equal(
+    conflictNotice({ code: 'CONFLICT', message: 'x', details: { reason: 'no_acceptance_criteria', unmet: [] } }, t).text,
+    en.conflictNoCriteria,
+  )
+  assert.equal(conflictNotice(deliverable, t).text, en.conflictDeliverable)
+  const closedNotice = conflictNotice(closed, t)
+  assert.equal(closedNotice.text, en.conflictTaskClosed.replace('{status}', statusLabel('completed', t)))
+  assert.equal(closedNotice.tone, 'error')
+  assert.equal(conflictNotice({ code: 'CONFLICT', message: 'dependency would create a cycle' }, t).text, en.planCycleHint)
+  // The four refusals the review found all read differently from one another.
+  const texts = new Set([stale, gate, deliverable, closed].map((error) => conflictNotice(error, t).text))
+  assert.equal(texts.size, 4)
+  // Anything else keeps the server's own words for the tooltip.
+  const other = conflictNotice({
+    code: 'CONFLICT', message: 'only a blocked run can be retried', details: { status: 'running' },
+  }, t)
+  assert.equal(other.text, en.conflictRefused)
+  assert.equal(other.detail, 'only a blocked run can be retried')
+  assert.equal(other.tone, 'error')
+})
+
+test('completionBlockText: the board says what is missing before it offers "completed"', () => {
+  const { completionBlockText, zh, en } = loadInternals(['completionBlockText', 'zh', 'en'])
+  const t = (key) => {
+    assert.ok(key in zh && key in en, `both dictionaries have ${key}`)
+    return en[key]
+  }
+  assert.equal(completionBlockText({ ok: true, reason: null, unmet: 0 }, t), '')
+  assert.equal(completionBlockText(null, t), '')
+  assert.equal(
+    completionBlockText({ ok: false, reason: 'no_acceptance_criteria', unmet: 0 }, t),
+    en.completeBlockedNoCriteria,
+  )
+  assert.equal(
+    completionBlockText({ ok: false, reason: 'deliverable_not_accepted', unmet: 0 }, t),
+    en.completeBlockedDeliverable,
+  )
+  assert.equal(completionBlockText({ ok: false, reason: 'unverified_criteria', unmet: 1 }, t), en.completeBlockedOne)
+  assert.equal(
+    completionBlockText({ ok: false, reason: 'unverified_criteria', unmet: 3 }, t),
+    en.completeBlocked.replace('{count}', '3'),
+  )
+})
+
+// ── the board's cards share the room's run reads ─────────────────────────────
+test('useRunSummaries: the board and the room share one read per tick, and a finished run is read once', async () => {
+  resetTime()
+  const { createRunStore, mount } = loadInternals(['createRunStore'])
+  const reads = []
+  const store = createRunStore(async (runId) => {
+    reads.push(runId)
+    return { run: { id: runId, status: 'running' }, stages: [] }
+  })
+  let ids = ['run_1', 'run_2']
+  let liveIds = ['run_1']
+  const board = mount(() => store.useRunSummaries(ids, liveIds))
+  const panel = mount(() => store.useRunDetail('run_1', 1, true))
+  await drain()
+  assert.deepEqual(reads, ['run_1', 'run_2'], 'each run is read once, though two places show run_1')
+  assert.deepEqual(Object.keys(board.render()).sort(), ['run_1', 'run_2'])
+
+  advance(2000)
+  await drain()
+  assert.equal(reads.filter((id) => id === 'run_1').length, 2, 'the live run is read once per tick')
+  assert.equal(reads.filter((id) => id === 'run_2').length, 1, 'the finished run is not polled')
+
+  // run_1's task leaves in_progress and the room closes: the board re-reads
+  // once for the final state, and then nothing is polled.
+  panel.unmount()
+  liveIds = []
+  board.render()
+  await drain()
+  assert.equal(reads.filter((id) => id === 'run_1').length, 3, 'the flip re-reads once')
+  advance(10000)
+  await drain()
+  assert.equal(reads.length, 4)
+
+  board.unmount()
+  advance(0)
+  assert.equal(store.size(), 0)
+})
+
+// ── waiting reasons are said in the reader's language ────────────────────────
+test('transitionReasonText: every fixed reason the server writes is translated', () => {
+  const { transitionReasonText } = loadInternals(['transitionReasonText'])
+  const t = (key) => key
+  const cases = [
+    ['run finished; every criterion needs a human verdict', 'event_reason_run_finished'],
+    ['stage implement failed: exit code 2', 'event_reason_stage_failed'],
+    ['approval apr_1 pending for publish', 'event_reason_approval_pending'],
+    ['setup script timed out after 120000 ms', 'event_reason_setup_timeout'],
+    ['setup script failed with exit code 1', 'event_reason_setup_failed'],
+    ['paused by you', 'event_reason_paused'],
+    ['run canceled', 'event_reason_run_canceled'],
+    ['blocked from Workbench UI', 'event_reason_blocked_ui'],
+    ['approval resolved; run resumed', 'event_reason_approval_resolved'],
+    ['workspace scope requires an explicit read-only mount', 'workspaceScopeBlockedShort'],
+  ]
+  for (const [reason, key] of cases) {
+    assert.equal(transitionReasonText(reason, t), key, reason)
+  }
+  // A note a person or a model wrote is not a fixed sentence: it stays as written.
+  assert.equal(transitionReasonText('wait for the vendor to reply', t), '')
+
+  // The server still writes exactly these; a changed sentence fails here, so
+  // the mapping cannot silently fall behind.
+  const runs = readFileSync(path.join(root, 'src/application/runs.js'), 'utf8')
+  const literals = [
+    'run finished; every criterion needs a human verdict',
+    'stage ${assignment.stageId} failed: ${message}',
+    'approval ${approval.id} pending for ${action.type}',
+    'setup script timed out after ${prepared.setup.durationMs} ms',
+    'setup script failed with exit code ${prepared.setup.code ?? prepared.setup.signal}',
+    'paused by you',
+    'run canceled',
+  ]
+  for (const literal of literals) {
+    assert.ok(runs.includes(literal), `runs.js still writes: ${literal}`)
+  }
 })

@@ -10,7 +10,7 @@
 import { join } from 'node:path'
 import { transaction } from '../../persistence/db.js'
 import { nowIso } from '../../domain/ids.js'
-import { completionGate } from '../../domain/state-machine.js'
+import { completionGate, isClosedStatus } from '../../domain/state-machine.js'
 import { conflict, notFound, validation } from '../../domain/errors.js'
 import { base64Body, bounded, oneOf, requireId, requireString } from '../validators.js'
 import { commentsInstruction, foldCommentsIntoNote } from '../review-comments.js'
@@ -36,7 +36,7 @@ import { createCommand } from '../command.js'
 export function createDeliverableCommands(ctx) {
   const {
     db, warn, autoReviewOnFinish, maxAttachmentBytes, repo, ro, artifacts, attachmentsBase,
-    actorOf, assertNoLiveRun, requireHuman, load, primaryArtifact, runtimeFor
+    actorOf, assertNoLiveRun, requireHuman, load, primaryArtifact, runtimeFor, assertWritable
   } = ctx
   const command = createCommand(ctx)
 
@@ -292,6 +292,7 @@ export function createDeliverableCommands(ctx) {
 
   return {
     autoReview(input = {}, actor) {
+      assertWritable()
       return runAutoReview(input, actor)
     },
 
@@ -327,6 +328,21 @@ export function createDeliverableCommands(ctx) {
           artifactId,
           role: artifact.role,
           primaryArtifactId: primary?.id ?? null,
+        })
+      }
+      // A closed task has had its decision: its delivery is committed or
+      // abandoned, and whoever depended on it has been told. Accepting now
+      // would queue another commit and release dependents a second time, so
+      // the only acceptance a closed task takes is one it already has.
+      const owner = artifact.workItemId === null ? null : load(artifact.workItemId)
+      if (owner !== null && isClosedStatus(owner.status)) {
+        if (artifact.reviewStatus === 'accepted') {
+          return {
+            artifact, workItem: null, completed: false, comments: [], commitQueued: false, alreadyAccepted: true,
+          }
+        }
+        conflict('the task is closed; its deliverable can no longer be accepted', {
+          reason: 'task_closed', status: owner.status, artifactId,
         })
       }
       const reviewed = ro.reviewArtifact(artifactId, { status: 'accepted', note, by: actorOf(actor) })
@@ -589,6 +605,7 @@ export function createDeliverableCommands(ctx) {
      * stay; what a stage could have read is gone. Called at boot.
      */
     sweepAttachments() {
+      assertWritable()
       return sweepAttachmentDirs(attachmentsBase, new Set(ro.listClosedItemIds()))
     },
 

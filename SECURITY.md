@@ -50,7 +50,7 @@ migrations, the browser client, and the method pack.
 ## Known boundaries
 
 These are design limits rather than open bugs; they are listed in
-[README.md](README.md) § Known limits and [docs/RELEASE.md](docs/RELEASE.md) §6.
+[README.md](README.md) § Known limits and [docs/RELEASE.md](docs/RELEASE.md) §7.
 
 - Authentication is the host's. The workbench does not issue tokens.
 - A stage is one model turn with an allowlist. Isolation is a git worktree plus

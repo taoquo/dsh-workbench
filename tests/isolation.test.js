@@ -8,10 +8,10 @@ import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync } from 'node:fs'
 import { resolveConfig } from '../src/config.js'
 import { readyItem, withWorkbench } from './fixtures.js'
+import { tempDir } from './helpers.js'
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const outside = (path) => !resolve(path).startsWith(packageRoot + '/') && resolve(path) !== packageRoot
@@ -83,8 +83,8 @@ test('an explicit rootPath or workspaceRoot decides where a stage starts', () =>
 })
 
 test('a stage works in the workspace root, and the store is off limits', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-store-'))
-  const work = mkdtempSync(join(tmpdir(), 'dsh-work-'))
+  const dir = tempDir('dsh-store-')
+  const work = tempDir('dsh-work-')
   const storeDir = join(dir, 'workbench')
   mkdirSync(storeDir, { recursive: true })
   try {

@@ -15,15 +15,65 @@
       return error?.code === 'PANEL_UNAUTHENTICATED'
     }
 
+    // A host with no connection service cannot tell this page from any other
+    // process on this machine, so there the API asks for a token of its own
+    // (see `identify` in src/adapters/http.js). It is kept in this browser and
+    // sent with every call. The API answers 401 TOKEN_REQUIRED when it has none
+    // or the wrong one; the page asks for it and nothing else can load until
+    // it is given.
+    const TOKEN_KEY = 'workbench.api-token'
+    const TOKEN_HEADER = 'x-workbench-token'
+
+    // Private mode can refuse localStorage; the token then lasts for this page.
+    let memoryToken = null
+
+    function readToken() {
+      if (memoryToken !== null) return memoryToken
+      try {
+        const stored = window.localStorage.getItem(TOKEN_KEY)
+        return stored === null || stored === '' ? null : stored
+      } catch {
+        return null
+      }
+    }
+
+    function rememberToken(token) {
+      memoryToken = token
+      try {
+        if (token === null) window.localStorage.removeItem(TOKEN_KEY)
+        else window.localStorage.setItem(TOKEN_KEY, token)
+      } catch { /* private mode */ }
+    }
+
+    /** `needed`: the API wants a token. `rejected`: it refused the one it was given. */
+    let tokenState = { needed: false, rejected: false }
+    const tokenWatchers = new Set()
+
+    function announceToken(next) {
+      if (next.needed === tokenState.needed && next.rejected === tokenState.rejected) return
+      tokenState = next
+      for (const watcher of tokenWatchers) watcher(tokenState)
+    }
+
+    /** Watch the token state; the watcher is called now and on every change. */
+    function watchToken(watcher) {
+      tokenWatchers.add(watcher)
+      watcher(tokenState)
+      return () => { tokenWatchers.delete(watcher) }
+    }
+
+    function isTokenError(error) {
+      return error?.code === 'TOKEN_REQUIRED'
+    }
+
     async function call(path, body) {
+      const presented = readToken()
+      const headers = {}
+      if (body !== undefined) headers['content-type'] = 'application/json'
+      if (presented !== null) headers[TOKEN_HEADER] = presented
       const init = body === undefined
-        ? { method: 'GET', credentials: 'same-origin' }
-        : {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          }
+        ? { method: 'GET', credentials: 'same-origin', headers }
+        : { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }
       let response
       try {
         response = await fetch(`${API}${path}`, init)
@@ -45,8 +95,15 @@
       }
       if (response.status === 401 || response.status === 403) {
         const error = new Error(parsed?.error?.message ?? `${path} returned ${response.status}`)
-        error.code = 'PANEL_UNAUTHENTICATED'
         error.status = response.status
+        if (parsed?.error?.code === 'TOKEN_REQUIRED') {
+          error.code = 'TOKEN_REQUIRED'
+          // A refusal that arrives after the token was changed is about the
+          // old one: the dialog the user is looking at must not be reopened.
+          if (presented === readToken()) announceToken({ needed: true, rejected: presented !== null })
+          throw error
+        }
+        error.code = 'PANEL_UNAUTHENTICATED'
         throw error
       }
       if (parsed?.ok !== true) {
@@ -70,6 +127,7 @@
       },
       workItem: (id) => call(`/queries/work-item?id=${encodeURIComponent(id)}`),
       settings: () => call('/queries/settings'),
+      backups: () => call('/queries/backups'),
       run: (id) => call(`/queries/run?id=${encodeURIComponent(id)}`),
       activity: (runId, after = 0, limit = 200) => call(
         `/queries/activity?runId=${encodeURIComponent(runId)}&after=${after}&limit=${limit}`,

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>workbench — turn one round of agent chat into work you can accept</title>
+<meta name="description" content="DSH Workbench turns one round of agent chat into work you can accept: acceptance criteria set before the work starts, one store behind three front ends, and decisions that only a person can make.">
+<meta name="theme-color" content="#F6F0EA">
+<link rel="icon" href="assets/workbench-mark.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-256.png" sizes="256x256" type="image/png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="canonical" href="https://workbench.taoquo.com/">
+<link rel="alternate" hreflang="en" href="https://workbench.taoquo.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://workbench.taoquo.com/index-zh">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="workbench">
+<meta property="og:title" content="workbench — turn one round of agent chat into work you can accept">
+<meta property="og:description" content="Acceptance criteria set before the work starts, one store behind three front ends, and decisions that only a person can make.">
+<meta property="og:url" content="https://workbench.taoquo.com/">
+<meta property="og:image" content="https://workbench.taoquo.com/assets/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The workbench mark and wordmark on paper, with the line: Turn one round of agent chat into work you can accept.">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_Hans">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="topbar">
+  <a class="brandline" href="https://taoquo.com/">taoquo.com</a>
+  <nav class="lang-switch" aria-label="Elsewhere">
+    <a class="repo" href="https://github.com/taoquo/dsh-workbench" aria-label="GitHub">
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+    </a>
+    <a href="index.html" class="active" aria-current="page" lang="en">EN</a>
+    <a href="index-zh.html" hreflang="zh-Hans" lang="zh-Hans">中</a>
+  </nav>
+</div>
+
+<main class="page" id="main">
+  <header class="hero">
+    <img class="hero-mark" src="assets/workbench-mark.svg?v=1" alt="" width="72" height="72">
+    <p class="eyebrow">Plugin · 2026</p>
+    <h1 class="wordmark">workbench</h1>
+    <p class="tagline">Turn one round of agent chat into work you can accept.</p>
+    <p class="status">0.2.1 · DSH 0.2.2-rc.5</p>
+  </header>
+
+  <section class="block" id="evidence">
+    <p class="eyebrow"><span class="n">01</span>Evidence</p>
+    <h2 class="block-title">The Evidence page</h2>
+    <figure class="fig">
+      <div class="fig-frame">
+        <img src="assets/workbench-evidence-light.webp?v=1" alt="The workbench panel on a task's Evidence page: three acceptance criteria, two marked passed with a note each and one still to verify, above the verification record." width="1160" height="1286">
+      </div>
+      <figcaption class="fig-cap">Fig. 1 — One task's acceptance criteria, verdicts and verification record. The panel follows the host's theme; this is the host's light theme.</figcaption>
+    </figure>
+    <figure class="fig">
+      <div class="fig-frame">
+        <img src="assets/workbench-evidence-dark.webp?v=1" alt="The same page in the host's dark theme." width="1160" height="1286" loading="lazy">
+      </div>
+      <figcaption class="fig-cap">Fig. 2 — The same page when the host is dark.</figcaption>
+    </figure>
+  </section>
+
+  <section class="block" id="guarantees">
+    <p class="eyebrow"><span class="n">02</span>Guarantees</p>
+    <h2 class="block-title">Three guarantees</h2>
+    <ol class="cards">
+      <li class="card">
+        <span class="card-n">01</span>
+        <h3>Done is defined before work starts</h3>
+        <p>Every task carries its acceptance criteria. Completion is refused until every required criterion is verified and the run's primary deliverable is accepted.</p>
+      </li>
+      <li class="card">
+        <span class="card-n">02</span>
+        <h3>One store, three front ends</h3>
+        <p>A person in the browser, a model calling a tool and a script calling HTTP reach the same service, so none of them can skip the gate.</p>
+      </li>
+      <li class="card">
+        <span class="card-n">03</span>
+        <h3>Only a person decides</h3>
+        <p>An approval can only be decided by a human. An agent's verdict is stored as evidence, never as the decision itself.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="block" id="install">
+    <p class="eyebrow"><span class="n">03</span>Install</p>
+    <h2 class="block-title">Install from a checkout</h2>
+    <p class="block-text">The plugin is not published to a registry. It is installed from a checkout by link, so the running host reads that directory directly.</p>
+    <pre class="code"><code>git clone https://github.com/taoquo/dsh-workbench.git
+dsh plugin --profile web add /path/to/dsh-workbench
+dsh --profile web --port 3080 --no-open</code></pre>
+    <p class="note">Needs Node.js 24 and a DSH host in the 0.2.x range; verified against 0.2.2-rc.5 on the web profile. Open the address the CLI prints, then open the workbench panel from the sidebar.</p>
+  </section>
+
+  <footer class="colophon">
+    <span class="colophon-links">
+      <a href="https://github.com/taoquo/dsh-workbench">GitHub</a>
+      <a href="https://github.com/taoquo/dsh-workbench/blob/main/docs/RELEASE.md">RELEASE</a>
+      <a href="https://github.com/taoquo/dsh-workbench/blob/main/LICENSE">MIT</a>
+    </span>
+    <span>workbench · 2026</span>
+  </footer>
+</main>
+</body>
+</html>

@@ -36,6 +36,18 @@ export function isStatus(value) {
   return WORK_ITEM_STATUSES.includes(value)
 }
 
+/**
+ * The statuses a task does not come back from: it is done, given up, or filed
+ * away. A decision that would change what a closed task did — accepting its
+ * delivery, committing its worktree, releasing whoever waited on it — is
+ * refused rather than applied late.
+ */
+export const CLOSED_STATUSES = Object.freeze(['completed', 'canceled', 'archived'])
+
+export function isClosedStatus(status) {
+  return CLOSED_STATUSES.includes(status)
+}
+
 export function nextStatuses(status) {
   return TRANSITIONS[status] ?? []
 }

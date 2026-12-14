@@ -599,6 +599,26 @@ const MIGRATIONS = [
       ALTER TABLE notification_snooze DROP COLUMN created_at;
     `,
   },
+  {
+    version: 13,
+    name: 'process lease',
+    // One row, one owner. The desktop app and a `dsh web` instance can share
+    // this store; what they must not share is the right to recover, dispatch
+    // and fire triggers, because a second process that does sees the first
+    // one's live stages as lost and starts them again. The row says which
+    // process owns that work right now (see persistence/process-lease.js).
+    sql: `
+      CREATE TABLE IF NOT EXISTS process_lease (
+        id           INTEGER PRIMARY KEY CHECK (id = 1),
+        owner        TEXT NOT NULL,
+        hostname     TEXT NOT NULL,
+        pid          INTEGER NOT NULL,
+        acquired_at  TEXT NOT NULL,
+        renewed_at   TEXT NOT NULL,
+        expires_at   TEXT NOT NULL
+      );
+    `,
+  },
 ]
 
 /**

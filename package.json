@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbench",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "DSH Workbench: task-centric agent operating workbench for DeepSeek Harness",
   "type": "module",
@@ -38,6 +38,7 @@
     "packs/**/*",
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

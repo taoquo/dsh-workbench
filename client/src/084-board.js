@@ -144,46 +144,18 @@
         if (target !== null && typeof target.focus === 'function' && document.contains(target)) target.focus()
         return undefined
       }, [confirmOpen])
-      // Runs are extra context per card. Collect the active run ids once and
-      // fetch them together; the joined key keeps the effect stable across
-      // renders that only reshuffle `items`.
-      const activeRunKey = (items ?? [])
+      // Runs are extra context per card, read through the same store the room
+      // uses: a run is fetched once per tick however many cards and panels
+      // show it. Only a card whose task is in progress has a run that is still
+      // advancing; a finished run is read once.
+      const activeRunIds = (items ?? [])
         .map((item) => item.activeWorkflowRunId)
         .filter((id) => id !== null && id !== undefined)
-        .join('|')
-      const [runs, setRuns] = React.useState({})
-      // A run keeps the same id while it advances from stage 1 to 3, so the id
-      // key alone would freeze the chip at whatever stage it had on mount.
-      // Tick the fetch while any card has a live run.
-      const [runTick, setRunTick] = React.useState(0)
-      React.useEffect(() => {
-        if (activeRunKey === '') return undefined
-        const timer = setInterval(() => {
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-          setRunTick((value) => value + 1)
-        }, 2000)
-        return () => clearInterval(timer)
-      }, [activeRunKey])
-      React.useEffect(() => {
-        const ids = activeRunKey === '' ? [] : activeRunKey.split('|')
-        if (ids.length === 0) {
-          setRuns({})
-          return undefined
-        }
-        let live = true
-        Promise.all(ids.map((id) => queries.run(id)
-          .then((run) => ({ id, run }))
-          .catch(() => ({ id, run: null }))))
-          .then((results) => {
-            if (!live) return
-            const next = {}
-            for (const result of results) {
-              if (result.run !== null && result.run !== undefined) next[result.id] = result.run
-            }
-            setRuns(next)
-          })
-        return () => { live = false }
-      }, [activeRunKey, runTick])
+      const liveRunIds = (items ?? [])
+        .filter((item) => item.status === 'in_progress'
+          && item.activeWorkflowRunId !== null && item.activeWorkflowRunId !== undefined)
+        .map((item) => item.activeWorkflowRunId)
+      const runs = useRunSummaries(activeRunIds, liveRunIds)
 
       // Prefer the live stage, then the most recently finished one, then the
       // next one that has not started. Runs that never exposed a stage simply
@@ -235,9 +207,15 @@
       const emptyCount = columns.filter((column) => !populated.has(column.id)).length
       const visibleColumns = showEmpty ? columns : columns.filter((column) => populated.has(column.id))
       const canMove = (from, to) => (BOARD_TRANSITIONS[from] ?? []).includes(to)
+      // "Completed" is the one move the state machine allows on paper and the
+      // completion gate refuses in fact. Each row carries the server's own
+      // answer for the gate, so the board offers the move only when it would
+      // go through.
+      const canMoveItem = (item, to) => canMove(item.status, to)
+        && (to !== 'completed' || item.completion?.ok === true)
       // A column is a drop target when it owns at least one status the card can
       // legally reach; the first such status is the one the drop commits.
-      const targetStatusFor = (item, column) => column.statuses.find((status) => canMove(item.status, status)) ?? null
+      const targetStatusFor = (item, column) => column.statuses.find((status) => canMoveItem(item, status)) ?? null
       const draggedItem = () => (draggingId === null
         ? null
         : (allItems.find((item) => item.id === draggingId) ?? null))
@@ -254,7 +232,7 @@
         }, fmt(t('taskMoved'), { to: statusLabel(to, t) }))
       }
       const move = async (item, to) => {
-        if (busy || item === null || item === undefined || !canMove(item.status, to)) return
+        if (busy || item === null || item === undefined || !canMoveItem(item, to)) return
         if (to === 'canceled' || to === 'archived') {
           returnFocusRef.current = document.activeElement
           setConfirmMove({ item, to })
@@ -863,7 +841,14 @@
                                 ? null
                                 : (runs[item.activeWorkflowRunId] ?? null)
                               const stage = stageFor(run)
-                              const targets = BOARD_TRANSITIONS[item.status] ?? []
+                              const targets = (BOARD_TRANSITIONS[item.status] ?? [])
+                                .filter((target) => canMoveItem(item, target))
+                              // A refused "completed" stays in the menu, greyed out and
+                              // with its reason, so the reader learns what is missing
+                              // instead of finding the option simply gone.
+                              const blockedComplete = item.status === 'awaiting_review'
+                                && item.completion?.ok !== true
+                                ? completionBlockText(item.completion, t) : ''
                               const waiting = item.status === 'awaiting_input' || item.status === 'blocked'
                               const reorderable = columnItems.length > 1
                               // On "all projects" a card has to say whose work it
@@ -929,7 +914,7 @@
                                     ? h('span', {
                                       key: 'waiting', className: 'wb-waiting-reason',
                                       'data-testid': `board-waiting-${item.id}`,
-                                      title: item.waitingReason,
+                                      title: transitionReasonText(item.waitingReason, t) || item.waitingReason,
                                     }, transitionReasonText(item.waitingReason, t) || item.waitingReason)
                                     : null,
                                   h('span', {
@@ -987,6 +972,7 @@
                                       className: 'wb-input wb-select wb-card-move',
                                       'data-testid': `board-move-${item.id}`,
                                       'aria-label': fmt(t('moveTaskTo'), { title: item.title }),
+                                      title: blockedComplete === '' ? undefined : blockedComplete,
                                       value: '',
                                       disabled: busy,
                                       onClick: (event) => event.stopPropagation(),
@@ -1002,6 +988,9 @@
                                       ...targets.map((target) => h('option', {
                                         key: target, value: target,
                                       }, statusLabel(target, t))),
+                                      blockedComplete === '' ? null : h('option', {
+                                        key: 'completed-blocked', value: 'completed', disabled: true,
+                                      }, `${statusLabel('completed', t)} · ${blockedComplete}`),
                                     ]),
                                   ]),
                                 ]),

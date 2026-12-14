@@ -1,12 +1,152 @@
-    function RunStages({ runId, revision, t }) {
-      const [runDetail, setRunDetail] = React.useState(null)
-      React.useEffect(() => {
-        let live = true
-        queries.run(runId)
-          .then((value) => { if (live) setRunDetail(value) })
-          .catch(() => { if (live) setRunDetail(null) })
-        return () => { live = false }
-      }, [runId, revision])
+    /**
+     * One run's detail, read once per tick and shared by every panel that
+     * shows it: the room draws the phase chips and the stage list from the
+     * same payload, so one run is one request however many panels show it.
+     * A run that is still going is re-read every 2 s; a finished one is read
+     * once per `revision` (the task row the panel was given changed).
+     *
+     * `read(runId)` is what fetches it, so the store can be driven without a
+     * host.
+     */
+    const RUN_POLL_MS = 2000
+
+    function createRunStore(read, pollMs = RUN_POLL_MS) {
+      const entries = new Map()
+
+      const entryFor = (runId) => {
+        let entry = entries.get(runId)
+        if (entry === undefined) {
+          entry = {
+            value: null, listeners: new Set(), live: 0, timer: null, ticket: 0, loading: false, forget: null,
+          }
+          entries.set(runId, entry)
+        }
+        return entry
+      }
+
+      const fetch = (runId, entry) => {
+        // A second panel mounting while a read is on its way waits for that
+        // one instead of starting another.
+        if (entry.loading) return
+        const ticket = entry.ticket + 1
+        entry.ticket = ticket
+        entry.loading = true
+        Promise.resolve()
+          .then(() => read(runId))
+          .then((value) => {
+            entry.loading = false
+            // An answer to an older question must not paint over a newer one.
+            if (ticket !== entry.ticket) return
+            entry.value = value
+            for (const listener of [...entry.listeners]) listener()
+          })
+          .catch(() => { entry.loading = false })
+      }
+
+      const sync = (runId, entry) => {
+        const wanted = entry.live > 0 && entry.listeners.size > 0
+        if (wanted && entry.timer === null) {
+          entry.timer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+            fetch(runId, entry)
+          }, pollMs)
+        } else if (!wanted && entry.timer !== null) {
+          clearInterval(entry.timer)
+          entry.timer = null
+        }
+      }
+
+      // One subscriber in, one function out. The room's panels and the board's
+      // cards both go through this, so a run is read once per tick however
+      // many places show it.
+      const attach = (runId, live, listener) => {
+        const current = entryFor(runId)
+        // A panel whose props changed unsubscribes and subscribes again in
+        // the same commit: what was already read has to still be there.
+        if (current.forget !== null) {
+          clearTimeout(current.forget)
+          current.forget = null
+        }
+        current.listeners.add(listener)
+        if (live) current.live += 1
+        fetch(runId, current)
+        sync(runId, current)
+        return () => {
+          current.listeners.delete(listener)
+          if (live) current.live -= 1
+          sync(runId, current)
+          if (current.listeners.size > 0 || current.forget !== null) return
+          if (current.timer !== null) {
+            clearInterval(current.timer)
+            current.timer = null
+          }
+          // Forgotten only once the next commit has had its chance to
+          // subscribe again, so a re-render never flashes "loading".
+          current.forget = setTimeout(() => {
+            if (current.listeners.size === 0) entries.delete(runId)
+          }, 0)
+        }
+      }
+
+      function useRunDetail(runId, revision, live) {
+        const entry = entryFor(runId)
+        const [, setTick] = React.useState(0)
+        const force = React.useCallback(() => setTick((value) => value + 1), [])
+        React.useEffect(() => attach(runId, live, force), [runId, revision, live, force])
+        return entry.value
+      }
+
+      // Many runs at once, for the board's cards: `runIds` is every run a card
+      // shows, `liveRunIds` the ones still advancing. A live run is polled; a
+      // finished one is read once. A run that appears, or whose liveness
+      // changes, is read again; the others are left alone.
+      function useRunSummaries(runIds, liveRunIds) {
+        const key = runIds.join('|')
+        const liveKey = liveRunIds.join('|')
+        const [, setTick] = React.useState(0)
+        // What this component is subscribed to: run id → { live, off }.
+        const attached = React.useRef(new Map())
+        // The subscription is reconciled, not torn down and rebuilt, so a card
+        // whose run starts or finishes costs one read rather than a read of
+        // every run on the board. Unmount is the only thing that ends it all.
+        React.useEffect(() => () => {
+          for (const entry of attached.current.values()) entry.off()
+          attached.current.clear()
+        }, [])
+        React.useEffect(() => {
+          const ids = key === '' ? [] : key.split('|')
+          const wanted = new Set(ids)
+          const liveSet = new Set(liveKey === '' ? [] : liveKey.split('|'))
+          const force = () => setTick((value) => value + 1)
+          const current = attached.current
+          for (const [runId, entry] of [...current]) {
+            if (wanted.has(runId) && entry.live === liveSet.has(runId)) continue
+            entry.off()
+            current.delete(runId)
+          }
+          for (const runId of ids) {
+            if (current.has(runId)) continue
+            const live = liveSet.has(runId)
+            current.set(runId, { live, off: attach(runId, live, force) })
+          }
+        }, [key, liveKey])
+        const summaries = {}
+        for (const runId of key === '' ? [] : key.split('|')) {
+          const value = entries.get(runId)?.value
+          if (value !== null && value !== undefined) summaries[runId] = value
+        }
+        return summaries
+      }
+
+      return { useRunDetail, useRunSummaries, size: () => entries.size }
+    }
+
+    const runStore = createRunStore((runId) => queries.run(runId))
+    const useRunDetail = runStore.useRunDetail
+    const useRunSummaries = runStore.useRunSummaries
+
+    function RunStages({ runId, revision, live, t }) {
+      const runDetail = useRunDetail(runId, revision, live)
 
       if (runDetail === null) return h('p', { className: 'wb-muted wb-small' }, t('loading'))
       const assignmentsByStage = new Map()
@@ -149,6 +289,12 @@
       model_retry: ['模型重试', 'Model retry'],
       compaction_started: ['上下文压缩', 'Context compaction'],
       canceled: ['已取消', 'Canceled'],
+      workspace_ready: ['工作区已就绪', 'Workspace ready'],
+      workspace_failed: ['工作区准备失败', 'Workspace preparation failed'],
+      workspace_committed: ['已提交到分支', 'Committed to the branch'],
+      workspace_rescued: ['取消前的改动已保留到分支', 'Changes kept on the branch before cancel'],
+      workspace_rescue_failed: ['取消前的改动未能保留', 'Changes could not be kept before cancel'],
+      unattended_policy_unavailable: ['宿主不支持无人值守策略', 'Host has no unattended policy'],
       lost: ['运行时已丢失', 'Lost by the runtime'],
       interrupted: ['已中断', 'Interrupted'],
       resumed: ['已恢复', 'Resumed'],
@@ -316,15 +462,8 @@
     }
 
     /** Live phase for the Work Room: current stage plus every stage's owner. */
-    function RunPhase({ runId, revision, t }) {
-      const [run, setRun] = React.useState(null)
-      React.useEffect(() => {
-        let live = true
-        queries.run(runId)
-          .then((value) => { if (live) setRun(value) })
-          .catch(() => { if (live) setRun(null) })
-        return () => { live = false }
-      }, [runId, revision])
+    function RunPhase({ runId, revision, live, t }) {
+      const run = useRunDetail(runId, revision, live)
       if (run === null) return h('p', { className: 'wb-muted wb-small' }, t('loading'))
       const stages = run.stages ?? []
       const current = stages.find((stage) => stage.status === 'running')

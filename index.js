@@ -13,6 +13,8 @@
  * degrades instead of failing to boot.
  */
 
+import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { openDatabase, storeHealth } from './src/persistence/db.js'
 import { listBackups, stageRestore } from './src/persistence/store-recovery.js'
 import { createWorkbenchService } from './src/application/service.js'
@@ -30,7 +32,10 @@ import { ensureDefaultWorkspace } from './src/application/workspace-bootstrap.js
 
 export const name = 'workbench'
 
-const PLUGIN_VERSION = '0.2.0'
+// One place writes the version: package.json. Everything that reports it —
+// /health, the settings query, the plugin's own log — reads it from there,
+// so a release is one edit.
+const PLUGIN_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 const reasonOf = (error) => (error instanceof Error ? error.message : String(error))
 
@@ -90,6 +95,11 @@ export function apply(ctx, config = {}) {
   const cfg = resolveConfig(config)
   // Every value that could not be used as configured, said once each.
   for (const message of cfg.warnings) warn(`config: ${message}`)
+
+  // The credential the API falls back to when the host has no connection
+  // service: one per run, unless the config pins it. It lives in the slot the
+  // surviving HTTP handler reads, so a re-applied plugin replaces it.
+  liveSlot().token = cfg.apiToken ?? randomBytes(24).toString('base64url')
 
   // The workbench's own workspace is where a task runs when it has no worktree
   // of its own, and a run that changes files needs a repository to branch
@@ -158,7 +168,7 @@ export function apply(ctx, config = {}) {
   let service = null
   let storeError = null
   try {
-    db = openDatabase(cfg.dbPath)
+    db = openDatabase(cfg.dbPath, { rootPath: cfg.rootPath })
     service = createWorkbenchService({
       db,
       dbPath: cfg.dbPath,
@@ -184,6 +194,17 @@ export function apply(ctx, config = {}) {
   const restore = db === null ? null : storeHealth(db).restore
   if (restore?.applied === true) {
     ctx.logger?.info?.(`workbench: restored the store from ${restore.from}`)
+    if (restore.files === null) {
+      ctx.logger?.warn?.(
+        'workbench: that backup carries no deliverable files (it was taken before backups included them); '
+        + 'its tasks are back, their files are not',
+      )
+    } else if (restore.files?.failed !== undefined) {
+      ctx.logger?.warn?.(`workbench: the deliverable files of that backup were not all put back: ${restore.files.failed}`)
+    } else if (restore.files !== undefined) {
+      const { artifacts, attachments } = restore.files
+      ctx.logger?.info?.(`workbench: put back ${artifacts} deliverable file(s) and ${attachments} attachment cop${attachments === 1 ? 'y' : 'ies'}`)
+    }
   } else if (restore?.failed !== undefined) {
     ctx.logger?.warn?.(`workbench: the staged restore did not happen: ${restore.failed}`)
   }
@@ -207,13 +228,6 @@ export function apply(ctx, config = {}) {
   }
 
   const registerApi = () => optional(['webServer'], (scoped) => {
-    const connection = hostService('connection')
-    if (connection === undefined || typeof connection.admit !== 'function') {
-      ctx.logger?.warn?.(
-        'workbench: this host exposes no connection service; the API falls back to the loopback '
-        + 'fence and trusts the x-workbench-actor header (see docs/COMPATIBILITY.md)',
-      )
-    }
     scoped.webServer.register({
       kind: 'prefix',
       path: API_PREFIX,
@@ -223,6 +237,15 @@ export function apply(ctx, config = {}) {
         catalogs,
         getConnection: () => hostService('connection'),
         getRecovery: () => liveSlot().recovery ?? null,
+        getToken: () => liveSlot().token ?? null,
+        // Said when the fallback is first used, not at boot: a connection
+        // service that registers after this plugin applies is not a fallback.
+        onFallback: () => {
+          ctx.logger?.warn?.(
+            'workbench: this host exposes no connection service, so the API asks for a token of its own; '
+            + `paste ${liveSlot().token} into the panel when it asks (set apiToken in the config to pin it)`,
+          )
+        },
       }),
     })
     ctx.logger?.info?.(`workbench: API at ${API_PREFIX}`)
@@ -269,75 +292,118 @@ export function apply(ctx, config = {}) {
     return { service: null, db, config: cfg }
   }
 
-  // Boot recovery runs before the first dispatch: anything the previous process
-  // was holding is lost, and gets a fresh attempt from its last checkpoint.
-  try {
-    const recovered = service.recover({ staleMs: cfg.recoveryStaleMs })
-    if (recovered.recovered.length > 0) {
-      ctx.logger?.info?.(`workbench: recovered ${recovered.recovered.length} lost assignment(s)`)
-    } else if (recovered.reason === 'runtime_unavailable') {
-      ctx.logger?.warn?.(
-        `workbench: boot recovery skipped: the configured runtime "${recovered.runtime}" is unavailable `
-        + `(${recovered.detail}); live assignments are left as they are`,
-      )
-    }
-  } catch (error) {
-    ctx.logger?.warn?.(`workbench: boot recovery failed: ${error.message}`)
-  }
-  // Closed tasks keep nothing: the streams of archived and canceled tasks are
-  // dropped here, so the store does not grow with evidence nobody will read.
-  try {
-    const pruned = service.pruneActivity()
-    if (pruned.deleted > 0) {
-      ctx.logger?.info?.(`workbench: pruned ${pruned.deleted} activity entr${pruned.deleted === 1 ? 'y' : 'ies'} of closed tasks`)
-    }
-  } catch (error) {
-    ctx.logger?.warn?.(`workbench: activity prune failed: ${error.message}`)
-  }
-  // The same goes for the files a person handed to those tasks: the record of
-  // what was attached stays, the copies a stage could have read are deleted.
-  try {
-    const swept = service.sweepAttachments()
-    if (swept.removed.length > 0) {
-      ctx.logger?.info?.(`workbench: removed the attachment copies of ${swept.removed.length} closed task(s)`)
-    }
-  } catch (error) {
-    ctx.logger?.warn?.(`workbench: attachment sweep failed: ${error.message}`)
-  }
-  // The workspace rows and the disk are reconciled once at boot: a preparation
-  // the previous process never finished is queued again, a closed task's
-  // worktree is queued for removal, and a worktree git still has without a row
-  // is removed. The dispatcher starts only when that has finished — its
-  // preparations must not race the sweep's own view of the disk.
+  // Everything this process does to the store on its own — recovering what
+  // the last owner lost, pruning, sweeping the disk, dispatching — belongs to
+  // the process that owns the store, and to no other. A second host on the
+  // same store (the desktop app beside a `dsh web` instance) finds the lease
+  // held: it starts in read-only standby, and it joins in only if the owner
+  // goes away. Without that, the second one saw the first one's live stages
+  // as lost and started every one of them again.
   let disposed = false
+  let activating = false
   const startDispatcher = () => {
-    if (disposed) return
+    if (disposed || service.processInfo().mode !== 'active') return
     service.startDispatcher({ intervalMs: cfg.dispatcherIntervalMs })
   }
-  try {
-    service.sweepWorkspaces().then((swept) => {
-      const queued = swept.requeued.length
-      const orphans = swept.orphans.length + swept.strays.length
-      if (queued > 0 || orphans > 0) {
-        ctx.logger?.info?.(`workbench: workspace sweep queued ${queued} step(s), found ${orphans} stray worktree(s)`)
+  const activate = async () => {
+    if (disposed || activating) return
+    activating = true
+    try {
+      // First, before anything in this store is changed: a copy of what this
+      // process found, if the newest one is more than a day old.
+      try {
+        const backup = service.autoBackup()
+        if (backup.taken) {
+          ctx.logger?.info?.(`workbench: backed up the store to ${backup.backup.name}`)
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: the scheduled backup failed: ${error.message}`)
       }
-    }).catch((error) => {
-      ctx.logger?.warn?.(`workbench: workspace sweep failed: ${error.message}`)
-    }).finally(startDispatcher)
-  } catch (error) {
-    ctx.logger?.warn?.(`workbench: workspace sweep failed: ${error.message}`)
+      // Boot recovery runs before the first dispatch: anything the previous
+      // process was holding is lost, and gets a fresh attempt from its last
+      // checkpoint.
+      try {
+        const recovered = service.recover({ staleMs: cfg.recoveryStaleMs })
+        if (recovered.recovered.length > 0) {
+          ctx.logger?.info?.(`workbench: recovered ${recovered.recovered.length} lost assignment(s)`)
+        } else if (recovered.reason === 'runtime_unavailable') {
+          ctx.logger?.warn?.(
+            `workbench: boot recovery skipped: the configured runtime "${recovered.runtime}" is unavailable `
+            + `(${recovered.detail}); live assignments are left as they are`,
+          )
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: boot recovery failed: ${error.message}`)
+      }
+      // Closed tasks keep nothing: the streams of archived and canceled tasks are
+      // dropped here, so the store does not grow with evidence nobody will read.
+      try {
+        const pruned = service.pruneActivity()
+        if (pruned.deleted > 0) {
+          ctx.logger?.info?.(`workbench: pruned ${pruned.deleted} activity entr${pruned.deleted === 1 ? 'y' : 'ies'} of closed tasks`)
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: activity prune failed: ${error.message}`)
+      }
+      // The same goes for the files a person handed to those tasks: the record of
+      // what was attached stays, the copies a stage could have read are deleted.
+      try {
+        const swept = service.sweepAttachments()
+        if (swept.removed.length > 0) {
+          ctx.logger?.info?.(`workbench: removed the attachment copies of ${swept.removed.length} closed task(s)`)
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: attachment sweep failed: ${error.message}`)
+      }
+      // The workspace rows and the disk are reconciled once at boot: a preparation
+      // the previous process never finished is queued again, a closed task's
+      // worktree is queued for removal, and a worktree git still has without a row
+      // is removed. The dispatcher starts only when that has finished — its
+      // preparations must not race the sweep's own view of the disk.
+      try {
+        const swept = await service.sweepWorkspaces()
+        const queued = swept.requeued.length
+        const orphans = swept.orphans.length + swept.strays.length
+        if (queued > 0 || orphans > 0) {
+          ctx.logger?.info?.(`workbench: workspace sweep queued ${queued} step(s), found ${orphans} stray worktree(s)`)
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: workspace sweep failed: ${error.message}`)
+      }
+      // A message the previous process was working on when it stopped still
+      // carries that process's lease until it runs out. Releasing the expired ones
+      // here lets the first tick take them instead of waiting out the lease.
+      try {
+        const released = service.reclaimOutboxLeases()
+        if (released > 0) {
+          ctx.logger?.info?.(`workbench: released ${released} expired outbox lease(s)`)
+        }
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: outbox lease reclaim failed: ${error.message}`)
+      }
+    } finally {
+      activating = false
+    }
     startDispatcher()
   }
-  // A message the previous process was working on when it stopped still
-  // carries that process's lease until it runs out. Releasing the expired ones
-  // here lets the first tick take them instead of waiting out the lease.
-  try {
-    const released = service.reclaimOutboxLeases()
-    if (released > 0) {
-      ctx.logger?.info?.(`workbench: released ${released} expired outbox lease(s)`)
-    }
-  } catch (error) {
-    ctx.logger?.warn?.(`workbench: outbox lease reclaim failed: ${error.message}`)
+
+  const ownership = service.startOwnership({
+    onHeld: () => {
+      ctx.logger?.info?.('workbench: this process now owns the store; recovering and dispatching')
+      activate().catch((error) => ctx.logger?.warn?.(`workbench: taking over the store failed: ${error.message}`))
+    },
+    onLost: (why) => {
+      service.stopDispatcher()
+      ctx.logger?.warn?.(`workbench: ${why}; this instance is read-only`)
+    },
+  })
+  if (ownership.mode === 'active') {
+    activate().catch((error) => ctx.logger?.warn?.(`workbench: activation failed: ${error.message}`))
+  } else {
+    ctx.logger?.warn?.(
+      'workbench: another process owns this store; this instance is read-only (no recovery, no triggers, '
+      + 'no dispatch) until that process releases it',
+    )
   }
 
   // Published after the service is fully built, before any handler can be

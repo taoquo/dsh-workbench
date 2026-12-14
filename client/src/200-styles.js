@@ -686,6 +686,13 @@
         padding:8px 10px; border-radius:var(--dsw-radius-sm);
         border:0.5px solid color-mix(in srgb, var(--wb-st-blocked) 50%, transparent);
         background:var(--wb-tint); }
+      /* Two facts about the process itself, above every tab: this page only
+         reads (another process owns the store), or the stages run on the
+         simulator. */
+      .wb-banners { margin:0 0 4px; }
+      .wb-banners .wb-banner { margin:0 0 8px; }
+      .wb-banner-warn { border-color:color-mix(in srgb, var(--wb-st-awaiting_input) 50%, transparent);
+        background:color-mix(in srgb, var(--wb-st-awaiting_input) 8%, var(--wb-surface)); }
       .wb-banner-body { flex:1 1 200px; min-width:0; display:flex; flex-wrap:wrap;
         align-items:baseline; gap:2px 10px; }
       .wb-banner-body strong { color:var(--wb-st-blocked); }

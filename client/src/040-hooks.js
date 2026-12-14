@@ -38,6 +38,11 @@
       }, [])
     }
 
+    // How long a poll waits for an answer before it lets the next tick ask
+    // anyway. Long enough that a slow host is never asked twice at once,
+    // short enough that one request that never answers cannot stop the poll.
+    const POLL_STACK_LIMIT_MS = 15000
+
     // One timer, one cadence, one sequence. `task` is asked for a *writer*
     // rather than writing itself: the poll decides whether the answer is still
     // the newest one and only then runs it, so an old payload cannot land on
@@ -54,9 +59,18 @@
       React.useEffect(() => {
         if (!enabled) return undefined
         let live = true
+        // A tick whose answer has not arrived is not asked again. On a slow
+        // host the requests used to pile up, one per interval, each holding
+        // a connection and a ticket, and every answer but the last was
+        // dropped. The wait is bounded: past the limit the ticks overlap
+        // again, and the ticket is what keeps the older answer from landing.
+        let pendingSince = null
         const tick = () => {
           if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          if (pendingSince !== null && Date.now() - pendingSince < POLL_STACK_LIMIT_MS) return
           const guard = takeTicket()
+          const startedAt = Date.now()
+          pendingSince = startedAt
           Promise.resolve()
             .then(() => taskRef.current(guard))
             .then((write) => {
@@ -65,6 +79,7 @@
               if (live && guard.isCurrent() && typeof write === 'function') write()
             })
             .catch(() => { /* a failed poll keeps what the panel already shows */ })
+            .finally(() => { if (pendingSince === startedAt) pendingSince = null })
         }
         const timer = setInterval(tick, intervalMs)
         return () => { live = false; clearInterval(timer) }

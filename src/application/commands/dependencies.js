@@ -67,7 +67,12 @@ export function createDependencyCommands(ctx) {
       })
       const saved = saveItem(item)
       event('work_item.dependency_updated', { dependsOnId, gate: updated.gate, inputs: updated.inputs })
-      return { workItem: saved, dependency: updated }
+      // A gate that is now satisfied is a gate that opened: a queued dependent
+      // does not wait for someone to notice.
+      const released = ctx.releaseIfUnblocked(saved, {
+        dependsOnId, gate: updated.gate, cause: 'dependency_updated',
+      }, actorOf(actor))
+      return { workItem: saved, dependency: updated, released }
     }),
 
     removeDependency: command({ tx: true, cas: 'workItemId' }, (input = {}, actor, { item, event }) => {
@@ -79,7 +84,12 @@ export function createDependencyCommands(ctx) {
       repo.removeDependency(item.id, dependsOnId)
       const saved = saveItem(item)
       event('work_item.dependency_removed', { dependsOnId })
-      return { workItem: saved, dependsOnId }
+      // The edge that was holding a queued task back is gone, and nothing
+      // else holds it: it is released here, not whenever someone looks again.
+      const released = ctx.releaseIfUnblocked(saved, {
+        dependsOnId, gate: null, cause: 'dependency_removed',
+      }, actorOf(actor))
+      return { workItem: saved, dependsOnId, released }
     }),
 
     /** Deterministic brief/plan draft: the router's own route, no model call. */
