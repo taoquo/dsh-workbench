@@ -2,7 +2,7 @@
 title: Write a Document
 phase: build
 summary: the deliverable is prose, a specification, a report, or a decision memo.
-writable: false
+writable: true
 ---
 # Write a Document
 **Use when** — the deliverable is prose, a specification, a report, or a decision memo.
@@ -10,6 +10,8 @@ writable: false
 - The audience and the single takeaway they need.
 - The questions the document must answer.
 - Sources, evidence, or data to draw on.
+
+**Workspace** — when the brief says this run has its own worktree, do all of the work inside it and leave the changes uncommitted: do not commit, push, switch branches or rewrite history. The workbench commits to the run's branch after a human accepts the deliverable; cleanup removes the worktree and keeps the branch. When the brief says the run is read-only, change no files.
 
 ## Steps
 1. State the audience and the one thing they should do or believe after reading.

@@ -78,6 +78,23 @@ export function createDeliverableCommands(ctx) {
   }
 
   /**
+   * One review decision is one round. The artifact keeps the current verdict;
+   * this is the history: what was decided, by whom, when, and which run's
+   * work was judged.
+   */
+  function recordRound(artifact, decision, note, actor) {
+    if (artifact === null || artifact.workItemId === null) return null
+    return ro.createReviewRound({
+      workItemId: artifact.workItemId,
+      artifactId: artifact.id,
+      runId: artifact.workflowRunId ?? null,
+      decision,
+      note: typeof note === 'string' && note !== '' ? note : null,
+      reviewer: actorOf(actor),
+    })
+  }
+
+  /**
    * Turn reviewer verdicts into criterion verdicts. This is the one place a
    * review settles a criterion, and only as the decision of the person who
    * applied it. A run itself never reaches this function.
@@ -128,6 +145,7 @@ export function createDeliverableCommands(ctx) {
           note: 'auto review passed every required criterion',
           by: appliedBy,
         })
+        recordRound(primary, 'accepted', 'auto review passed every required criterion', appliedBy)
         repo.appendEvent({
           aggregateType: 'work_item',
           aggregateId: saved.id,
@@ -346,6 +364,10 @@ export function createDeliverableCommands(ctx) {
         })
       }
       const reviewed = ro.reviewArtifact(artifactId, { status: 'accepted', note, by: actorOf(actor) })
+      // Accepting again with the same note is the same decision, not a new round.
+      if (artifact.reviewStatus !== 'accepted' || (artifact.reviewNote ?? '') !== note) {
+        recordRound(artifact, 'accepted', note, actor)
+      }
       event('artifact.reviewed', { artifactId, status: 'accepted', note: note || null }, {
         aggregateId: artifact.workItemId,
       })
@@ -376,13 +398,20 @@ export function createDeliverableCommands(ctx) {
       return { artifact: reviewed, workItem, completed, comments, commitQueued }
     }),
 
-    requestChanges: command({ tx: true, cas: 'id' }, (input = {}, actor, { item, event }) => {
+    /**
+     * Send a delivery back. This is the reviewer's decision, like accepting:
+     * an agent cannot ask for changes on the reviewer's behalf.
+     */
+    requestChanges: command({ tx: true, cas: 'id', human: 'requesting changes' }, (input = {}, actor, { item, event }) => {
       const note = typeof input.note === 'string' ? input.note.trim() : ''
       // One deliverable can be sent back on its own; the note then belongs to
       // that file only. Without an id the whole pending set is sent back.
       const artifactId = typeof input.artifactId === 'string' && input.artifactId !== ''
         ? input.artifactId
         : null
+      // Whether the next run starts with this decision. Off unless asked for:
+      // the room still offers "start run" as a second click.
+      const rerun = input.rerun === true
 
       const primary = primaryArtifact(item.id)
       if (artifactId !== null) {
@@ -422,22 +451,40 @@ export function createDeliverableCommands(ctx) {
       }
       // One delivery, one note: the primary is the unit. Older pending
       // support/receipt rows stay as history, not as open questions.
-      let reviewed = 0
-      // Sending the delivery back supersedes an earlier accept: the one
-      // review unit has one current verdict.
+      // Sending the delivery back supersedes an earlier verdict: the one
+      // review unit has one current verdict, and every decision is a round of
+      // its own, so the note this one replaces is kept in the history.
       const target = artifactId === null ? primary : ro.getArtifact(artifactId)
-      if (target !== null && target.reviewStatus !== 'changes_requested') {
-        ro.reviewArtifact(target.id, { status: 'changes_requested', note: folded, by: actorOf(actor) })
-        reviewed = 1
+      const reviewed = target === null ? 0 : 1
+      if (target !== null) {
+        recordRound(
+          ro.reviewArtifact(target.id, { status: 'changes_requested', note: folded, by: actorOf(actor) }),
+          'changes_requested',
+          folded,
+          actor,
+        )
       }
-      event('work_item.changes_requested', {
+      const changeEvent = event('work_item.changes_requested', {
         note: folded || null,
         artifacts: reviewed,
         artifactId: target?.id ?? null,
         comments: open.length,
         commandId,
+        rerun,
       })
-      return { workItem: saved, reviewed, comments: open.length, commandId }
+      // "Run it again" is the reviewer's choice, made with the decision: the
+      // dispatcher is told to start the next run. The decision stands even if
+      // that run cannot start — the message is then skipped with its reason,
+      // and the task waits for a person as it does without the option.
+      if (rerun) {
+        repo.enqueueOutbox({
+          eventId: changeEvent.id,
+          kind: 'assignment.dispatch',
+          payload: { workItemId: item.id, requestedAt: nowIso(), reason: 'changes_requested' },
+          idempotencyKey: `workflow.dispatch:${item.id}:${saved.revision}:changes-requested`,
+        })
+      }
+      return { workItem: saved, reviewed, comments: open.length, commandId, rerunQueued: rerun }
     }),
 
     /**

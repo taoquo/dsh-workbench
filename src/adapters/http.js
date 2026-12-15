@@ -63,7 +63,8 @@ function originAllowed(req) {
   try {
     const parsed = new URL(origin)
     const host = req.headers.host
-    return typeof host === 'string' && parsed.host === host
+    // `URL` lower-cases the host it parses; the header is whatever was sent.
+    return typeof host === 'string' && parsed.host === host.trim().toLowerCase()
   } catch {
     return false
   }
@@ -95,7 +96,25 @@ function hostName(host) {
 /** Loopback only: a name or address that cannot be reached from another machine. */
 function isLoopbackHost(host) {
   const name = hostName(host)
-  return name === 'localhost' || name === '::1' || /^127(?:\.\d{1,3}){3}$/.test(name)
+  if (name === 'localhost' || name === '::1') return true
+  const octets = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(name)
+  return octets !== null && octets.slice(1).every((octet) => Number(octet) <= 255)
+}
+
+/**
+ * Did this request really come from this machine?
+ *
+ * `Host` says where the caller wanted to go, not where it came from, and
+ * anyone who can reach the port can write it. The socket's peer address is
+ * the one thing a caller cannot choose. Both have to say loopback: the peer
+ * address alone would admit what a tunnel or a proxy on this machine
+ * forwarded from somewhere else, and `Host` alone is a header.
+ */
+function isLoopbackRequest(req) {
+  const address = req.socket?.remoteAddress
+  if (typeof address !== 'string') return false
+  const peer = address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address
+  return isLoopbackHost(peer) && isLoopbackHost(req.headers.host)
 }
 
 function readBody(req, limit) {
@@ -213,7 +232,7 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         // fallback is really in use, and when its token has to be printed.
         config.onFallback?.()
       }
-      if (!isLoopbackHost(req.headers.host)) {
+      if (!isLoopbackRequest(req)) {
         return { status: 403, code: 'FORBIDDEN', message: 'this API is only reachable on the loopback interface' }
       }
       if (!originAllowed(req)) {
@@ -568,6 +587,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service.cleanupWorkspace(body, actor)
       case '/commands/retry-workspace-commit':
         return service.retryWorkspaceCommit(body, actor)
+      case '/commands/merge-run':
+        return service.mergeRun(body, actor)
       case '/commands/send-command':
         return service.sendCommand(body, actor)
       case '/commands/dispatch':

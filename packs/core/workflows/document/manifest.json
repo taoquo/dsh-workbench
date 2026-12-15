@@ -1,8 +1,8 @@
 {
   "id": "document",
-  "version": "1",
+  "version": "2",
   "title": "Document",
-  "description": "Outline, draft, review and publish a document.",
+  "description": "Outline, draft as a file in the workspace, review and publish a document.",
   "stages": [
     {
       "id": "outline",
@@ -26,9 +26,10 @@
       "id": "draft",
       "title": "Draft",
       "agentProfile": "writer",
-      "objective": "Write the draft; every claim must be traceable to evidence.",
+      "objective": "Write the document as a Markdown file in the workspace: `docs/<task title>.md`, unless the task names a path, in which case use that path. The file is the delivery and is reviewed as a diff; every claim must be traceable to evidence.",
       "capabilities": [
-        "write"
+        "write",
+        "edit"
       ],
       "protectedActions": [],
       "playbook": "write-document",
@@ -41,7 +42,7 @@
       "id": "review",
       "title": "Review",
       "agentProfile": "writer",
-      "objective": "Check structure, accuracy and omissions; list what changed.",
+      "objective": "Read the draft file in the workspace; check structure, accuracy and omissions; list what should change.",
       "capabilities": [
         "analyze"
       ],

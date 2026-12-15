@@ -111,6 +111,19 @@ const mapReviewComment = (row) => row === undefined ? null : {
   resolvedBy: row.resolved_by ?? null,
 }
 
+const mapReviewRound = (row) => row === undefined ? null : {
+  id: row.id,
+  workItemId: row.work_item_id,
+  artifactId: row.artifact_id,
+  // The run whose work was judged; null when the run is gone.
+  runId: row.run_id ?? null,
+  round: Number(row.round),
+  decision: row.decision,
+  note: row.note ?? null,
+  reviewer: row.reviewer,
+  createdAt: row.created_at,
+}
+
 const mapGrant = (row) => row === undefined ? null : {
   id: row.id,
   workItemId: row.work_item_id,
@@ -409,6 +422,20 @@ export function createRuntimeRepo(db) {
     resolveOpenReviewComments: db.prepare(
       `UPDATE review_comment SET status = 'resolved', resolved_at = ?, resolved_by = ?
         WHERE artifact_id = ? AND status = 'open'`,
+    ),
+
+    // Review rounds: one row per review decision, in order (see migration 14).
+    insertReviewRound: db.prepare(
+      `INSERT INTO review_round (id, work_item_id, artifact_id, run_id, round, decision, note,
+         reviewer, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ),
+    getReviewRound: db.prepare('SELECT * FROM review_round WHERE id = ?'),
+    nextReviewRound: db.prepare(
+      'SELECT COALESCE(MAX(round), 0) + 1 AS round FROM review_round WHERE work_item_id = ?',
+    ),
+    listReviewRounds: db.prepare(
+      'SELECT * FROM review_round WHERE work_item_id = ? ORDER BY round ASC',
     ),
 
     insertGrant: db.prepare(
@@ -851,6 +878,29 @@ export function createRuntimeRepo(db) {
     resolveOpenReviewComments(artifactId, { by = 'human:local', at = nowIso() } = {}) {
       return Number(q.resolveOpenReviewComments.run(at, by, artifactId)?.changes ?? 0)
     },
+
+    /**
+     * Record one review decision as the next round of this task's review.
+     * Rounds are numbered per task, so its first decision is round 1 whatever
+     * it was made on.
+     */
+    createReviewRound(input) {
+      const id = input.id ?? newId('rvr')
+      const round = Number(q.nextReviewRound.get(input.workItemId)?.round ?? 1)
+      q.insertReviewRound.run(
+        id,
+        input.workItemId,
+        input.artifactId,
+        input.runId ?? null,
+        round,
+        input.decision,
+        input.note ?? null,
+        input.reviewer ?? 'human:local',
+        nowIso(),
+      )
+      return mapReviewRound(q.getReviewRound.get(id))
+    },
+    listReviewRounds: (itemId) => q.listReviewRounds.all(itemId).map(mapReviewRound),
 
     createGrant(input) {
       const id = input.id ?? newId('grt')

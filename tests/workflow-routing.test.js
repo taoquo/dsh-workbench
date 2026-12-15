@@ -175,12 +175,12 @@ test('a stage that fans out may not edit or execute: its slices share one worksp
   assert.throws(() => validateManifest(withFanout(['execute'])), /fans out but may edit or execute/)
 })
 
-test('only the implementation stages of the bundled workflows may change files', () => {
+test('only the stages that build or draft a change may change files', () => {
   const definitions = loadDefinitions(WORKFLOWS_DIR)
   const editing = definitions.flatMap(({ manifest }) => manifest.stages
     .filter((stage) => (stage.capabilities ?? []).includes('edit'))
     .map((stage) => `${manifest.id}/${stage.id}`))
-  assert.deepEqual(editing.sort(), ['bug-fix/fix', 'feature/implement', 'shipping/package'])
+  assert.deepEqual(editing.sort(), ['bug-fix/fix', 'document/draft', 'feature/implement', 'shipping/package'])
   // Running commands is allowed to more stages (reproduce, verify, preflight
   // run the project's own checks), but never to one that fans out.
   for (const { manifest } of definitions) {

@@ -20,7 +20,12 @@ import { tempDir } from './helpers.js'
 const TAB = '\t'
 
 test('the limits are frozen and are the ones the plan names', () => {
-  assert.deepEqual(DIFF_LIMITS, { maxFileBytes: 2 * 1024 * 1024, maxFiles: 2000, maxLinesPerFile: 20000 })
+  assert.deepEqual(DIFF_LIMITS, {
+    maxFileBytes: 2 * 1024 * 1024,
+    maxFiles: 2000,
+    maxLinesPerFile: 20000,
+    maxDocumentBytes: 6 * 1024 * 1024,
+  })
   assert.ok(Object.isFrozen(DIFF_LIMITS))
 })
 
@@ -788,4 +793,60 @@ test('a type change arrives as two sections for one row', { skip: gitAvailable ?
       ['add', 'target'],
     ])
   })
+})
+
+// ── the document ceiling ─────────────────────────────────────────────────────
+
+/** `count` added files of `lines` short lines each: small as a patch, large as JSON. */
+function widePatch(count, lines) {
+  const body = Array.from({ length: lines }, (_, index) => `+${index}`).join('\n')
+  return Array.from({ length: count }, (_, index) => [
+    `diff --git a/file-${index}.txt b/file-${index}.txt`,
+    'new file mode 100644',
+    '--- /dev/null',
+    `+++ b/file-${index}.txt`,
+    `@@ -0,0 +1,${lines} @@`,
+    body,
+    '',
+  ].join('\n')).join('')
+}
+
+test('a change set past the document ceiling keeps the files that fit and says what it left out', () => {
+  const patch = widePatch(6, 4000)
+  const nameStatus = Array.from({ length: 6 }, (_, index) => ({ status: 'A', path: `file-${index}.txt` }))
+  const numstat = nameStatus.map((row) => ({ additions: 4000, deletions: 0, path: row.path, binary: false }))
+  const ceiling = 300 * 1024
+
+  // The same change set, read from the patch alone and from git's three outputs.
+  for (const input of [{ patch }, { patch, nameStatus, numstat }]) {
+    const doc = buildDiffDocument({ ...input, limits: { maxDocumentBytes: ceiling } })
+    assert.ok(doc.files.length >= 1 && doc.files.length < 6, `${doc.files.length} files kept`)
+    assert.ok(Buffer.byteLength(JSON.stringify(doc), 'utf8') <= ceiling + 64 * 1024, 'the document is within the ceiling')
+    assert.equal(doc.truncated, true)
+    assert.equal(doc.truncatedReason, 'bytes')
+    assert.equal(doc.omittedFiles, 6 - doc.files.length)
+    assert.deepEqual(doc.files.map((file) => file.path), nameStatus.slice(0, doc.files.length).map((row) => row.path))
+    assert.equal(doc.files[0].hunks[0].lines.length, 4000, 'the files that are kept are whole')
+    assert.equal(doc.stats.files, doc.files.length)
+  }
+})
+
+test('one file larger than the ceiling is still the change set the reviewer asked to see', () => {
+  const doc = buildDiffDocument({ patch: widePatch(1, 4000), limits: { maxDocumentBytes: 10 * 1024 } })
+  assert.equal(doc.files.length, 1)
+  assert.equal(doc.files[0].hunks[0].lines.length, 4000)
+  assert.equal(doc.truncated, undefined)
+})
+
+test('the file cap says why the list is short', () => {
+  const doc = buildDiffDocument({ patch: widePatch(3, 2), limits: { maxFiles: 2 } })
+  assert.deepEqual([doc.files.length, doc.truncated, doc.truncatedReason, doc.omittedFiles], [2, true, 'files', 1])
+})
+
+test('a change set within the ceiling is not marked at all', () => {
+  const doc = buildDiffDocument({ patch: widePatch(3, 2) })
+  assert.equal(doc.files.length, 3)
+  assert.equal(doc.truncated, undefined)
+  assert.equal(doc.truncatedReason, undefined)
+  assert.equal(doc.omittedFiles, undefined)
 })

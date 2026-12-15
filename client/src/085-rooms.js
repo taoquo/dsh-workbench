@@ -277,6 +277,10 @@
 
     function ProgressRoom(props) {
       const { detail, items, t, act, busy, item, setRejecting, setConfirmingApproval, setConfirmCancelRun, setAbandoningRun, showAllActivity, setShowAllActivity, commandText, setCommandText, commandMode, setCommandMode, factsRail, runs, activeRun, pendingApprovals, canStartRun, canInterrupt, stageTitle } = props
+      // Why a merge did not happen, per run. A refusal is an answer about the
+      // main working tree, not a failed request, so it stays on the row the
+      // person clicked rather than passing in a notice.
+      const [mergeNotes, setMergeNotes] = React.useState({})
       // A context receipt is bookkeeping for one stage; the receipt itself is
       // shown wherever that stage is read. In the activity feed it was one
       // opaque line per stage that pushed every human decision off the list.
@@ -511,6 +515,17 @@
             const mergeCommand = !settled || !commit?.sha
               ? null
               : `git -C ${shellQuote(workspace.repoRoot)} merge ${shellQuote(workspace.branch)}`
+            // That a run was merged is the server's record, so the row still
+            // says so after a reload. The branch is never pushed: merging
+            // brings it into whatever branch the main working tree is on.
+            const merged = (detail.events ?? []).find((event) => event.type === 'run.merged'
+              && event.payload?.runId === run.id) ?? null
+            // Only an accepted change set can be merged. Work that was sent
+            // back after its commit keeps the branch and the manual command.
+            const runDiff = (detail.artifacts ?? []).find((artifact) => artifact.uri === `workbench://run/${run.id}/diff.json`)
+            const mergeNote = mergeNotes[run.id] ?? null
+            const canMerge = mergeCommand !== null && merged === null && mergeNote?.done !== true
+              && (runDiff === undefined || runDiff.reviewStatus === 'accepted')
             return h('li', { key: run.id },
               h('div', { className: 'wb-run' }, [
                 h('div', { key: 'top', className: 'wb-run-top' }, [
@@ -522,7 +537,7 @@
                   }, localeRef(`runStatus_${run.status}`) ?? run.status),
                   h('span', { key: 'route', className: 'wb-muted wb-small', title: run.routeReason ?? undefined },
                     `${t('routeReason')} · ${routeReasonText(run.routeReason, t) || '—'}`),
-                  h('span', { key: 'time', className: 'wb-muted wb-small' }, shortTime(run.startedAt)),
+                  h('span', { key: 'time', className: 'wb-muted wb-small' }, shortTime(run.startedAt ?? run.createdAt)),
                   duration === '' ? null : h('span', {
                     key: 'duration', className: 'wb-muted wb-small',
                     'data-testid': `run-duration-${run.id}`,
@@ -602,14 +617,52 @@
                     ),
                   }, t('removeWorkspace')),
                 ]),
-                // Accepting is not merging. The command that would merge is
-                // shown for the person to run, never run for them.
+                // Accepting is not merging, and merging is still the person's
+                // decision: the button runs the merge only when git can do it
+                // without losing anything, and the command stays on the row
+                // for everything else.
                 mergeCommand === null ? null : h('div', {
                   key: 'merge', className: 'wb-run-merge', 'data-testid': `run-workspace-merge-${run.id}`,
                 }, [
-                  h('span', { key: 'label', className: 'wb-muted wb-small' }, t('diffMergeHint')),
-                  h('code', { key: 'command', className: 'wb-run-merge-cmd' }, mergeCommand),
-                  h(CopyButton, { key: 'copy', text: mergeCommand, t, testid: `run-workspace-merge-copy-${run.id}` }),
+                  merged === null ? null : h('span', {
+                    key: 'merged', className: 'wb-muted wb-small',
+                    'data-testid': `run-workspace-merged-${run.id}`,
+                  }, fmt(t('mergeDoneRow'), {
+                    branch: merged.payload?.into ?? '',
+                    sha: String(merged.payload?.sha ?? '').slice(0, 7),
+                  })),
+                  canMerge ? h('button', {
+                    key: 'merge-btn', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
+                    'data-testid': `run-workspace-merge-btn-${run.id}`, disabled: busy,
+                    onClick: () => act(
+                      () => commands.mergeRun({ runId: run.id }),
+                      (result) => {
+                        const outcome = mergeOutcome(result, t)
+                        setMergeNotes((notes) => {
+                          const next = { ...notes }
+                          if (outcome === null) delete next[run.id]
+                          else next[run.id] = outcome
+                          return next
+                        })
+                        return outcome === null ? fmt(t('mergeDone'), { branch: result.into }) : null
+                      },
+                    ),
+                  }, t('mergeRunButton')) : null,
+                  merged !== null ? null : h('span', {
+                    key: 'label', className: 'wb-muted wb-small',
+                  }, t('diffMergeHint')),
+                  merged !== null ? null : h('code', {
+                    key: 'command', className: 'wb-run-merge-cmd',
+                  }, mergeCommand),
+                  merged !== null ? null : h(CopyButton, {
+                    key: 'copy', text: mergeCommand, t, testid: `run-workspace-merge-copy-${run.id}`,
+                  }),
+                  mergeNote === null ? null : h('p', {
+                    key: 'note',
+                    className: `wb-small ${mergeNote.tone === 'error' ? 'wb-error-text' : 'wb-muted'}`,
+                    'data-testid': `run-workspace-merge-note-${run.id}`,
+                    title: mergeNote.detail ?? undefined,
+                  }, mergeNote.text),
                 ]),
                 h(RunStages, {
                   key: `stages-${run.id}`, runId: run.id, revision: item.revision,
@@ -831,7 +884,60 @@
               receiptArtifacts.map((artifact) => deliverableRow(artifact, { receipt: true }))),
           ]),
         ])
-      return roomLayout('deliverables', [deliverablesBlock], factsRail)
+      // Every review decision, in order: what was decided, by whom, when, and
+      // which run's work it judged. A deliverable row shows only the current
+      // verdict; a review that went back and forth is read here.
+      const rounds = detail.reviewRounds ?? []
+      // The run is named by its start time, the same stamp its row in the
+      // Progress room carries, so the two can be matched without an ordinal
+      // that a truncated run list would get wrong.
+      const roundRun = (round) => {
+        if (typeof round.runId !== 'string' || round.runId === '') return ''
+        const run = (detail.runs ?? []).find((entry) => entry.id === round.runId)
+        return run === undefined
+          ? round.runId
+          : fmt(t('reviewRoundRun'), { time: shortTime(run.createdAt, t) })
+      }
+      const roundsBlock = rounds.length === 0 ? null : h('section', {
+        key: 'rounds', className: 'wb-section', 'data-testid': 'review-rounds',
+      }, [
+        h('div', { key: 'head', className: 'wb-section-title' }, [
+          h('h3', { key: 'title' }, t('reviewRoundsTitle')),
+          h('span', { key: 'count', className: 'wb-count' }, String(rounds.length)),
+        ]),
+        h('ol', { key: 'list', className: 'wb-timeline' }, rounds.map((round) => {
+          const accepted = round.decision === 'accepted'
+          const note = reviewNoteText(round.note, t)
+          const run = roundRun(round)
+          const reviewer = actorLabel(round.reviewer, t)
+          return h('li', {
+            key: round.id,
+            className: 'wb-verification',
+            'data-state': accepted ? 'passed' : 'failed',
+            'data-testid': `review-round-${round.round}`,
+            'data-decision': round.decision,
+            title: shortTime(round.createdAt, t),
+          }, [
+            h('span', { key: 'dot', className: 'wb-dot' }),
+            h('span', { key: 'body', className: 'wb-verification-body' }, [
+              h('span', { key: 'text', className: 'wb-event-text' }, [
+                fmt(t('reviewRoundNumber'), { n: round.round }),
+                ' · ',
+                h('span', {
+                  key: 'decision', className: `wb-pill ${accepted ? 'wb-tone-ok' : 'wb-tone-warn'}`,
+                }, reviewStatusLabel(round.decision, t)),
+                reviewer === '' ? null : ` · ${reviewer}`,
+                run === '' ? null : ` · ${run}`,
+              ].filter((part) => part !== null)),
+              note === '' ? null : h('span', {
+                key: 'note', className: 'wb-muted wb-verification-note', title: round.note ?? undefined,
+              }, note),
+            ]),
+            h('span', { key: 'time', className: 'wb-muted wb-small' }, shortTime(round.createdAt, t)),
+          ])
+        })),
+      ])
+      return roomLayout('deliverables', [deliverablesBlock, roundsBlock], factsRail)
     }
 
     function EvidenceRoom(props) {

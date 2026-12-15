@@ -403,3 +403,42 @@ test('S9: no poll stacks a second request on one that has not answered', () => {
   assert.match(source, /const useRunSummaries = runStore\.useRunSummaries/)
   assert.doesNotMatch(source, /setRunTick/)
 })
+
+// ── the three changes of this round ──────────────────────────────────────────
+// What they do is proven through the harness in tests/client-timeouts.test.js,
+// tests/client-diff.test.js and tests/client-focus.test.js; these keep the
+// shapes the whole bundle relies on from being edited away.
+test('every request has a deadline, and a timeout is a failure of its own', () => {
+  assert.match(source, /const REQUEST_TIMEOUT_MS = 30000/)
+  assert.match(source, /const LONG_REQUEST_TIMEOUT_MS = 5 \* 60 \* 1000/)
+  assert.match(source, /'\/commands\/backup', '\/commands\/restore', '\/queries\/integrity'/)
+  assert.match(source, /error\.code = 'TIMEOUT'/)
+  assert.match(source, /signal: controller\.signal/)
+  assert.match(source, /clearTimeout\(timer\)/)
+  // The command's own notice says it; the red banner keeps its meaning.
+  assert.match(source, /cause\?\.code === 'TIMEOUT' \? t\('actionTimedOut'\)/)
+  definedTwice('actionTimedOut')
+  assert.match(source, /'data-testid': 'connection-banner'/)
+  assert.match(source, /const connectionLost = fullPollFailed \|\| overviewPollFailed/)
+  definedTwice('connectionLost')
+})
+
+test('a large change set is drawn in pieces', () => {
+  assert.match(source, /const DIFF_FILES_SHOWN = 50/)
+  assert.match(source, /const DIFF_LINES_SHOWN = 500/)
+  assert.match(source, /'data-testid': 'diff-more-files'/)
+  assert.match(source, /'data-testid': 'diff-truncated'/)
+  assert.match(source, /'data-testid': 'deliverable-unreadable'/)
+  // The notice no longer counts files: it also covers a document cut by size.
+  assert.doesNotMatch(source, /fmt\(t\('diffTruncated'\)/)
+  definedTwice('diffMoreFiles')
+  definedTwice('diffTooLarge')
+})
+
+test('the inbox lists tasks, not entries', () => {
+  assert.match(source, /const pendingCount = taskNeeds\.length/)
+  assert.doesNotMatch(source, /\bneeds\.length/)
+  assert.doesNotMatch(source, /\bneeds\.slice/)
+  assert.match(source, /'data-testid': `focus-row-\$\{entry\.itemId\}`/)
+  definedTwice('focusWaitingApprovals')
+})

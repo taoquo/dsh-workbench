@@ -1,12 +1,32 @@
 # Release Notes and Operations
 
-Version **0.2.1**, schema **v13**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.2**, schema **v14**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
-[evidence/host-capability-probe.md](evidence/host-capability-probe.md).
+[evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
+0.2.2 probe is described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.1
+## 1. What changed in 0.2.2
+
+| Area | Before (0.2.1) | Now |
+|---|---|---|
+| Review | a deliverable carried only the current verdict | every decision is a round (schema v14) — what was decided, by whom, when, and which run's work was judged — listed in 交付物 |
+| Send back | any caller could send a delivery back, and the next run was started by hand | it is a person's decision, like accepting; the dialog asks 退回后立即重跑 (on by default) and queues the next run in the same step |
+| Merge | accepting committed to the run's branch; merging was a command to copy | 合并到当前分支 merges the run's branch into the branch checked out in the main working tree when that tree is clean and git can do it without a conflict; otherwise nothing is merged, the row says why, and the command stays. Only an accepted change set is offered. Nothing is pushed |
+| Document tasks | `document` was read-only and answered in its report | a `document` task drafts its file in a worktree of its own (`docs/<title>.md` unless the task names a path) and is reviewed as a diff; `research` and `investigation` stay read-only |
+| Requests | a host that stopped answering left a button disabled and a poll frozen | every request has a deadline (30 s; 5 min for backup, restore and the integrity check); a failed poll shows 连接中断，重试中… above the tabs; a timed-out action hands the buttons back with 操作超时，请重试 |
+| Large diffs | every file's table was built before the first paint; a change set the transfer cut short was shown as raw JSON | 50 files at first and 500 lines per file before 显示全部; a notice when the server cut the set; a sentence instead of raw JSON when it cannot be read |
+| Focus inbox | one row per thing a task was waiting on, so one task could appear several times and be counted several times | one row per task, with what it waits on counted in its line; 待处理 counts tasks |
+| Loopback check | the `Host` header decided whether a request was loopback | the peer address and the `Host` header must both be loopback |
+| Tests | 627 | 684 |
+| Schema | v13 | v14 (the review rounds table, see §6) |
+
+The real-host probe for this release: the plugin was started in the DSH host
+named above on scratch paths, the panel was opened in a browser, and a probe
+task was carried through send-back, rerun, acceptance and merge.
+
+## 2. What changed in 0.2.1
 
 | Area | Before (0.2.0) | Now |
 |---|---|---|
@@ -21,10 +41,10 @@ real-host probes behind 0.2.1 are in
 | Intake | the task type was whatever the caller passed | a type is inferred when none is given, and the choice is recorded |
 | UI | every conflict showed one message; fixed waiting reasons were raw English; polls could stack | conflicts are told apart, the fixed reasons are translated, polls wait for the answer, an automatic completion can be undone, and a create that fails after the task exists opens the draft |
 | Tests | 540 | 627, including the plugin entry under a fake host and the real page against the real API |
-| Schema | v12 | v13 (the process lease table, see §5) |
+| Schema | v12 | v13 (the process lease table, see §6) |
 | Release | the version was written in four places | `package.json` is the only place that writes it |
 
-## 2. What changed in 0.2.0
+## 3. What changed in 0.2.0
 
 | Area | Before (0.1.0) | Now |
 |---|---|---|
@@ -32,10 +52,10 @@ real-host probes behind 0.2.1 are in
 | Workflow | tasks moved by hand | 6 manifests and a deterministic router; runs with stage progress |
 | Governance | completion needed verified criteria | plus execution grants, human-only approvals bound to an action hash, and verification runs where agent verdicts are evidence only; a closed task refuses new verdicts until it is reopened, and an auto review is applied only while the task is in review |
 | UI | 总览 / 任务 / 待审查 / 设置 | adds 看板, run/stage progress, approval actions, verification records, runtime adapters, outbox counters, backup |
-| Schema | v1 | v12 (`ALTER TABLE` migrations, new tables and indexes, see §5) |
+| Schema | v1 | v12 (`ALTER TABLE` migrations, new tables and indexes, see §6) |
 | Tests | 27 | 540, including a seeded property walk, chaos/backoff, backup, staged restore and restart |
 
-## 3. Backup
+## 4. Backup
 
 ```bash
 curl -s -X POST -H 'content-type: application/json' -d '{}' \
@@ -69,7 +89,7 @@ Verify a backup before relying on it:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1]);console.log(db.prepare('PRAGMA integrity_check').get());console.log(db.prepare('PRAGMA user_version').get())" ~/.dsh/workbench/backups/workbench-2026-12-06T09-15-42.318Z-4821-0001.sqlite
 ```
 
-## 4. Restore
+## 5. Restore
 
 A restore never touches the store that is running. It is staged, and the next
 start of the host carries it out.
@@ -104,7 +124,7 @@ check fails — still loads the plugin: only `/health`, `/queries/integrity`,
 way out. `tests/release.test.js` performs the equivalent in-process: it writes a
 backup, stages it, reopens the store and compares rows.
 
-## 5. Upgrade and rollback
+## 6. Upgrade and rollback
 
 Migrations are versioned by `PRAGMA user_version`. Each one runs
 once, in order, inside its own transaction; a failing step rolls back and stops
@@ -125,6 +145,7 @@ the boot rather than leaving a half-migrated store.
 | v11 | read-model indexes: a task's runs, runs by status, assignments by run, item and profile, events by aggregate and by type, artifacts by assignment and run, the outbox in order |
 | v12 | drops two columns nothing reads: `workspace.config_json` and `notification_snooze.created_at` |
 | v13 | the process lease table: one row that says which process owns the work of writing this store |
+| v14 | the review rounds table: one row per review decision — what was decided, by whom, when, and which run's work was judged |
 
 v12 is the one migration that removes anything: two columns that were written
 and never read. Everything else is added. An older plugin refuses a newer store
@@ -139,14 +160,14 @@ the newer columns, so it would read them as absent and write rows the newer
 plugin cannot read back. `openDatabase()` throws before it changes anything:
 
 ```
-Error: workbench store schema v14 is newer than this plugin supports (v13); upgrade the plugin or restore a backup
+Error: workbench store schema v15 is newer than this plugin supports (v14); upgrade the plugin or restore a backup
   code: 'ERR_WORKBENCH_STORE_TOO_NEW'
 ```
 
 Nothing is written — no table is created and the version is left as it was — so
 the store is exactly as the newer plugin left it. The operator has two choices:
 install the plugin version that wrote the store, or restore a backup taken
-before the upgrade (§4). `GET /queries/settings` is not available in that
+before the upgrade (§5). `GET /queries/settings` is not available in that
 state, because the host never gets a service; the message above is the whole
 diagnosis. `tests/persistence.test.js` pins both halves: a v1 store migrates up
 to `SCHEMA_VERSION` with its rows intact, and a store one version ahead is
@@ -155,10 +176,10 @@ refused with that code.
 To roll back:
 
 1. Stop the host.
-2. Replace `workbench.sqlite` with the pre-upgrade backup (§4).
+2. Replace `workbench.sqlite` with the pre-upgrade backup (§5).
 3. Install the previous bundle version into the profile and start again.
 
-## 6. Operational configuration
+## 7. Operational configuration
 
 Configuration is the plugin's bundle config object (`cordis.patch.yml` / profile
 `dsh.profile.bundles` entry), resolved by `src/config.js`:
@@ -216,7 +237,7 @@ curl -s http://127.0.0.1:3080/workbench/api/queries/integrity
 `/health` is the one route a terminal can reach on a host with a `connection`
 service; the other two need the owner's browser session, so read them in 设置.
 
-## 7. Known limits
+## 8. Known limits
 
 1. **Authentication is the host's, not the workbench's.** On a host with a
    `connection` service every route but `/health` and `/hooks/trigger` needs the
@@ -231,9 +252,12 @@ service; the other two need the owner's browser session, so read them in 设置.
    also get the configured write and command tools, but only when its manifest
    declares the capability and the run has a worktree. The prompt marks
    unverified claims 「待确认」. The `local` adapter is the offline path.
-3. **Writable execution never merges and never pushes.** Accepting a diff commits
-   it on the run's branch (`workbench/<run-id>`); merging is a command a person
-   runs. A worktree with uncommitted changes, or a working tree no run claims,
+3. **Writable execution never pushes, and merging is a person's decision.**
+   Accepting a diff commits it on the run's branch (`workbench/<run-id>`);
+   merging that branch happens only when a person asks for it — 合并到当前分支 in
+   the panel, which merges into the branch the main working tree has checked out
+   when that tree is clean and git can do it without a conflict, or a `git merge`
+   they run. A worktree with uncommitted changes, or a working tree no run claims,
    is kept by the boot sweep and reported as a stray. A commit that keeps
    failing leaves the accepted work in place, and the run stays in
    `commit_failed` until a person retries it or gives the worktree up.
@@ -248,4 +272,4 @@ service; the other two need the owner's browser session, so read them in 设置.
 8. **The panel is not restored after a reload** — this is host behaviour, see
    [COMPATIBILITY.md](COMPATIBILITY.md) §3.
 9. **There is no restore form in the UI.** `POST /commands/restore` is the only
-   way to stage a restore (§4), and `pruneOutbox` has no route at all.
+   way to stage a restore (§5), and `pruneOutbox` has no route at all.

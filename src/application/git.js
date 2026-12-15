@@ -432,6 +432,71 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
     return true
   }
 
+  /** The branch checked out in `dir`; null when HEAD is detached. */
+  async function currentBranch(dir) {
+    const result = await attempt(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+    if (result.code !== 0) return null
+    const name = result.stdout.trim()
+    return name === '' ? null : name
+  }
+
+  /** Whether `ancestor` is reachable from `descendant`. A name git does not know is not. */
+  async function isAncestor(dir, ancestor, descendant) {
+    assertName('ancestor', ancestor)
+    assertName('descendant', descendant)
+    const result = await attempt(dir, ['merge-base', '--is-ancestor', ancestor, descendant])
+    return result.code === 0
+  }
+
+  /** Whether a merge, cherry-pick, revert or rebase was started in `dir` and not finished. */
+  async function operationInProgress(dir) {
+    for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+      const path = (await run(dir, ['rev-parse', '--git-path', name])).trim()
+      if (path !== '' && await exists(join(dir, path))) return true
+    }
+    return false
+  }
+
+  /**
+   * Merge `branch` into the branch checked out in `repo`, the main working
+   * tree. Only what cannot lose anything is done: a fast-forward, or a merge
+   * commit git can make without a conflict. Anything else is refused before
+   * git starts, and a merge that stops is taken back, so the tree is never
+   * left half-merged. Nothing is pushed.
+   */
+  async function mergeBranch(repo, { branch, message }) {
+    assertName('branch', branch)
+    const into = await currentBranch(repo)
+    if (into === null) return { merged: false, reason: 'detached' }
+    if (await operationInProgress(repo)) return { merged: false, reason: 'in_progress', into }
+    const status = await attempt(repo, ['-c', 'core.quotePath=false', 'status', '--porcelain', '-uall'])
+    if (status.code !== 0) throw exitFailure(['-C', repo, 'status', '--porcelain'], status)
+    const dirty = splitLines(status.stdout)
+    if (dirty.length > 0) return { merged: false, reason: 'dirty', into, files: dirty.length }
+    if (!(await branchExists(repo, branch))) return { merged: false, reason: 'no_branch', into }
+    const tip = `refs/heads/${branch}`
+    if (await isAncestor(repo, tip, 'HEAD')) return { merged: false, reason: 'already_merged', into }
+    const fastForward = await isAncestor(repo, 'HEAD', tip)
+    const identity = await hasIdentity(repo) ? [] : ['-c', 'user.name=workbench', '-c', 'user.email=workbench@localhost']
+    const args = fastForward ? ['merge', '--ff-only', branch] : ['merge', '--no-ff', '-m', message, branch]
+    const result = await attempt(repo, [...identity, ...args], { readOnly: false })
+    if (result.code !== 0) {
+      // A merge that stopped on a conflict, or was refused by a hook, left the
+      // tree mid-merge. Taking it back is what leaves the tree as it was; if
+      // even that fails the caller is told, so a half-merge is not a surprise.
+      await attempt(repo, ['merge', '--abort'], { readOnly: false })
+      return {
+        merged: false,
+        reason: 'refused',
+        into,
+        // Git reports a conflict on stdout and a hook's refusal on stderr.
+        detail: result.stderr.trim() === '' ? result.stdout.trim() : result.stderr.trim(),
+        midMerge: await operationInProgress(repo),
+      }
+    }
+    return { merged: true, into, strategy: fastForward ? 'fast-forward' : 'merge-commit', sha: await head(repo) }
+  }
+
   return {
     version,
     topLevel,
@@ -446,5 +511,8 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
     statusPorcelain,
     diffSnapshot,
     commitAll,
+    currentBranch,
+    isAncestor,
+    mergeBranch,
   }
 }

@@ -225,7 +225,7 @@ test('a writable run works in its own worktree, is reviewed as a diff, commits o
         // Sent back with a comment: the next run starts from the last accepted
         // state, and the unaccepted changes stay where they are.
         service.addReviewComment({ artifactId: primary.id, path: 'README.md', line: 2, body: '这行换个说法' })
-        const sentBack = service.requestChanges({ id: item.id, expectedRevision: detail.workItem.revision, note: '重做' })
+        const sentBack = service.requestChanges({ id: item.id, expectedRevision: detail.workItem.revision, note: '重做' }, 'human:local')
         assert.equal(sentBack.comments, 1)
         const run2 = service.startRun({ workItemId: item.id }).run
         assert.notEqual(run2.id, run1.id)
@@ -364,6 +364,80 @@ test('cancelling a run keeps what it had changed on the run branch; a retry star
 
         const finished = await settle(service, drain, drainAsync, run2.id)
         assert.equal(finished.status, 'completed', JSON.stringify(finished.waitingReason ?? ''))
+      }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
+    } finally {
+      rmSync(serviceDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('accepting is not merging: a person merges the run branch, and only what cannot lose anything is merged', { skip }, async () => {
+  await withRepo(async ({ repo, workspaces, raw }) => {
+    const host = writingHost()
+    const runtime = createDshRuntime({
+      getService: host.getService, enabled: true, timeoutMs: 5000, workspace: workspaces,
+      tools: ['read', 'glob', 'grep'],
+      writableTools: ['write', 'edit'],
+      shellTools: ['bash'],
+    })
+    const serviceDir = tempDir('wb-e2e-home-')
+    try {
+      await withWorkbench(async ({ service, db, drain, drainAsync }) => {
+        db.prepare('UPDATE workspace SET root_path = ?').run(repo)
+        service.updateWorkspacePolicy({ policy: { writeRoots: [repo] } }, 'human:local')
+        const head = raw('rev-parse', 'HEAD').trim()
+
+        const item = readyItem(service, { title: 'Add the thing' })
+        service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+        drain()
+        const run = service.listRunsForItem(item.id)[0]
+        const finished = await settle(service, drain, drainAsync, run.id)
+        assert.equal(finished.status, 'completed', JSON.stringify(finished.waitingReason ?? ''))
+        const primary = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+        assert.equal(primary.uri, `workbench://run/${run.id}/diff.json`)
+        const command = `git -C ${repo} merge workbench/${run.id}`
+
+        // Only a person merges, and nothing is merged before the work is accepted.
+        assert.throws(() => service.mergeRun({ runId: run.id }, 'agent:reviewer'), (error) => {
+          assert.equal(error.code, 'FORBIDDEN')
+          return true
+        })
+        await assert.rejects(service.mergeRun({ runId: run.id }, 'human:local'), /not on its branch yet/)
+
+        service.acceptDeliverable({ id: primary.id, note: '可以' }, 'human:local')
+        await drainAsync()
+        const committed = service.getRun(run.id).workspace
+        assert.equal(committed.status, 'committed')
+
+        // Sent back after the commit: the branch holds work that is no longer accepted.
+        service.requestChanges({
+          id: item.id, expectedRevision: service.getWorkItem(item.id).workItem.revision, note: '等一下',
+        }, 'human:local')
+        await assert.rejects(service.mergeRun({ runId: run.id }, 'human:local'), /only an accepted change set/)
+        service.acceptDeliverable({ id: primary.id, note: '可以了' }, 'human:local')
+
+        // The user's own uncommitted work is in the way: the merge does not run.
+        writeFileSync(join(repo, 'mine.txt'), 'not committed\n')
+        const dirty = await service.mergeRun({ runId: run.id }, 'human:local')
+        assert.deepEqual(dirty, { merged: false, reason: 'dirty', into: 'main', files: 1, branch: `workbench/${run.id}`, command })
+        rmSync(join(repo, 'mine.txt'))
+        assert.equal(raw('rev-parse', 'HEAD').trim(), head, 'main did not move')
+
+        const merged = await service.mergeRun({ runId: run.id }, 'human:local')
+        assert.deepEqual(merged, {
+          merged: true, into: 'main', strategy: 'fast-forward', sha: committed.commit.sha,
+          branch: `workbench/${run.id}`, command,
+        })
+        assert.equal(raw('rev-parse', 'HEAD').trim(), committed.commit.sha)
+        assert.equal(readFileSync(join(repo, 'src', 'added.js'), 'utf8'), 'export const added = true\n')
+        assert.equal(raw('status', '--porcelain'), '')
+        const event = service.listEvents(item.id).find((entry) => entry.type === 'run.merged')
+        assert.deepEqual(event.payload, {
+          runId: run.id, branch: `workbench/${run.id}`, into: 'main', strategy: 'fast-forward', sha: committed.commit.sha,
+        })
+
+        // Merging again has nothing left to do.
+        assert.equal((await service.mergeRun({ runId: run.id }, 'human:local')).reason, 'already_merged')
       }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
     } finally {
       rmSync(serviceDir, { recursive: true, force: true })

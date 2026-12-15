@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
     const API = '/workbench/api'
 
     // Mirrors TRANSITIONS in src/domain/state-machine.js one-for-one. The board
-    // only renders eight columns, but a card's move menu and every drop target
+    // only renders five columns, but a card's move menu and every drop target
     // are gated on this full table so no destination the server would reject is
     // ever offered here.
     const BOARD_TRANSITIONS = Object.freeze({

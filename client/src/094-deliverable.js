@@ -132,11 +132,17 @@
       const isMarkdown = artifact.mime === 'text/markdown' || /\.md$/i.test(artifact.uri)
       // A run that changed files delivers its diff as the primary artifact. It
       // is reviewed as files and lines with comments on them, not as JSON.
-      const diffDocument = React.useMemo(() => {
-        if (!/\/diff\.json$/.test(artifact.uri) || artifact.mime !== 'application/json') return null
-        return parseDiffDocument(data?.content)
-      }, [data, artifact.uri, artifact.mime])
+      const diffArtifact = /\/diff\.json$/.test(artifact.uri) && artifact.mime === 'application/json'
+      const diffDocument = React.useMemo(() => (
+        diffArtifact ? parseDiffDocument(data?.content) : null
+      ), [data, artifact.uri, artifact.mime])
       const isDiff = diffDocument !== null
+      // A change set the panel cannot read — the transfer was cut at its size
+      // ceiling, or the file is not a diff document at all — is still a change
+      // set. Raw JSON was never an answer: nobody reviews eight megabytes of
+      // it, and a wall of it hides the fact that nothing was reviewed.
+      const diffUnreadable = diffArtifact && !isDiff && state.error === null
+        && data !== null && data.available === true
       let body
       if (state.loading) body = h('p', { className: 'wb-muted' }, t('loading'))
       else if (state.error !== null) body = h('p', { className: 'wb-error-text' }, errorTitle(state.error, t))
@@ -203,6 +209,10 @@
         ])
       } else if (isDiff) {
         body = h(DiffView, { artifact, document: diffDocument, item, t, busy, act })
+      } else if (diffUnreadable) {
+        body = h('p', {
+          className: 'wb-muted', 'data-testid': 'deliverable-unreadable',
+        }, t('diffTooLarge'))
       } else {
         body = h('pre', {
           className: 'wb-deliverable-content', 'data-testid': 'deliverable-content',
@@ -264,7 +274,8 @@
           ]) : null,
           h('div', { key: 'body', className: 'wb-deliverable-preview' }, [
             body,
-            data?.truncated === true
+            // Nothing was shown, so there is no "first part" to point at.
+            data?.truncated === true && !diffUnreadable
               ? h('p', { key: 'truncated', className: 'wb-muted wb-small' }, t('deliverableTruncated'))
               : null,
           ]),

@@ -506,6 +506,43 @@
       return status ? dictLabel(`artifactReview_${status}`, status, t) : ''
     }
 
+    /** A review note is the reviewer's own words and is shown as written. The
+     *  one note the server writes itself gets the panel's language. */
+    function reviewNoteText(note, t = localeRef) {
+      if (note === 'auto review passed every required criterion') return t('reviewNoteAuto')
+      return typeof note === 'string' ? note : ''
+    }
+
+    /** What a merge that did not merge means, in the panel's words; `null`
+     *  when it merged. `done` marks the one refusal that needs no second
+     *  try: the branch was already in the target. */
+    function mergeOutcome(result, t = localeRef) {
+      if (result?.merged === true) return null
+      const reason = result?.reason ?? 'unknown'
+      switch (reason) {
+        case 'dirty':
+          return Number.isFinite(result.files)
+            ? { text: fmt(t('mergeRefused_dirty'), { n: result.files }), tone: 'error' }
+            : { text: fmt(t('mergeRefused_other'), { reason }), tone: 'error' }
+        case 'detached':
+          return { text: t('mergeRefused_detached'), tone: 'error' }
+        case 'in_progress':
+          return { text: t('mergeRefused_in_progress'), tone: 'error' }
+        case 'no_branch':
+          return { text: fmt(t('mergeRefused_no_branch'), { branch: result.branch ?? '' }), tone: 'error' }
+        case 'already_merged':
+          return {
+            text: fmt(t('mergeRefused_already_merged'), { branch: result.branch ?? '', into: result.into ?? '' }),
+            tone: 'muted', done: true,
+          }
+        case 'refused':
+          // Git's own words stay in the tooltip; the sentence says what happened.
+          return { text: t('mergeRefused_refused'), tone: 'error', detail: result.detail ?? null }
+        default:
+          return { text: fmt(t('mergeRefused_other'), { reason }), tone: 'error' }
+      }
+    }
+
     function actionLabel(type, t = localeRef) {
       return type ? dictLabel(`action_${type}`, type, t) : ''
     }
@@ -513,12 +550,6 @@
     /** Approval actions get their own labels; unknown types fall back raw. */
     function approvalActionLabel(actionType, t = localeRef) {
       return actionType ? dictLabel(`approval_action_${actionType}`, actionType, t) : ''
-    }
-
-    /** `发布 · <task title>`; the server's English summary belongs in `title` only. */
-    function approvalLabelText(approval, taskTitle, t = localeRef) {
-      const action = approvalActionLabel(approval.actionType, t)
-      return taskTitle ? `${action} · ${taskTitle}` : action
     }
 
     function riskLevelText(level, t = localeRef) {

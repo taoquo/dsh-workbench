@@ -619,6 +619,27 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 14,
+    name: 'review rounds',
+    // One row per review decision, in order. The artifact still carries the
+    // current verdict; this is the history a review that goes back and forth
+    // needs: what was decided, by whom, when, and which run's work was judged.
+    sql: `
+      CREATE TABLE IF NOT EXISTS review_round (
+        id           TEXT PRIMARY KEY,
+        work_item_id TEXT NOT NULL REFERENCES work_item(id) ON DELETE CASCADE,
+        artifact_id  TEXT NOT NULL REFERENCES artifact(id) ON DELETE CASCADE,
+        run_id       TEXT REFERENCES workflow_run(id) ON DELETE SET NULL,
+        round        INTEGER NOT NULL,
+        decision     TEXT NOT NULL CHECK (decision IN ('accepted','changes_requested')),
+        note         TEXT,
+        reviewer     TEXT NOT NULL,
+        created_at   TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_review_round_item ON review_round(work_item_id, round);
+    `,
+  },
 ]
 
 /**

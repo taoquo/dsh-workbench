@@ -703,6 +703,8 @@ export function createQueries(ctx) {
         artifacts: ro.listArtifactsForItem(id, 50),
         attachments: ctx.listAttachments(id),
         planRevisions: repo.listPlanRevisions(id, 20),
+        // Every review decision this task has had, oldest first.
+        reviewRounds: ro.listReviewRounds(id),
       }
     },
 

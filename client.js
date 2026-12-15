@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
     const API = '/workbench/api'
 
     // Mirrors TRANSITIONS in src/domain/state-machine.js one-for-one. The board
-    // only renders eight columns, but a card's move menu and every drop target
+    // only renders five columns, but a card's move menu and every drop target
     // are gated on this full table so no destination the server would reject is
     // ever offered here.
     const BOARD_TRANSITIONS = Object.freeze({
@@ -69,13 +69,13 @@ window.__ModuleLoader__.load({
       focusFirstRun: '交给团队之后，需要你处理、正在推进和最近交付的任务会分别出现在这里。',
       viewAllNeeds: '查看全部',
       viewAllWork: '查看全部任务',
-      reviewReady: '交付物已准备好，等待你审查',
       reviewWork: '审查',
       inboxProjectOption: '不归属项目（收件箱）',
       today: '今天',
       inbox: '收件箱',
       inboxEmpty: '收件箱里没有需要你处理的事项。',
       inboxApproval: '审批',
+      focusWaitingApprovals: '{n} 项审批',
       inboxReview: '审查',
       inboxAttention: '等待输入 / 阻塞',
       inboxDecision: '需要你回答',
@@ -310,6 +310,8 @@ window.__ModuleLoader__.load({
       projectName: '项目名称',
       loadingFailed: '无法连接 Workbench API',
       loadingHint: '确认插件已在当前 profile 启用，并重新加载窗口。',
+      connectionLost: '连接中断，重试中…',
+      actionTimedOut: '操作超时，请重试',
       errorPanelHint: '先重试一次；还不行就刷新页面。刷新后仍然出错，再检查插件是否在当前 profile 启用。',
       authTitle: '面板会话未通过验证',
       authBody: '工作台接口现在只接受宿主验证过的浏览器会话。请从宿主启动时打印的地址重新打开这个面板。',
@@ -410,8 +412,12 @@ window.__ModuleLoader__.load({
       deliverableProcess: '过程材料 · {n}',
       deliverableReceipts: '阶段回执 · {n}',
       artifactReceipt: '回执',
+      reviewRoundsTitle: '评审记录',
+      reviewRoundNumber: '第 {n} 轮',
+      reviewRoundRun: '运行 · {time}',
+      reviewNoteAuto: '自动评审：全部必填标准通过',
       autoReviewTitle: '自动审核',
-      autoReviewHint: '任务进入待审查后，由一个独立 agent 自动阅读主交付物并对照验收标准给出建议。受限自动的任务会直接应用建议并完成；其他任务只把它当建议，等你按建议判定。',
+      autoReviewHint: '任务进入待审查后，由一个独立 agent 自动阅读主交付物并对照验收标准给出建议。建议不会自动生效：只有你点了「按建议判定」才会写入；全部必填标准通过时，这一步会同时接受主交付物并完成任务。',
       autoReviewRun: '自动审核',
       autoReviewRerun: '重新审核',
       autoReviewRunning: '审核中…',
@@ -548,7 +554,9 @@ window.__ModuleLoader__.load({
       diffBinary: '二进制文件，无法显示差异。',
       diffOmitted: '内容过大，没有显示差异。',
       diffNoLines: '这个文件没有可显示的行（可能是空文件）。',
-      diffTruncated: '改动文件较多，这里只显示前 {n} 个。',
+      diffTruncated: '改动过大，只显示前一部分文件',
+      diffMoreFiles: '再显示 {n} 个文件（共 {total} 个）',
+      diffTooLarge: '改动过大，无法在面板内显示',
       diffShowAll: '显示全部 {n} 行',
       diffEmpty: '这次运行没有改动任何文件。',
       diffAddComment: '评论这一行',
@@ -570,6 +578,16 @@ window.__ModuleLoader__.load({
       diffCommitDone: '已提交 {sha}',
       diffCommitNoChanges: '没有需要提交的改动',
       diffMergeHint: '要合入主分支，自己执行：',
+      mergeRunButton: '合并到当前分支',
+      mergeDone: '已合并到 {branch}',
+      mergeDoneRow: '已合并到 {branch} · {sha}',
+      mergeRefused_dirty: '主工作区有 {n} 个未提交的改动，没有合并。先提交或暂存，再点一次；或自己执行下面的命令。',
+      mergeRefused_detached: '主工作区不在任何分支上，没有合并。请先切回一个分支。',
+      mergeRefused_in_progress: '主工作区有一次没做完的 git 操作（合并、变基等），没有合并。请先把它处理完。',
+      mergeRefused_no_branch: '找不到分支 {branch}，没有合并。',
+      mergeRefused_already_merged: '分支 {branch} 已经在 {into} 里，没有需要合并的内容。',
+      mergeRefused_refused: 'git 没有完成这次合并（可能有冲突），已撤销，主工作区没有变化。请自己执行下面的命令处理。',
+      mergeRefused_other: '没有合并：{reason}',
       diffCopy: '复制',
       diffCopied: '已复制',
       diffCommentsWillSend: '{n} 条待处理评论会一起发给执行者。',
@@ -979,6 +997,7 @@ window.__ModuleLoader__.load({
       deliverableSave: '存入项目',
       deliverableAccepted: '已接受交付',
       deliverableChangesSent: '已要求修改，任务回到进行中',
+      deliverableChangesSentRerun: '已要求修改，并排队重跑',
       deliverableSaved: '已存入项目知识',
       deliverableNoContent: '这份交付物没有可预览的正文（多为历史记录）。',
       deliverableRich: '富文本',
@@ -998,6 +1017,8 @@ window.__ModuleLoader__.load({
       verifyUnrunConfirm: '仍然标记',
       changeNoteTitle: '说明需要修改的地方',
       changeNotePlaceholder: '指出问题或缺失，团队会据此返工…',
+      changeRerunLabel: '退回后立即重跑',
+      changeRerunHint: '取消勾选则只退回，不启动新的运行。',
       planRevisions: '计划版本',
       planRevisionNo: '第 {n} 版',
       planRevisionEmpty: '还没有确认过的计划版本。',
@@ -1400,13 +1421,13 @@ window.__ModuleLoader__.load({
       focusFirstRun: 'Once you hand work to the team, the tasks that need you, are in motion, or were just delivered will each appear here.',
       viewAllNeeds: 'See all',
       viewAllWork: 'View all tasks',
-      reviewReady: 'Deliverables are ready for your review',
       reviewWork: 'Review',
       inboxProjectOption: 'No project (Inbox)',
       today: 'Today',
       inbox: 'Inbox',
       inboxEmpty: 'Nothing in the inbox needs you.',
       inboxApproval: 'Approval',
+      focusWaitingApprovals: '{n} approvals',
       inboxReview: 'Review',
       inboxAttention: 'Waiting / blocked',
       inboxDecision: 'Answer needed',
@@ -1633,6 +1654,8 @@ window.__ModuleLoader__.load({
       projectName: 'Project name',
       loadingFailed: 'Cannot reach the Workbench API',
       loadingHint: 'Check that the plugin is enabled in this profile, then reload the window.',
+      connectionLost: 'Connection lost, retrying…',
+      actionTimedOut: 'The action timed out. Please try again.',
       errorPanelHint: 'Try again first; if that does not help, reload the page. If it still fails after reloading, check that the plugin is enabled in this profile.',
       authTitle: 'The panel session is not authenticated',
       authBody: 'The Workbench API now only accepts a browser session the host has verified. Reopen this panel from the address the host printed at startup.',
@@ -1716,8 +1739,12 @@ window.__ModuleLoader__.load({
       deliverableProcess: 'Process material · {n}',
       deliverableReceipts: 'Stage receipts · {n}',
       artifactReceipt: 'Receipt',
+      reviewRoundsTitle: 'Review history',
+      reviewRoundNumber: 'Round {n}',
+      reviewRoundRun: 'Run · {time}',
+      reviewNoteAuto: 'Auto review: every required criterion passed',
       autoReviewTitle: 'Auto review',
-      autoReviewHint: 'When a run lands in review, a separate agent reads the main deliverable against the acceptance criteria and suggests verdicts. A bounded-auto task applies them and completes; every other task keeps them as suggestions until you apply them.',
+      autoReviewHint: 'When a run lands in review, a separate agent reads the main deliverable against the acceptance criteria and suggests verdicts. The suggestions never apply on their own: only "Apply suggestions" writes them, and when every required criterion passes that step also accepts the main deliverable and completes the task.',
       autoReviewRun: 'Auto review',
       autoReviewRerun: 'Review again',
       autoReviewRunning: 'Reviewing…',
@@ -1874,7 +1901,9 @@ window.__ModuleLoader__.load({
       diffBinary: 'Binary file; no diff to show.',
       diffOmitted: 'The content is too large to show.',
       diffNoLines: 'This file has no lines to show (it may be empty).',
-      diffTruncated: 'Many files changed; only the first {n} are shown.',
+      diffTruncated: 'The change set is too large; only the first files are shown',
+      diffMoreFiles: 'Show {n} more files ({total} in total)',
+      diffTooLarge: 'The change set is too large to show in the panel',
       diffShowAll: 'Show all {n} lines',
       diffEmpty: 'This run changed no files.',
       diffAddComment: 'Comment on this line',
@@ -1896,6 +1925,16 @@ window.__ModuleLoader__.load({
       diffCommitDone: 'committed {sha}',
       diffCommitNoChanges: 'nothing to commit',
       diffMergeHint: 'To merge into the main branch, run it yourself:',
+      mergeRunButton: 'Merge into the current branch',
+      mergeDone: 'Merged into {branch}',
+      mergeDoneRow: 'Merged into {branch} · {sha}',
+      mergeRefused_dirty: 'The main working tree has {n} uncommitted changes, so nothing was merged. Commit or stash them and try again, or run the command below yourself.',
+      mergeRefused_detached: 'The main working tree is not on a branch, so nothing was merged. Check out a branch first.',
+      mergeRefused_in_progress: 'A git operation (merge, rebase, …) is unfinished in the main working tree, so nothing was merged. Finish it first.',
+      mergeRefused_no_branch: 'Branch {branch} was not found, so nothing was merged.',
+      mergeRefused_already_merged: 'Branch {branch} is already in {into}; there is nothing to merge.',
+      mergeRefused_refused: 'git did not complete the merge (it may conflict). It was undone and the main working tree is unchanged. Run the command below yourself to sort it out.',
+      mergeRefused_other: 'Nothing was merged: {reason}',
       diffCopy: 'Copy',
       diffCopied: 'Copied',
       diffCommentsWillSend: '{n} open comments will be sent to the executor with this note.',
@@ -2308,6 +2347,7 @@ window.__ModuleLoader__.load({
       deliverableSave: 'Save to project',
       deliverableAccepted: 'Deliverable accepted',
       deliverableChangesSent: 'Changes requested; the task is back in progress',
+      deliverableChangesSentRerun: 'Changes requested; the next run is queued',
       deliverableSaved: 'Saved to project knowledge',
       deliverableNoContent: 'This deliverable has no previewable body (usually an older record).',
       deliverableRich: 'Rendered',
@@ -2327,6 +2367,8 @@ window.__ModuleLoader__.load({
       verifyUnrunConfirm: 'Mark anyway',
       changeNoteTitle: 'What needs to change',
       changeNotePlaceholder: 'Name the gap or the defect; the team reworks against it…',
+      changeRerunLabel: 'Start the next run right away',
+      changeRerunHint: 'Uncheck to send it back without starting a new run.',
       planRevisions: 'Plan revisions',
       planRevisionNo: 'Revision {n}',
       planRevisionEmpty: 'No confirmed plan revision yet.',
@@ -2691,11 +2733,13 @@ window.__ModuleLoader__.load({
 
     // ── transport ──────────────────────────────────────────────────────────
 
-    // Every list route clamps `limit` to 1…500 and answers 400 for anything
-    // that is not an integer, so the panel always says what it asked for
-    // instead of inheriting a server default it cannot see. `WORK_ITEM_LIMIT`
-    // is the ceiling: a workspace with more tasks than this shows the most
-    // recent ones and says so.
+    // The list routes that take a `limit` cap it and answer 400 for anything
+    // that is not an integer: work items, events, activity and the outbox at
+    // 500, approvals and verifications at 200, plan revisions at 100 (see
+    // src/application/queries.js). So the panel always says what it asked for
+    // instead of inheriting a server default it cannot see. `LIST_LIMIT` is
+    // the work-item ceiling: a workspace with more tasks than this shows the
+    // most recent ones and says so.
     const LIST_LIMIT = 500
 
     // The host verifies the panel through the browser session cookie it set
@@ -2757,6 +2801,25 @@ window.__ModuleLoader__.load({
       return error?.code === 'TOKEN_REQUIRED'
     }
 
+    // No request is left pending forever. A host that stops answering used to
+    // leave a button disabled, a poll frozen and a run stuck on 「加载中…」
+    // with nothing on screen to say why; every request now carries a deadline
+    // and the rejection is what clears those flags.
+    const REQUEST_TIMEOUT_MS = 30000
+    // Backup, restore and the integrity check walk the whole store in one
+    // synchronous call, so they get a budget a normal read does not need.
+    const LONG_REQUEST_TIMEOUT_MS = 5 * 60 * 1000
+    const LONG_REQUEST_PATHS = new Set([
+      '/commands/backup', '/commands/restore', '/queries/integrity',
+    ])
+
+    function timeoutError(path, timeoutMs) {
+      const error = new Error(`${path} timed out after ${timeoutMs} ms`)
+      error.code = 'TIMEOUT'
+      error.timeoutMs = timeoutMs
+      return error
+    }
+
     async function call(path, body) {
       const presented = readToken()
       const headers = {}
@@ -2765,45 +2828,77 @@ window.__ModuleLoader__.load({
       const init = body === undefined
         ? { method: 'GET', credentials: 'same-origin', headers }
         : { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }
-      let response
+      const timeoutMs = LONG_REQUEST_PATHS.has(path) ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      const timeout = timeoutError(path, timeoutMs)
+      const controller = new AbortController()
+      let timedOut = false
+      let timer = null
+      // The deadline is raced against both halves of the request — the answer
+      // and the body it carries — so a host that accepts the connection and
+      // then says nothing is abandoned as well, and the rejection does not
+      // depend on `fetch` honouring the signal.
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true
+          // Rejected before the abort, so the timeout is what the caller sees
+          // even where the abort's own AbortError would be delivered first.
+          reject(timeout)
+          controller.abort()
+        }, timeoutMs)
+      })
       try {
-        response = await fetch(`${API}${path}`, init)
-      } catch (cause) {
-        throw new Error(`${API}${path}: ${cause.message}`)
-      }
-      const text = await response.text()
-      let parsed
-      try {
-        parsed = JSON.parse(text)
-      } catch {
+        let response
+        try {
+          response = await Promise.race([
+            fetch(`${API}${path}`, { ...init, signal: controller.signal }), deadline,
+          ])
+        } catch (cause) {
+          if (timedOut) throw timeout
+          throw new Error(`${API}${path}: ${cause.message}`)
+        }
+        let text
+        try {
+          text = await Promise.race([response.text(), deadline])
+        } catch (cause) {
+          if (timedOut) throw timeout
+          throw cause
+        }
+        let parsed
+        try {
+          parsed = JSON.parse(text)
+        } catch {
+          if (response.status === 401 || response.status === 403) {
+            const error = new Error(`${path} returned ${response.status}`)
+            error.code = 'PANEL_UNAUTHENTICATED'
+            error.status = response.status
+            throw error
+          }
+          throw new Error(`${path} returned ${response.status} ${text.slice(0, 120)}`)
+        }
         if (response.status === 401 || response.status === 403) {
-          const error = new Error(`${path} returned ${response.status}`)
-          error.code = 'PANEL_UNAUTHENTICATED'
+          const error = new Error(parsed?.error?.message ?? `${path} returned ${response.status}`)
           error.status = response.status
+          if (parsed?.error?.code === 'TOKEN_REQUIRED') {
+            error.code = 'TOKEN_REQUIRED'
+            // A refusal that arrives after the token was changed is about the
+            // old one: the dialog the user is looking at must not be reopened.
+            if (presented === readToken()) announceToken({ needed: true, rejected: presented !== null })
+            throw error
+          }
+          error.code = 'PANEL_UNAUTHENTICATED'
           throw error
         }
-        throw new Error(`${path} returned ${response.status} ${text.slice(0, 120)}`)
-      }
-      if (response.status === 401 || response.status === 403) {
-        const error = new Error(parsed?.error?.message ?? `${path} returned ${response.status}`)
-        error.status = response.status
-        if (parsed?.error?.code === 'TOKEN_REQUIRED') {
-          error.code = 'TOKEN_REQUIRED'
-          // A refusal that arrives after the token was changed is about the
-          // old one: the dialog the user is looking at must not be reopened.
-          if (presented === readToken()) announceToken({ needed: true, rejected: presented !== null })
+        if (parsed?.ok !== true) {
+          const error = new Error(parsed?.error?.message ?? `${path} failed`)
+          error.code = parsed?.error?.code
+          error.details = parsed?.error?.details
           throw error
         }
-        error.code = 'PANEL_UNAUTHENTICATED'
-        throw error
+        return parsed.value
+      } finally {
+        // Cleared on every path: an answer, a refusal, a timeout.
+        clearTimeout(timer)
       }
-      if (parsed?.ok !== true) {
-        const error = new Error(parsed?.error?.message ?? `${path} failed`)
-        error.code = parsed?.error?.code
-        error.details = parsed?.error?.details
-        throw error
-      }
-      return parsed.value
     }
 
     const queries = {
@@ -2880,6 +2975,7 @@ window.__ModuleLoader__.load({
       removeAttachment: (body) => call('/commands/remove-attachment', body),
       cleanupWorkspace: (body) => call('/commands/cleanup-workspace', body),
       retryWorkspaceCommit: (body) => call('/commands/retry-workspace-commit', body),
+      mergeRun: (body) => call('/commands/merge-run', body),
       notificationRead: (body) => call('/commands/notification-read', body),
       notificationSnooze: (body) => call('/commands/notification-snooze', body),
       notificationRestore: (body) => call('/commands/notification-restore', body),
@@ -3426,6 +3522,43 @@ window.__ModuleLoader__.load({
       return status ? dictLabel(`artifactReview_${status}`, status, t) : ''
     }
 
+    /** A review note is the reviewer's own words and is shown as written. The
+     *  one note the server writes itself gets the panel's language. */
+    function reviewNoteText(note, t = localeRef) {
+      if (note === 'auto review passed every required criterion') return t('reviewNoteAuto')
+      return typeof note === 'string' ? note : ''
+    }
+
+    /** What a merge that did not merge means, in the panel's words; `null`
+     *  when it merged. `done` marks the one refusal that needs no second
+     *  try: the branch was already in the target. */
+    function mergeOutcome(result, t = localeRef) {
+      if (result?.merged === true) return null
+      const reason = result?.reason ?? 'unknown'
+      switch (reason) {
+        case 'dirty':
+          return Number.isFinite(result.files)
+            ? { text: fmt(t('mergeRefused_dirty'), { n: result.files }), tone: 'error' }
+            : { text: fmt(t('mergeRefused_other'), { reason }), tone: 'error' }
+        case 'detached':
+          return { text: t('mergeRefused_detached'), tone: 'error' }
+        case 'in_progress':
+          return { text: t('mergeRefused_in_progress'), tone: 'error' }
+        case 'no_branch':
+          return { text: fmt(t('mergeRefused_no_branch'), { branch: result.branch ?? '' }), tone: 'error' }
+        case 'already_merged':
+          return {
+            text: fmt(t('mergeRefused_already_merged'), { branch: result.branch ?? '', into: result.into ?? '' }),
+            tone: 'muted', done: true,
+          }
+        case 'refused':
+          // Git's own words stay in the tooltip; the sentence says what happened.
+          return { text: t('mergeRefused_refused'), tone: 'error', detail: result.detail ?? null }
+        default:
+          return { text: fmt(t('mergeRefused_other'), { reason }), tone: 'error' }
+      }
+    }
+
     function actionLabel(type, t = localeRef) {
       return type ? dictLabel(`action_${type}`, type, t) : ''
     }
@@ -3433,12 +3566,6 @@ window.__ModuleLoader__.load({
     /** Approval actions get their own labels; unknown types fall back raw. */
     function approvalActionLabel(actionType, t = localeRef) {
       return actionType ? dictLabel(`approval_action_${actionType}`, actionType, t) : ''
-    }
-
-    /** `发布 · <task title>`; the server's English summary belongs in `title` only. */
-    function approvalLabelText(approval, taskTitle, t = localeRef) {
-      const action = approvalActionLabel(approval.actionType, t)
-      return taskTitle ? `${action} · ${taskTitle}` : action
     }
 
     function riskLevelText(level, t = localeRef) {
@@ -4015,7 +4142,7 @@ window.__ModuleLoader__.load({
     }
 
     // Every read the panel makes takes a ticket, and only the answer that still
-    // holds the newest ticket is written. Three polls and a manual refresh
+    // holds the newest ticket is written. Four polls and a manual refresh
     // write the same state at four different cadences, so without this a slow
     // response that lands after a newer one repaints the panel with the older
     // payload. The counter is a ref, so taking a ticket never re-renders.
@@ -4041,13 +4168,22 @@ window.__ModuleLoader__.load({
     //
     // `nextTicket` lets a caller share its own sequence with the poll, so a
     // tick and that caller's manual refresh can never overwrite each other.
+    //
+    // The hook answers whether its last tick failed. A rejection used to be
+    // swallowed, which made a lost connection look exactly like a quiet
+    // workspace; the page shows one status line while any poll holds it.
     function usePolling(task, intervalMs, enabled = true, nextTicket = null) {
       const ownTicket = useRequestSeq()
       const takeTicket = nextTicket ?? ownTicket
+      const [failed, setFailed] = React.useState(false)
       const taskRef = React.useRef(task)
       taskRef.current = task
       React.useEffect(() => {
-        if (!enabled) return undefined
+        // A poll that is not running has no last tick to report.
+        if (!enabled) {
+          setFailed(false)
+          return undefined
+        }
         let live = true
         // A tick whose answer has not arrived is not asked again. On a slow
         // host the requests used to pile up, one per interval, each holding
@@ -4067,13 +4203,21 @@ window.__ModuleLoader__.load({
               // The ticket is checked here as well as inside the writer, so a
               // task that forgets to check cannot paint a stale payload.
               if (live && guard.isCurrent() && typeof write === 'function') write()
+              // An answer, even one too old to paint, means the host is
+              // answering again.
+              if (live) setFailed(false)
             })
-            .catch(() => { /* a failed poll keeps what the panel already shows */ })
+            .catch(() => {
+              // A failed poll keeps what the panel already shows, and now
+              // says that it failed.
+              if (live) setFailed(true)
+            })
             .finally(() => { if (pendingSince === startedAt) pendingSince = null })
         }
         const timer = setInterval(tick, intervalMs)
         return () => { live = false; clearInterval(timer) }
       }, [intervalMs, enabled, takeTicket])
+      return failed
     }
 
     // One dialog contract for the whole panel: Tab cycles inside the layer,
@@ -5323,7 +5467,7 @@ window.__ModuleLoader__.load({
       }, [nextDetailTicket])
 
       React.useEffect(() => { refresh() }, [refresh])
-      usePolling(loadAll, 10000, true, nextTicket)
+      const fullPollFailed = usePolling(loadAll, 10000, true, nextTicket)
 
       // The polls stand down while the tab is hidden; the first frame back
       // must not show state that is up to a poll old.
@@ -5337,18 +5481,18 @@ window.__ModuleLoader__.load({
       // full refresh leaves 进行中/待审批 stale. This touches nothing but the
       // overview payload — no items/projects/settings reload, no
       // selection/tab/filter/scroll reset — and stays quiet while hidden.
-      usePolling(loadOverview, 2000, true, nextTicket)
+      const overviewPollFailed = usePolling(loadOverview, 2000, true, nextTicket)
 
       // Board/reviews poll: a card must move to its new column when the run
       // does, and an approval row must be able to name the task it belongs to
       // (titles come from this list, approvals from the 2 s overview poll).
       // Refreshes just the task list, and only while those tabs are open.
-      usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects', nextTicket)
+      const itemsPollFailed = usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects', nextTicket)
 
       // Team and Library are read models over workflow definitions and runtime
       // catalogs; they change only when a run does, so refresh with the tab.
       // The roster used to be fetched on *every* tab change, including the
-      // four tabs that never show it: a reader moving between 焦点 and 工作
+      // five tabs that never show it: a reader moving between 焦点 and 工作
       // paid for a roster read each time and got nothing for it.
       React.useEffect(() => {
         if (tab !== 'team') return undefined
@@ -5452,12 +5596,18 @@ window.__ModuleLoader__.load({
       // Runs advance on the host (dispatcher + runtime) without any UI event, so
       // the selected task is polled: otherwise a pending approval, a stage
       // advance, or the end of a run never surfaces in the panel.
-      usePolling(async (guard) => {
+      const detailPollFailed = usePolling(async (guard) => {
         const id = selectedIdRef.current
         if (id === null || id === undefined) return null
         await loadDetail(id, guard)
         return null
       }, 2000, true, nextDetailTicket)
+
+      // A poll that failed is a host that stopped answering, not a quiet
+      // workspace. One line above the tabs says so while any of them holds
+      // it; the red banner stays what it was, the state of a read that did
+      // not load.
+      const connectionLost = fullPollFailed || overviewPollFailed || itemsPollFailed || detailPollFailed
 
       const act = React.useCallback(async (fn, message) => {
         setBusy(true)
@@ -5486,7 +5636,9 @@ window.__ModuleLoader__.load({
             // top of the scrolling page, so a failure from the bottom of a
             // room was invisible, and the next poll cleared it. The header
             // notice stays on screen and keeps the raw cause in its tooltip.
-            showNotice(errorTitle(cause, t), 8000, null, {
+            // A timeout is the one failure the panel knows without the server:
+            // the request was abandoned, and the host may still be at work.
+            showNotice(cause?.code === 'TIMEOUT' ? t('actionTimedOut') : errorTitle(cause, t), 8000, null, {
               tone: 'error',
               detail: String(cause?.message ?? cause),
             })
@@ -5494,6 +5646,8 @@ window.__ModuleLoader__.load({
           if (selectedId) await loadDetail(selectedId)
           return false
         } finally {
+          // Also on the path where the command never answered: `call` gives
+          // up on its own deadline, so the buttons cannot stay disabled.
           setBusy(false)
         }
       }, [refresh, loadDetail, selectedId, t, showNotice])
@@ -6201,6 +6355,10 @@ window.__ModuleLoader__.load({
         }, liveError),
         header,
         banners.length === 0 ? null : h('div', { key: 'banners', className: 'wb-banners' }, banners),
+        connectionLost ? h('div', {
+          key: 'connection', className: 'wb-banner wb-banner-warn', role: 'status',
+          'data-testid': 'connection-banner',
+        }, t('connectionLost')) : null,
         tabBar,
         // `role` replaces the implicit role of the element it sits on, so
         // putting `role="tabpanel"` on <main> left the page with no main
@@ -6381,20 +6539,6 @@ window.__ModuleLoader__.load({
       const [reason, setReason] = React.useState('')
 
       const itemById = new Map((items ?? []).map((item) => [item.id, item]))
-      // The server sends the waiting summary for every task in the feed. A row
-      // says "还有 2 项验收标准待判定", not just "待审查", so a person can
-      // decide what to open without opening it first.
-      const waitingText = (item, fallback) => {
-        const waiting = item?.waiting
-        if (waiting !== null && waiting !== undefined && typeof waiting.summaryKey === 'string') {
-          return fmt(t(waiting.summaryKey), waiting.params ?? {})
-        }
-        if (item?.waitingReason !== null && item?.waitingReason !== undefined) {
-          const text = transitionReasonText(item.waitingReason, t)
-          if (text !== '') return text
-        }
-        return fallback
-      }
       const waitingMeta = (item) => {
         const since = item?.waitingSince ?? item?.updatedAt
         const base = since === undefined || since === null ? '' : elapsedAgo(since, t)
@@ -6408,7 +6552,6 @@ window.__ModuleLoader__.load({
         approval,
         itemId: approval.workItemId,
         title: itemById.get(approval.workItemId)?.title ?? t('criterionGeneric'),
-        detail: approvalLabelText(approval, itemById.get(approval.workItemId)?.title, t),
         meta: expiryText(approval, t),
         expired: approvalExpired(approval),
         critical: !approvalExpired(approval) && approvalExpiringSoon(approval),
@@ -6425,9 +6568,7 @@ window.__ModuleLoader__.load({
           item,
           itemId: item.id,
           title: item.title,
-          detail: waitingText(item, statusLabel(item.status, t)),
           meta: waitingMeta(item),
-          waiting: item.waiting,
           expired: false,
         }))
       const attention = (overview?.needsAttention ?? [])
@@ -6438,9 +6579,7 @@ window.__ModuleLoader__.load({
           item,
           itemId: item.id,
           title: item.title,
-          detail: waitingText(item, statusLabel(item.status, t)),
           meta: waitingMeta(item),
-          waiting: item.waiting,
           expired: false,
         }))
       const reviews = (overview?.needsAttention ?? [])
@@ -6451,13 +6590,45 @@ window.__ModuleLoader__.load({
           item,
           itemId: item.id,
           title: item.title,
-          detail: waitingText(item, t('reviewReady')),
           meta: waitingMeta(item),
-          waiting: item.waiting,
           overdue: item.waiting?.overdue === true,
           expired: false,
         }))
       const needs = [...decisions, ...approvals, ...reviews, ...attention]
+      // One task is one row. A task can be waiting on several things at once
+      // — two approvals, or a review with an approval still pending — and a
+      // row per entry made one task look like three and let its count triple.
+      // The task's place in the order is its earliest entry's, and that entry
+      // is the one the row acts on; everything else is counted in its line.
+      const taskNeeds = []
+      const taskNeedAt = new Map()
+      for (const entry of needs) {
+        const at = taskNeedAt.get(entry.itemId)
+        if (at === undefined) {
+          taskNeedAt.set(entry.itemId, taskNeeds.length)
+          taskNeeds.push({ ...entry, key: `task-${entry.itemId}`, entries: [entry] })
+        } else {
+          taskNeeds[at].entries.push(entry)
+        }
+      }
+      // The row's own line: where the task stands, and everything it waits
+      // on. A status is already one of the things a task can wait on, so it
+      // is not said twice.
+      const taskDetail = (task) => {
+        const status = task.item?.status ?? itemById.get(task.itemId)?.status
+        const counts = { decision: 0, approval: 0, review: 0, attention: 0 }
+        for (const entry of task.entries) counts[entry.kind] += 1
+        return [...new Set([
+          status ? statusLabel(status, t) : '',
+          counts.approval > 0 ? countLabel(counts.approval, 'inboxApproval', 'focusWaitingApprovals', t) : '',
+          counts.decision > 0 ? t('status_awaiting_input') : '',
+          counts.review > 0 ? t('status_awaiting_review') : '',
+          counts.attention > 0 ? t('notificationKind_attention') : '',
+        ].filter((part) => part !== ''))].join(' · ')
+      }
+      // A task sits in the queue of the entry it was first seen in, so the
+      // count strip, the section heading and the rows can never disagree.
+      const queue = (kind) => taskNeeds.filter((task) => task.kind === kind)
       const inMotion = overview?.active ?? []
       // Both links below open the full work list. On a first run that list is
       // empty, so the two sections would spend their only affordance pointing
@@ -6468,7 +6639,7 @@ window.__ModuleLoader__.load({
         .filter((item) => item.status === 'completed')
         .sort((a, b) => String(b.completedAt ?? b.updatedAt).localeCompare(String(a.completedAt ?? a.updatedAt)))
         .slice(0, 4)
-      const pendingCount = needs.length
+      const pendingCount = taskNeeds.length
       // The overview carries only a summary; the full row (objective, context,
       // revision) comes from the work list, which is the same row the board has.
       const answeringItem = answering === null
@@ -6551,7 +6722,7 @@ window.__ModuleLoader__.load({
               key: 'sev', className: 'wb-tag wb-tag-danger wb-row-tag',
             }, t('notificationSeverityCritical')) : null,
           ]),
-          h('span', { key: 'detail', className: 'wb-muted wb-small' }, entry.detail),
+          h('span', { key: 'detail', className: 'wb-muted wb-small' }, taskDetail(entry)),
         ]),
         // Time and action share one right-hand column: a timestamp floating
         // 600px away from its button reads as belonging to the row below.
@@ -6719,7 +6890,7 @@ window.__ModuleLoader__.load({
               h('p', { key: 'p', className: 'wb-muted' }, t('inboxFocusLead')),
             ]),
           ]),
-          needs.length === 0
+          taskNeeds.length === 0
             ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'inbox-empty' }, t('inboxEmpty'))
             : h('div', { key: 'groups', className: 'wb-inbox-groups' }, [
               // Counts for every queue, including the empty ones: hiding a
@@ -6728,10 +6899,10 @@ window.__ModuleLoader__.load({
               h('p', {
                 key: 'counts', className: 'wb-inbox-counts', 'data-testid': 'inbox-counts',
               }, [
-                ['inboxDecision', decisions.length],
-                ['inboxApproval', approvals.length],
-                ['inboxReview', reviews.length],
-                ['inboxAttention', attention.length],
+                ['inboxDecision', queue('decision').length],
+                ['inboxApproval', queue('approval').length],
+                ['inboxReview', queue('review').length],
+                ['inboxAttention', queue('attention').length],
               // Label first, then the count in the same pill every section
               // header uses. The strip used to read "0 需要你回答  0 审批  3
               // 审查" — number first, no pill, and the opposite order from the
@@ -6747,14 +6918,14 @@ window.__ModuleLoader__.load({
               ]))),
               // Only groups with something in them: three empty headings would
               // make an empty inbox read as three separate failures.
-              decisions.length === 0 ? null : section(t('inboxDecision'), decisions.length, null,
-                decisions.map(row), t('inboxEmpty')),
-              approvals.length === 0 ? null : section(t('inboxApproval'), approvals.length, null,
-                approvals.map(row), t('inboxEmpty')),
-              reviews.length === 0 ? null : section(t('inboxReview'), reviews.length, null,
-                reviews.map(row), t('inboxEmpty')),
-              attention.length === 0 ? null : section(t('inboxAttention'), attention.length, null,
-                attention.map(row), t('inboxEmpty')),
+              queue('decision').length === 0 ? null : section(t('inboxDecision'), queue('decision').length, null,
+                queue('decision').map(row), t('inboxEmpty')),
+              queue('approval').length === 0 ? null : section(t('inboxApproval'), queue('approval').length, null,
+                queue('approval').map(row), t('inboxEmpty')),
+              queue('review').length === 0 ? null : section(t('inboxReview'), queue('review').length, null,
+                queue('review').map(row), t('inboxEmpty')),
+              queue('attention').length === 0 ? null : section(t('inboxAttention'), queue('attention').length, null,
+                queue('attention').map(row), t('inboxEmpty')),
             ]),
           answeringItem === null ? null : h(AnswerDialog, {
             key: 'answer',
@@ -6842,7 +7013,7 @@ window.__ModuleLoader__.load({
             key: 'all', type: 'button', className: 'wb-link',
             'data-testid': 'focus-view-inbox', onClick: () => setMode('inbox'),
           }, t('viewAllNeeds')),
-          needs.slice(0, 5).map(row), t('needsYouEmpty')) : null,
+          taskNeeds.slice(0, 5).map(row), t('needsYouEmpty')) : null,
         hasHistory && hasAnyWork ? h('div', { key: 'columns', className: 'wb-columns wb-focus-columns' }, [
           section(t('inMotion'), inMotion.length,
             hasAnyWork ? h('button', {
@@ -9872,9 +10043,9 @@ window.__ModuleLoader__.load({
       ])
     }
 
-    // Product board columns. The status machine still has nine states; a column
+    // Product board columns. The status machine still has ten states; a column
     // groups the ones that answer the same user question so the board reads as
-    // five decisions instead of nine bookkeeping buckets.
+    // five decisions instead of ten bookkeeping buckets.
     // One autonomy scale, one set of words: the composer, the edit dialog and
     // both policy selects name the same three levels the same way.
     const AUTONOMY_LABELS = {
@@ -11161,6 +11332,10 @@ window.__ModuleLoader__.load({
 
     function ProgressRoom(props) {
       const { detail, items, t, act, busy, item, setRejecting, setConfirmingApproval, setConfirmCancelRun, setAbandoningRun, showAllActivity, setShowAllActivity, commandText, setCommandText, commandMode, setCommandMode, factsRail, runs, activeRun, pendingApprovals, canStartRun, canInterrupt, stageTitle } = props
+      // Why a merge did not happen, per run. A refusal is an answer about the
+      // main working tree, not a failed request, so it stays on the row the
+      // person clicked rather than passing in a notice.
+      const [mergeNotes, setMergeNotes] = React.useState({})
       // A context receipt is bookkeeping for one stage; the receipt itself is
       // shown wherever that stage is read. In the activity feed it was one
       // opaque line per stage that pushed every human decision off the list.
@@ -11395,6 +11570,17 @@ window.__ModuleLoader__.load({
             const mergeCommand = !settled || !commit?.sha
               ? null
               : `git -C ${shellQuote(workspace.repoRoot)} merge ${shellQuote(workspace.branch)}`
+            // That a run was merged is the server's record, so the row still
+            // says so after a reload. The branch is never pushed: merging
+            // brings it into whatever branch the main working tree is on.
+            const merged = (detail.events ?? []).find((event) => event.type === 'run.merged'
+              && event.payload?.runId === run.id) ?? null
+            // Only an accepted change set can be merged. Work that was sent
+            // back after its commit keeps the branch and the manual command.
+            const runDiff = (detail.artifacts ?? []).find((artifact) => artifact.uri === `workbench://run/${run.id}/diff.json`)
+            const mergeNote = mergeNotes[run.id] ?? null
+            const canMerge = mergeCommand !== null && merged === null && mergeNote?.done !== true
+              && (runDiff === undefined || runDiff.reviewStatus === 'accepted')
             return h('li', { key: run.id },
               h('div', { className: 'wb-run' }, [
                 h('div', { key: 'top', className: 'wb-run-top' }, [
@@ -11406,7 +11592,7 @@ window.__ModuleLoader__.load({
                   }, localeRef(`runStatus_${run.status}`) ?? run.status),
                   h('span', { key: 'route', className: 'wb-muted wb-small', title: run.routeReason ?? undefined },
                     `${t('routeReason')} · ${routeReasonText(run.routeReason, t) || '—'}`),
-                  h('span', { key: 'time', className: 'wb-muted wb-small' }, shortTime(run.startedAt)),
+                  h('span', { key: 'time', className: 'wb-muted wb-small' }, shortTime(run.startedAt ?? run.createdAt)),
                   duration === '' ? null : h('span', {
                     key: 'duration', className: 'wb-muted wb-small',
                     'data-testid': `run-duration-${run.id}`,
@@ -11486,14 +11672,52 @@ window.__ModuleLoader__.load({
                     ),
                   }, t('removeWorkspace')),
                 ]),
-                // Accepting is not merging. The command that would merge is
-                // shown for the person to run, never run for them.
+                // Accepting is not merging, and merging is still the person's
+                // decision: the button runs the merge only when git can do it
+                // without losing anything, and the command stays on the row
+                // for everything else.
                 mergeCommand === null ? null : h('div', {
                   key: 'merge', className: 'wb-run-merge', 'data-testid': `run-workspace-merge-${run.id}`,
                 }, [
-                  h('span', { key: 'label', className: 'wb-muted wb-small' }, t('diffMergeHint')),
-                  h('code', { key: 'command', className: 'wb-run-merge-cmd' }, mergeCommand),
-                  h(CopyButton, { key: 'copy', text: mergeCommand, t, testid: `run-workspace-merge-copy-${run.id}` }),
+                  merged === null ? null : h('span', {
+                    key: 'merged', className: 'wb-muted wb-small',
+                    'data-testid': `run-workspace-merged-${run.id}`,
+                  }, fmt(t('mergeDoneRow'), {
+                    branch: merged.payload?.into ?? '',
+                    sha: String(merged.payload?.sha ?? '').slice(0, 7),
+                  })),
+                  canMerge ? h('button', {
+                    key: 'merge-btn', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
+                    'data-testid': `run-workspace-merge-btn-${run.id}`, disabled: busy,
+                    onClick: () => act(
+                      () => commands.mergeRun({ runId: run.id }),
+                      (result) => {
+                        const outcome = mergeOutcome(result, t)
+                        setMergeNotes((notes) => {
+                          const next = { ...notes }
+                          if (outcome === null) delete next[run.id]
+                          else next[run.id] = outcome
+                          return next
+                        })
+                        return outcome === null ? fmt(t('mergeDone'), { branch: result.into }) : null
+                      },
+                    ),
+                  }, t('mergeRunButton')) : null,
+                  merged !== null ? null : h('span', {
+                    key: 'label', className: 'wb-muted wb-small',
+                  }, t('diffMergeHint')),
+                  merged !== null ? null : h('code', {
+                    key: 'command', className: 'wb-run-merge-cmd',
+                  }, mergeCommand),
+                  merged !== null ? null : h(CopyButton, {
+                    key: 'copy', text: mergeCommand, t, testid: `run-workspace-merge-copy-${run.id}`,
+                  }),
+                  mergeNote === null ? null : h('p', {
+                    key: 'note',
+                    className: `wb-small ${mergeNote.tone === 'error' ? 'wb-error-text' : 'wb-muted'}`,
+                    'data-testid': `run-workspace-merge-note-${run.id}`,
+                    title: mergeNote.detail ?? undefined,
+                  }, mergeNote.text),
                 ]),
                 h(RunStages, {
                   key: `stages-${run.id}`, runId: run.id, revision: item.revision,
@@ -11715,7 +11939,60 @@ window.__ModuleLoader__.load({
               receiptArtifacts.map((artifact) => deliverableRow(artifact, { receipt: true }))),
           ]),
         ])
-      return roomLayout('deliverables', [deliverablesBlock], factsRail)
+      // Every review decision, in order: what was decided, by whom, when, and
+      // which run's work it judged. A deliverable row shows only the current
+      // verdict; a review that went back and forth is read here.
+      const rounds = detail.reviewRounds ?? []
+      // The run is named by its start time, the same stamp its row in the
+      // Progress room carries, so the two can be matched without an ordinal
+      // that a truncated run list would get wrong.
+      const roundRun = (round) => {
+        if (typeof round.runId !== 'string' || round.runId === '') return ''
+        const run = (detail.runs ?? []).find((entry) => entry.id === round.runId)
+        return run === undefined
+          ? round.runId
+          : fmt(t('reviewRoundRun'), { time: shortTime(run.createdAt, t) })
+      }
+      const roundsBlock = rounds.length === 0 ? null : h('section', {
+        key: 'rounds', className: 'wb-section', 'data-testid': 'review-rounds',
+      }, [
+        h('div', { key: 'head', className: 'wb-section-title' }, [
+          h('h3', { key: 'title' }, t('reviewRoundsTitle')),
+          h('span', { key: 'count', className: 'wb-count' }, String(rounds.length)),
+        ]),
+        h('ol', { key: 'list', className: 'wb-timeline' }, rounds.map((round) => {
+          const accepted = round.decision === 'accepted'
+          const note = reviewNoteText(round.note, t)
+          const run = roundRun(round)
+          const reviewer = actorLabel(round.reviewer, t)
+          return h('li', {
+            key: round.id,
+            className: 'wb-verification',
+            'data-state': accepted ? 'passed' : 'failed',
+            'data-testid': `review-round-${round.round}`,
+            'data-decision': round.decision,
+            title: shortTime(round.createdAt, t),
+          }, [
+            h('span', { key: 'dot', className: 'wb-dot' }),
+            h('span', { key: 'body', className: 'wb-verification-body' }, [
+              h('span', { key: 'text', className: 'wb-event-text' }, [
+                fmt(t('reviewRoundNumber'), { n: round.round }),
+                ' · ',
+                h('span', {
+                  key: 'decision', className: `wb-pill ${accepted ? 'wb-tone-ok' : 'wb-tone-warn'}`,
+                }, reviewStatusLabel(round.decision, t)),
+                reviewer === '' ? null : ` · ${reviewer}`,
+                run === '' ? null : ` · ${run}`,
+              ].filter((part) => part !== null)),
+              note === '' ? null : h('span', {
+                key: 'note', className: 'wb-muted wb-verification-note', title: round.note ?? undefined,
+              }, note),
+            ]),
+            h('span', { key: 'time', className: 'wb-muted wb-small' }, shortTime(round.createdAt, t)),
+          ])
+        })),
+      ])
+      return roomLayout('deliverables', [deliverablesBlock, roundsBlock], factsRail)
     }
 
     function EvidenceRoom(props) {
@@ -13607,7 +13884,10 @@ window.__ModuleLoader__.load({
     }
 
     /** How many lines of one file the diff shows before it offers to show the rest. */
-    const DIFF_LINES_SHOWN = 2000
+    const DIFF_LINES_SHOWN = 500
+
+    /** How many files the diff shows before it offers to load the next page. */
+    const DIFF_FILES_SHOWN = 50
 
     /**
      * The review of a run's changes: the files it touched, the lines, and the
@@ -13622,7 +13902,14 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState(null)
       const [draftText, setDraftText] = React.useState('')
       const [expanded, setExpanded] = React.useState(() => new Set())
+      // A change set of thousands of files is drawn a page at a time: every
+      // file is a table of its own, and building them all before the first
+      // paint is what made a large run's review look like a hung panel.
+      const [filesShown, setFilesShown] = React.useState(DIFF_FILES_SHOWN)
       const rootRef = React.useRef(null)
+      // The dialog keeps this component when another deliverable is previewed,
+      // so a new document starts at its first page again.
+      React.useEffect(() => { setFilesShown(DIFF_FILES_SHOWN) }, [document])
 
       const loadComments = React.useCallback(() => {
         let live = true
@@ -13830,8 +14117,10 @@ window.__ModuleLoader__.load({
       }
 
       const files = Array.isArray(document.files) ? document.files : []
+      const shownFiles = files.slice(0, filesShown)
+      const filesLeft = files.length - shownFiles.length
       const fileList = h('nav', { key: 'files', className: 'wb-diff-files', 'aria-label': t('diffFiles') },
-        files.map((file, index) => h('button', {
+        shownFiles.map((file, index) => h('button', {
           key: file.path,
           type: 'button',
           className: 'wb-diff-file-link',
@@ -13863,14 +14152,27 @@ window.__ModuleLoader__.load({
             fmt(t('diffOpenComments'), { n: String(openCount) })) : null,
           closed ? h('span', { key: 'closed', className: 'wb-muted wb-small' }, t('diffReadOnly')) : null,
         ]),
-        document.truncated === true ? h('p', { key: 'truncated', className: 'wb-run-note' },
-          fmt(t('diffTruncated'), { n: String(files.length) })) : null,
+        document.truncated === true ? h('p', {
+          key: 'truncated', className: 'wb-run-note', 'data-testid': 'diff-truncated',
+        }, t('diffTruncated')) : null,
         loadError !== null ? h('p', { key: 'error', className: 'wb-error-text' }, errorTitle(loadError, t)) : null,
         files.length === 0
           ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'diff-empty' }, t('diffEmpty'))
           : h('div', { key: 'body', className: 'wb-diff-body' }, [
             fileList,
-            h('div', { key: 'content', className: 'wb-diff-content' }, files.map(fileNode)),
+            h('div', { key: 'content', className: 'wb-diff-content' }, [
+              ...shownFiles.map(fileNode),
+              filesLeft === 0 ? null : h('button', {
+                key: 'more-files',
+                type: 'button',
+                className: 'wb-btn wb-btn-small',
+                'data-testid': 'diff-more-files',
+                onClick: () => setFilesShown((count) => count + DIFF_FILES_SHOWN),
+              }, fmt(t('diffMoreFiles'), {
+                n: String(Math.min(DIFF_FILES_SHOWN, filesLeft)),
+                total: String(files.length),
+              })),
+            ]),
           ]),
         closed || comments.length > 0 || files.length === 0 ? null : h('p', {
           key: 'hint', className: 'wb-muted wb-small',
@@ -14012,11 +14314,17 @@ window.__ModuleLoader__.load({
       const isMarkdown = artifact.mime === 'text/markdown' || /\.md$/i.test(artifact.uri)
       // A run that changed files delivers its diff as the primary artifact. It
       // is reviewed as files and lines with comments on them, not as JSON.
-      const diffDocument = React.useMemo(() => {
-        if (!/\/diff\.json$/.test(artifact.uri) || artifact.mime !== 'application/json') return null
-        return parseDiffDocument(data?.content)
-      }, [data, artifact.uri, artifact.mime])
+      const diffArtifact = /\/diff\.json$/.test(artifact.uri) && artifact.mime === 'application/json'
+      const diffDocument = React.useMemo(() => (
+        diffArtifact ? parseDiffDocument(data?.content) : null
+      ), [data, artifact.uri, artifact.mime])
       const isDiff = diffDocument !== null
+      // A change set the panel cannot read — the transfer was cut at its size
+      // ceiling, or the file is not a diff document at all — is still a change
+      // set. Raw JSON was never an answer: nobody reviews eight megabytes of
+      // it, and a wall of it hides the fact that nothing was reviewed.
+      const diffUnreadable = diffArtifact && !isDiff && state.error === null
+        && data !== null && data.available === true
       let body
       if (state.loading) body = h('p', { className: 'wb-muted' }, t('loading'))
       else if (state.error !== null) body = h('p', { className: 'wb-error-text' }, errorTitle(state.error, t))
@@ -14083,6 +14391,10 @@ window.__ModuleLoader__.load({
         ])
       } else if (isDiff) {
         body = h(DiffView, { artifact, document: diffDocument, item, t, busy, act })
+      } else if (diffUnreadable) {
+        body = h('p', {
+          className: 'wb-muted', 'data-testid': 'deliverable-unreadable',
+        }, t('diffTooLarge'))
       } else {
         body = h('pre', {
           className: 'wb-deliverable-content', 'data-testid': 'deliverable-content',
@@ -14144,7 +14456,8 @@ window.__ModuleLoader__.load({
           ]) : null,
           h('div', { key: 'body', className: 'wb-deliverable-preview' }, [
             body,
-            data?.truncated === true
+            // Nothing was shown, so there is no "first part" to point at.
+            data?.truncated === true && !diffUnreadable
               ? h('p', { key: 'truncated', className: 'wb-muted wb-small' }, t('deliverableTruncated'))
               : null,
           ]),
@@ -14390,6 +14703,10 @@ window.__ModuleLoader__.load({
 
     function ChangeRequestDialog({ item, artifact, t, busy, act, onClose }) {
       const [note, setNote] = React.useState('')
+      // Sending work back and starting again are one decision, so the second
+      // half is asked here instead of costing a second trip to the run panel.
+      // On by default: a sent-back task is in progress and should be moving.
+      const [rerun, setRerun] = React.useState(true)
       // The open comments on the artifact go to the executor with this note;
       // saying how many there are keeps "sent back" from looking like the note
       // is the whole message.
@@ -14483,6 +14800,19 @@ window.__ModuleLoader__.load({
           openComments > 0 ? h('p', {
             key: 'comments', className: 'wb-muted wb-small', 'data-testid': 'change-dialog-comments',
           }, fmt(t('diffCommentsWillSend'), { n: String(openComments) })) : null,
+          h('label', { key: 'rerun', className: 'wb-field wb-field-inline' }, [
+            h('input', {
+              key: 'toggle',
+              type: 'checkbox',
+              'data-testid': 'change-rerun',
+              checked: rerun,
+              onChange: (event) => setRerun(event.target.checked),
+            }),
+            h('span', { key: 'label' }, t('changeRerunLabel')),
+          ]),
+          h('p', {
+            key: 'rerun-hint', className: 'wb-muted wb-small', 'data-testid': 'change-rerun-hint',
+          }, t('changeRerunHint')),
           h('div', { key: 'actions', className: 'wb-modal-actions' }, [
             h('button', { key: 'cancel', type: 'button', className: 'wb-btn', onClick: onClose }, t('cancel')),
             h('button', {
@@ -14495,7 +14825,10 @@ window.__ModuleLoader__.load({
                   expectedRevision: item.revision,
                   note: note.trim(),
                   artifactId: artifact?.id,
-                }), t('deliverableChangesSent'))) onClose()
+                  rerun,
+                }), (result) => (result?.rerunQueued === true
+                  ? t('deliverableChangesSentRerun')
+                  : t('deliverableChangesSent')))) onClose()
               },
             }, t('confirm')),
           ]),

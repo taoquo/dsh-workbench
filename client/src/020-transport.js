@@ -1,10 +1,12 @@
     // ── transport ──────────────────────────────────────────────────────────
 
-    // Every list route clamps `limit` to 1…500 and answers 400 for anything
-    // that is not an integer, so the panel always says what it asked for
-    // instead of inheriting a server default it cannot see. `WORK_ITEM_LIMIT`
-    // is the ceiling: a workspace with more tasks than this shows the most
-    // recent ones and says so.
+    // The list routes that take a `limit` cap it and answer 400 for anything
+    // that is not an integer: work items, events, activity and the outbox at
+    // 500, approvals and verifications at 200, plan revisions at 100 (see
+    // src/application/queries.js). So the panel always says what it asked for
+    // instead of inheriting a server default it cannot see. `LIST_LIMIT` is
+    // the work-item ceiling: a workspace with more tasks than this shows the
+    // most recent ones and says so.
     const LIST_LIMIT = 500
 
     // The host verifies the panel through the browser session cookie it set
@@ -66,6 +68,25 @@
       return error?.code === 'TOKEN_REQUIRED'
     }
 
+    // No request is left pending forever. A host that stops answering used to
+    // leave a button disabled, a poll frozen and a run stuck on 「加载中…」
+    // with nothing on screen to say why; every request now carries a deadline
+    // and the rejection is what clears those flags.
+    const REQUEST_TIMEOUT_MS = 30000
+    // Backup, restore and the integrity check walk the whole store in one
+    // synchronous call, so they get a budget a normal read does not need.
+    const LONG_REQUEST_TIMEOUT_MS = 5 * 60 * 1000
+    const LONG_REQUEST_PATHS = new Set([
+      '/commands/backup', '/commands/restore', '/queries/integrity',
+    ])
+
+    function timeoutError(path, timeoutMs) {
+      const error = new Error(`${path} timed out after ${timeoutMs} ms`)
+      error.code = 'TIMEOUT'
+      error.timeoutMs = timeoutMs
+      return error
+    }
+
     async function call(path, body) {
       const presented = readToken()
       const headers = {}
@@ -74,45 +95,77 @@
       const init = body === undefined
         ? { method: 'GET', credentials: 'same-origin', headers }
         : { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }
-      let response
+      const timeoutMs = LONG_REQUEST_PATHS.has(path) ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      const timeout = timeoutError(path, timeoutMs)
+      const controller = new AbortController()
+      let timedOut = false
+      let timer = null
+      // The deadline is raced against both halves of the request — the answer
+      // and the body it carries — so a host that accepts the connection and
+      // then says nothing is abandoned as well, and the rejection does not
+      // depend on `fetch` honouring the signal.
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true
+          // Rejected before the abort, so the timeout is what the caller sees
+          // even where the abort's own AbortError would be delivered first.
+          reject(timeout)
+          controller.abort()
+        }, timeoutMs)
+      })
       try {
-        response = await fetch(`${API}${path}`, init)
-      } catch (cause) {
-        throw new Error(`${API}${path}: ${cause.message}`)
-      }
-      const text = await response.text()
-      let parsed
-      try {
-        parsed = JSON.parse(text)
-      } catch {
+        let response
+        try {
+          response = await Promise.race([
+            fetch(`${API}${path}`, { ...init, signal: controller.signal }), deadline,
+          ])
+        } catch (cause) {
+          if (timedOut) throw timeout
+          throw new Error(`${API}${path}: ${cause.message}`)
+        }
+        let text
+        try {
+          text = await Promise.race([response.text(), deadline])
+        } catch (cause) {
+          if (timedOut) throw timeout
+          throw cause
+        }
+        let parsed
+        try {
+          parsed = JSON.parse(text)
+        } catch {
+          if (response.status === 401 || response.status === 403) {
+            const error = new Error(`${path} returned ${response.status}`)
+            error.code = 'PANEL_UNAUTHENTICATED'
+            error.status = response.status
+            throw error
+          }
+          throw new Error(`${path} returned ${response.status} ${text.slice(0, 120)}`)
+        }
         if (response.status === 401 || response.status === 403) {
-          const error = new Error(`${path} returned ${response.status}`)
-          error.code = 'PANEL_UNAUTHENTICATED'
+          const error = new Error(parsed?.error?.message ?? `${path} returned ${response.status}`)
           error.status = response.status
+          if (parsed?.error?.code === 'TOKEN_REQUIRED') {
+            error.code = 'TOKEN_REQUIRED'
+            // A refusal that arrives after the token was changed is about the
+            // old one: the dialog the user is looking at must not be reopened.
+            if (presented === readToken()) announceToken({ needed: true, rejected: presented !== null })
+            throw error
+          }
+          error.code = 'PANEL_UNAUTHENTICATED'
           throw error
         }
-        throw new Error(`${path} returned ${response.status} ${text.slice(0, 120)}`)
-      }
-      if (response.status === 401 || response.status === 403) {
-        const error = new Error(parsed?.error?.message ?? `${path} returned ${response.status}`)
-        error.status = response.status
-        if (parsed?.error?.code === 'TOKEN_REQUIRED') {
-          error.code = 'TOKEN_REQUIRED'
-          // A refusal that arrives after the token was changed is about the
-          // old one: the dialog the user is looking at must not be reopened.
-          if (presented === readToken()) announceToken({ needed: true, rejected: presented !== null })
+        if (parsed?.ok !== true) {
+          const error = new Error(parsed?.error?.message ?? `${path} failed`)
+          error.code = parsed?.error?.code
+          error.details = parsed?.error?.details
           throw error
         }
-        error.code = 'PANEL_UNAUTHENTICATED'
-        throw error
+        return parsed.value
+      } finally {
+        // Cleared on every path: an answer, a refusal, a timeout.
+        clearTimeout(timer)
       }
-      if (parsed?.ok !== true) {
-        const error = new Error(parsed?.error?.message ?? `${path} failed`)
-        error.code = parsed?.error?.code
-        error.details = parsed?.error?.details
-        throw error
-      }
-      return parsed.value
     }
 
     const queries = {
@@ -189,6 +242,7 @@
       removeAttachment: (body) => call('/commands/remove-attachment', body),
       cleanupWorkspace: (body) => call('/commands/cleanup-workspace', body),
       retryWorkspaceCommit: (body) => call('/commands/retry-workspace-commit', body),
+      mergeRun: (body) => call('/commands/merge-run', body),
       notificationRead: (body) => call('/commands/notification-read', body),
       notificationSnooze: (body) => call('/commands/notification-snooze', body),
       notificationRestore: (body) => call('/commands/notification-restore', body),

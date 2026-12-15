@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SCHEMA_VERSION } from '../src/persistence/migrations.js'
+import { resolveConfig } from '../src/config.js'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const read = (file) => readFileSync(path.join(root, file), 'utf8')
@@ -61,4 +62,13 @@ test('every page that names the store schema names the one the migrations reach'
   const release = read('docs/RELEASE.md')
   assert.ok(release.includes(`| v${SCHEMA_VERSION} |`), 'the migration table lists the current version')
   assert.ok(release.includes(`schema v${SCHEMA_VERSION + 1} is newer than this plugin supports (v${SCHEMA_VERSION})`))
+})
+
+test('both READMEs name the runtime the configuration defaults to', () => {
+  const runtime = resolveConfig({}).runtime
+  for (const file of ['README.md', 'README.zh-CN.md']) {
+    const match = /\| `runtime` \| `(\w+)` \|/.exec(read(file))
+    assert.ok(match !== null, `${file} names the runtime default`)
+    assert.equal(match[1], runtime, file)
+  }
 })

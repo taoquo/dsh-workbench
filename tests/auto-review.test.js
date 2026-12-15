@@ -110,6 +110,23 @@ test('an explicit apply turns a passing recommendation into verdicts', async () 
   ]), createLocalRuntime({ stepMs: 0 })), autoReviewOnFinish: false } })
 })
 
+test('an applied auto review is a round like any other, made by the person who applied it', async () => {
+  await withWorkbench(async ({ service, drain }) => {
+    const item = runToReview(service, drain)
+
+    const result = await service.autoReview({ id: item.id }, 'system:auto-review')
+    assert.equal(service.getWorkItem(item.id).reviewRounds.length, 0, 'a recommendation is not a decision')
+
+    await service.applyAutoReview({ id: item.id, expectedRevision: result.item.revision }, 'human:tester')
+    const rounds = service.getWorkItem(item.id).reviewRounds
+    assert.deepEqual(rounds.map((round) => [round.round, round.decision, round.reviewer]), [
+      [1, 'accepted', 'human:tester'],
+    ])
+  }, { service: { registry: registryOf(reviewerRuntime((criteria) => [
+    { criterionId: criteria[0].id, status: 'passed', reason: '交付物第 1 段给出了结论' },
+  ]), createLocalRuntime({ stepMs: 0 })), autoReviewOnFinish: false } })
+})
+
 test('an assisted run is reviewed on its own but nothing is applied', async () => {
   await withWorkbench(async ({ service, drain }) => {
     const item = runToReview(service, drain)

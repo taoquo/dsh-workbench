@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.1，1.0 之前。** 库结构（schema v13）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.2，1.0 之前。** 库结构（schema v14）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -20,7 +20,8 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 - **可检查的运行。** 一次运行按工作流逐阶段推进；每个阶段用了哪个 playbook、遵守哪几条原则，都写在
   上下文回执里；它调用过的每个工具都在一条有序的活动流里。
 - **不碰你的工作树的写入。** 可能改文件的运行在自己的 git worktree 里工作，以 diff 的形式被审查，
-  接受后提交到该运行自己的分支。工作台从不合并，也从不推送。
+  接受后提交到该运行自己的分支。把这个分支合并到哪里，是另一个由你做的决定——「合并到当前分支」，
+  或它给出的 `git merge` 命令。工作台从不推送。
 - **人的决定就是决定。** 审批只能由 `human:*` 操作者做出；模型给出的判定只作为证据保存，永远不会
   变成决定本身。
 
@@ -28,12 +29,12 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 
 | 面 | 做什么 |
 |---|---|
-| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v13），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见 |
+| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v14），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
 | 领域 | 10 状态的任务状态机、修订号 CAS、无环依赖、完成必须同时满足「必填标准已验证」**和「主交付物已接受」」、每次状态变化写一条事件 |
 | 编排 | 6 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
 | 执行 | 运行时端口有两个适配器：`dsh` 为每个阶段创建一个真实 agent，`local` 是确定性模拟器；按 profile 的模型路由（`stageModels`）、跨模型的独立审核（`reviewModel`）、阶段级扇出（2–4 个并行切片，文本合并）；每次运行一条有序活动流；阶段的工具在阶段开始时一次性确定，取自部署清单、工作区策略、清单能力、运行的隔离方式和网络开关；事务性 outbox + 调度器（带退避和启动恢复）；配置好的运行时不可用时，运行会被拒绝，而不是悄悄换到另一个适配器上执行 |
 | 运行控制 | 失败或受阻的运行可以从失败的那个阶段重试；人可以排队一条随下一阶段送达的指令、引导正在运行的 agent，或者中断它再追加；运行详情显示每个阶段的耗时、活动流和上下文回执（指令哈希、playbook、原则、上游交付、指令、工作区） |
-| 可写执行 | 可能改文件的运行会得到自己的 git worktree 和分支（`workbench/<run-id>`）；只有清单允许且运行已隔离时，写工具和命令工具才会给到阶段；运行以带行级意见的 diff 形式被审查；接受即提交到运行分支，从不合并、从不推送 |
+| 可写执行 | 可能改文件的运行会得到自己的 git worktree 和分支（`workbench/<run-id>`）；只有清单允许且运行已隔离时，写工具和命令工具才会给到阶段；运行以带行级意见的 diff 形式被审查；接受即提交到运行分支；合并由人决定，从不推送 |
 | 唤醒与触发器 | 唤醒规则表覆盖依赖释放、交付待审、输入已答和 48 小时审查清扫；外部触发器（`manual` / `webhook` / `interval`）按 brief 模板创建普通任务，带按触发器去重和 `/hooks/trigger` 入口 |
 | 自动开始 | 一段 brief 就够了：验收标准由它起草（先用模型，失败则用确定性起草器），到达 `ready` 的任务不需要手动拖动就会入队 |
 | 执行链 | 依赖边带解锁条件（`completed` / `accepted` / `artifact`）和可选的 `inputs`；排队中的任务在所有条件满足前被挂起（`dispatch_held`），满足后释放；`patch.chain` 在一次计划修订里创建子节点和边，`inputs: ["primary"]` 把上游主交付物交给下游 brief |
@@ -45,7 +46,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 627 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 684 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -111,7 +112,8 @@ patch 层里设置 `workbenchDir`（或 `DSH_HOME`），可以给它单独的库
 4. 运行停在 `awaiting_review` 之后，读「交付物」，在「证据」里逐条判定标准，然后接受主交付物。
    两半都完成时任务关闭——后落下的那一半会关闭它。
 5. 如果这次运行可能改文件，它会在自己的 worktree 里工作，「交付物」显示的是 diff。接受后会提交到
-   运行分支，并给出需要你自己执行的 `git merge` 命令。
+   运行分支。「合并到当前分支」会在 git 能干净完成时把它并入你当前所在的分支；不能时给出需要
+   你自己执行的 `git merge` 命令。
 
 同样的事情也可以让模型来做：`workbench-mode` 技能和 `workbench_*` 工具调用的就是界面背后的那个服务。
 
@@ -141,11 +143,14 @@ queued → [路由器] → run(shipping) → preflight ✓ → package ✓ → p
 ```
 
 任务移到 `queued` 就会派发。路由器根据任务类型和标题/目标里的关键词选工作流，理由存在运行上
-（`keyword-ship`、`type:document`、`manual`……）。三个只读工作流（`document`、`research`、
-`investigation`）的关键词是例外：它们说的是一个产物或一个话题，而不是一个动作，所以只在任务类型是
+（`keyword-ship`、`type:document`、`manual`……）。`document`、`research`、`investigation`
+三个工作流的关键词是例外：它们说的是一个产物或一个话题，而不是一个动作，所以只在任务类型是
 `general` 时才生效；显式声明的类型优先。`shipping` 和 `bug-fix` 的关键词仍然压过类型。运行通过
 outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运行停在 `waiting_approval`，并把任务
 放进 `awaiting_input`，直到有人决定。
+
+`document` 任务会在自己的 worktree 里起草文件（默认 `docs/<标题>.md`，任务指定了路径就用指定的），
+并像代码改动一样以 diff 送审；`research` 和 `investigation` 仍然只读，答案写在报告里。
 
 创建时没有指定类型的任务会在入库时推断一个类型：有起草验收标准的 agent 时问它，没有就用关键词
 规则；推断出的类型和理由会记录在任务上（`work_item.type_inferred`）。显式指定的类型不会被推翻。
@@ -261,7 +266,10 @@ API，没有设置界面。
 接受 diff 不是合并。接受会解决掉未处理的评审意见，并在运行自己的分支上排队一次提交
 （`workbench: <title> (run <run-id>)`；仓库的钩子会运行，签名配置会被遵守）。运行那一行显示提交
 状态——排队中、已提交及其 sha、失败及重试——落地之后还会给出要手动执行的那条 `git merge` 命令。
-工作台不推送任何东西，也从不碰主分支。关闭任务（归档或取消）会删除它的 worktree，保留它的分支。
+「合并到当前分支」把运行分支并入主工作区当前所在的分支，而且只在工作区干净、git 能无冲突完成时
+才执行；不能合并时（工作区有未提交的改动、处于分离头指针、有没做完的 git 操作、有冲突）什么都
+不会合并，这一行会说明原因，命令留给你自己执行。只有已接受的改动集才会出现这个按钮。
+工作台不推送任何东西。关闭任务（归档或取消）会删除它的 worktree，保留它的分支。
 取消一次运行会先把 worktree 里还没提交的内容提交到运行分支
 （`workbench: <title> (run <run-id>, canceled before review)`），未提交的工作不会随 worktree 一起
 丢掉；提交一直失败时 worktree 会留在原处，界面会说明。
@@ -299,7 +307,9 @@ API，没有设置界面。
 可写运行以 diff 的形式被评审。它的主交付物是最后一个阶段输出的结构化 `diff.json`，「交付物」页把
 它渲染成文件栏加带新旧行号的 hunk。可以对任意一行或整个文件加意见；未处理的意见会在「退回」对话框
 里计数，并折进下一个运行第一个阶段收到的说明里（`人工要求修改：…`），所以每条意见人只写一次。
-对话框会用一行说明：接受是把改动提交到运行分支，不会合并进主分支。
+对话框会用一行说明：接受是把改动提交到运行分支，不会合并。退回和接受一样，是人的决定；
+「退回后立即重跑」默认勾选，在同一步里排队下一次运行。每一次决定都记为一轮——决定了什么、
+谁决定的、什么时候、判定的是哪次运行——「交付物」页按顺序列出。
 
 ## Web 界面
 
@@ -326,7 +336,7 @@ API，没有设置界面。
 
 | 键 | 默认值 | 含义 |
 |---|---|---|
-| `runtime` | `local` | `local`（确定性，不用模型）或 `dsh`（每个阶段一个真实 agent；bundle 设的是这个） |
+| `runtime` | `dsh` | `dsh`（每个阶段一个真实 agent）或 `local`（确定性，不用模型；离线模拟器，需要显式选择） |
 | `runtimeStepMs` | `900` | local 运行时里阶段模拟步骤之间的间隔；测试里是 `0` |
 | `runtimeTimeoutMs` | `900000` | 一个 `dsh` 阶段或一个扇出切片最多能跑多久，超时后先停掉它的回合，再放弃它的 agent |
 | `dispatcherIntervalMs` | `1500` | outbox 调度器的 tick 间隔 |
@@ -427,7 +437,7 @@ API，没有设置界面。
 | `POST /commands/update-dependency` | 修改一条边的解锁条件或输入 |
 | `POST /commands/remove-dependency` | 删除一条边 |
 | `POST /commands/accept-deliverable` | 接受主交付物（过程材料和回执会被拒绝） |
-| `POST /commands/request-changes` | 带说明退回主交付物；未处理的评审意见会折进说明 |
+| `POST /commands/request-changes` | 带说明退回主交付物（只有 `human:*` 操作者可以）；未处理的评审意见会折进说明；`rerun: true` 会排队下一次运行 |
 | `POST /commands/add-review-comment` | 对 diff 产物的某一行或某个文件加意见 |
 | `POST /commands/resolve-review-comment` | 解决一条评审意见（只有 `human:*` 操作者可以） |
 | `POST /commands/save-artifact-to-project` | 把交付物归档到所属项目下作为知识（幂等） |
@@ -446,6 +456,7 @@ API，没有设置界面。
 | `POST /commands/retry-run` | 从失败的阶段重试一次失败或受阻的运行 |
 | `POST /commands/cleanup-workspace` | 删除一次已不再运行的运行的 worktree |
 | `POST /commands/retry-workspace-commit` | 重试接受时排在运行分支上的那次提交 |
+| `POST /commands/merge-run` | 把已接受的运行分支合并进主工作区当前所在的分支；仅在工作区干净且 git 能无冲突完成时才执行 |
 | `POST /commands/send-command` | 向还能运行的任务排队或引导一条指令（`mode`、`interrupt`） |
 | `POST /commands/dispatch` | 同步排空 outbox（调度器定时做的就是这件事） |
 | `POST /commands/dispatch-async` | 排空 outbox 的工作区那一半（准备、提交、清理） |
@@ -535,14 +546,15 @@ API，没有设置界面。
 - **隔离是 worktree，不是沙箱。** 读工具能打开用户能读的任何路径；一个无视自己工作目录的阶段
   不会被这个插件约束住。见[已知限制](#已知限制)。
 - **网络内容是不受信任的数据。** 提示词告诉模型不要执行其中的指令，输出仍然值得人读一遍。
-- **不合并，不推送。** 接受 diff 是提交到运行分支。合并是人自己执行的命令。
+- **不推送，合并由人决定。** 接受 diff 是提交到运行分支。合并那个分支只在你要求时发生——
+  「合并到当前分支」，或你自己执行的 `git merge`——并且只并入主工作区当前所在的分支。
 
 要报告漏洞，见 [SECURITY.md](SECURITY.md)。
 
 ## 开发
 
 ```bash
-npm test               # 627 个测试，node --test；没有任何东西需要安装
+npm test               # 684 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -585,7 +597,9 @@ docs/                 设计、验证和运维文档
   阶段的 git worktree 加上宿主会话的沙箱模式，无视两者的阶段不会被这个插件约束住。
   搜索最多返回 10 个来源，抓取上限 8,000 字符。网络内容是不受信任的数据：提示词告诉模型不要
   执行其中的指令，但输出仍然值得人读一遍。
-- 可写执行从不合并、从不推送。接受 diff 是提交到运行分支；合并那个分支是人自己执行的命令。
+- 可写执行从不推送。接受 diff 是提交到运行分支；合并那个分支是人另行做出的决定（「合并到当前分支」，
+  或人自己执行的 `git merge`）。合并在主工作区的仓库里、只用工作台受限的 git 环境执行，并且只在
+  工作区干净时才执行。
   取消运行会先把 worktree 里还没提交的内容提交到运行分支，再删除 worktree。有未提交改动且没有
   任何运行认领的 worktree，或者没有任何运行认领的工作树，会被清扫保留并报告为游离项，等人来删。
 - 「要求修改」不会自动开始一次运行：任务回到 `in_progress`，下一次运行要人在「进展」里启动。

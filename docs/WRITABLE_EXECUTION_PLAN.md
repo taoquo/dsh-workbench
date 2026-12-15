@@ -1,10 +1,10 @@
 # DSH 工作台 · 可写执行、统一活动流与 diff 评审 — 详细实施计划
 
-> 状态：**已确认，进入实施**（2026-12-05）。P1–P4 全部按推荐默认执行。
+> 状态：**已交付**（2026-12-14 核对）。P1–P4 全部按推荐默认执行。
 > 依据：用户四项决定（端到端自建 / 本轮范围 / 接受≠合并 / 可中断+追加指令）+ 已告知且未被反对的默认 D5–D7。
 > 关联：`docs/EXECUTION_CHAIN_DESIGN.md`（执行链设计）、`docs/REDESIGN_EXECUTION_PLAN.md`（阶段格式）、`docs/REDESIGN_IMPLEMENTATION.md` §7（未完成清单里的「Diff 预览」）。
 > 文中的「已核对」= 在当前工作树（`6f26acd`）逐行读过；「待探针」= 需要宿主机实测（Phase 0）；「源码结论」= 读宿主源码（`@deepseek-ai/dsh@0.2.2-rc.5`，`<dsh-cli-install>/node_modules/@deepseek-ai/*/src`）得到，汇总在 `docs/evidence/host-capability-probe.md`。
-> 进度（2026-12-05）：Phase 0 的源码结论已定；实测被权限拦下，尚未执行（见证据文档 §4）。
+> 进度（2026-12-13）：宿主机实测已完成，结论与证据见 `docs/evidence/host-capability-probe.md`；本轮据此不再授予命令工具（`shellTools: []`）。
 
 ---
 

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { request as httpRequest } from 'node:http'
+import { createHttpHandler } from '../src/adapters/http.js'
 import { OWNER_COOKIE, TEST_TOKEN, apiJson, makeTask, makeWorkbench, startApi, stubConnection } from './helpers.js'
 
 /** A GET with a `Host` header of the test's choosing; `fetch` always sends the real one. */
@@ -536,5 +537,41 @@ test('without a connection service the fence is the loopback interface, the same
     })
     assert.equal(asAgent.status, 200)
     assert.equal(asAgent.body.value.acceptanceCriteria[0].status, 'inconclusive')
+  })
+})
+
+test('the loopback fence reads the peer address, not only the Host header a caller wrote', async () => {
+  await withApi(async ({ wb }) => {
+    const item = makeTask(wb.service)
+    const handler = createHttpHandler(wb.service, { token: TEST_TOKEN })
+    // A request that arrived on a socket from another machine: the handler is
+    // given the socket, so the peer address is the one thing the caller could
+    // not write into the request.
+    const call = (remoteAddress, host = 'localhost:3080') => new Promise((resolve, reject) => {
+      const res = {
+        status: null,
+        writeHead(status) { res.status = status },
+        end(payload) { resolve({ status: res.status, body: payload === undefined ? null : JSON.parse(payload) }) },
+      }
+      handler({
+        method: 'GET',
+        url: `/workbench/api/queries/work-item?id=${item.id}`,
+        headers: { host, 'x-workbench-token': TEST_TOKEN },
+        socket: { remoteAddress },
+      }, res).catch(reject)
+    })
+
+    for (const address of ['203.0.113.7', '192.168.1.10', '2001:db8::1', '127.999.999.999', undefined]) {
+      const forged = await call(address)
+      assert.equal(forged.status, 403, String(address))
+      assert.equal(forged.body.error.code, 'FORBIDDEN', String(address))
+    }
+    for (const address of ['127.0.0.1', '127.5.6.7', '::1', '::ffff:127.0.0.1']) {
+      const ok = await call(address)
+      assert.equal(ok.status, 200, address)
+      assert.equal(ok.body.value.workItem.id, item.id)
+    }
+    // A tunnel on this machine: the peer is loopback, the Host is the public name.
+    assert.equal((await call('127.0.0.1', 'workbench.example.com')).status, 403)
   })
 })

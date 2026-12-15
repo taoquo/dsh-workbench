@@ -4,7 +4,7 @@
 哪些先做只读/占位、哪些明确不做。实施过程中每个界面在运行中的应用里用 ego lite
 读 DOM 验收，截图放 `~/.dsh/workbench/evidence/ux/`。
 
-## 0. 本轮实施结果（2026-11-19，当前）
+## 0. 本轮实施结果（2026-11-19，历史记录）
 
 插件 `0.2.0`，profile `web`。`node --check client.js` 通过；`node --test tests/*.test.js`
 **82/82** 通过。截图与逐条断言见 `~/.dsh/workbench/evidence/ux/INDEX.md`。

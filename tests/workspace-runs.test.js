@@ -1080,3 +1080,41 @@ test('a workspace with no policy that is not a repository still runs read-only, 
     workspaces.dispose()
   }
 })
+
+test('a document task drafts in a worktree of its own; research and analysis stay read-only', async () => {
+  const workspaces = fakeWorkspaces()
+  const dir = tempDir('dsh-workbench-')
+  try {
+    await withWorkbench(async ({ service, drain, drainAsync }) => {
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      const document = queued(service, { title: 'Write the launch note', type: 'document' })
+      drain()
+      const runId = service.listRunsForItem(document.id)[0].id
+      const detail = service.getRun(runId)
+      assert.equal(detail.definition.id, 'document')
+      assert.deepEqual(detail.run.isolation, { kind: 'worktree' })
+      assert.equal(detail.workspace.status, 'creating')
+      const [prepared] = await drainAsync()
+      assert.equal(prepared.dispatched, 1)
+      assert.equal(service.getRun(runId).workspace.status, 'ready')
+
+      // Only the draft stage may write the file, and what it is told says where.
+      const stages = detail.definition.stages
+      const draft = stages.find((stage) => stage.id === 'draft')
+      assert.deepEqual(draft.capabilities, ['write', 'edit'])
+      assert.match(draft.objective, /docs\/<task title>\.md/)
+      assert.ok(stages.filter((stage) => stage.id !== 'draft')
+        .every((stage) => !stage.capabilities.includes('edit') && !stage.capabilities.includes('execute')))
+
+      for (const type of ['research', 'analysis']) {
+        const item = queued(service, { title: `A ${type} task`, type })
+        drain()
+        const run = service.getRun(service.listRunsForItem(item.id)[0].id)
+        assert.deepEqual(run.run.isolation, { kind: 'none' }, `${type} stays read-only`)
+        assert.equal(run.workspace, null)
+      }
+    }, { dir, service: { workspaces, workspaceRoot: dir } })
+  } finally {
+    workspaces.dispose()
+  }
+})

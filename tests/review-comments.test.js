@@ -147,7 +147,7 @@ test('sending a deliverable back folds the open comments into the note and into 
       const settled = service.addReviewComment({ artifactId: primary.id, path: 'src/c.js', line: 1, body: '已解决' })
       service.resolveReviewComment({ id: settled.id })
 
-      const result = service.requestChanges({ id: item.id, expectedRevision: item.revision, note: '整体太快了' })
+      const result = service.requestChanges({ id: item.id, expectedRevision: item.revision, note: '整体太快了' }, 'human:local')
       assert.equal(result.comments, 2)
       assert.ok(result.commandId !== null)
       assert.equal(service.getWorkItem(item.id).workItem.status, 'in_progress')
@@ -217,7 +217,7 @@ test('a deliverable that was sent back after the commit was queued is not commit
       const { item, runId, primary } = await finishedRun(service, drain, drainAsync, dir)
       service.acceptDeliverable({ id: primary.id }, 'human:local')
       const current = service.getWorkItem(item.id).workItem
-      service.requestChanges({ id: item.id, expectedRevision: current.revision, note: '等一下' })
+      service.requestChanges({ id: item.id, expectedRevision: current.revision, note: '等一下' }, 'human:local')
       const [summary] = await drainAsync()
       assert.equal(summary.skipped, 1)
       assert.equal(service.getRun(runId).workspace.status, 'ready')

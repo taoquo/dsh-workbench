@@ -22,10 +22,6 @@ export const TASK_TYPES = Object.freeze([
 /** The types an inference may answer with: everything but "nobody decided". */
 export const DECIDABLE_TYPES = Object.freeze(TASK_TYPES.filter((type) => type !== 'general'))
 
-export function isTaskType(value) {
-  return typeof value === 'string' && TASK_TYPES.includes(value)
-}
-
 /** Things that exist as code, a script or a running service. */
 const CODE = '脚本|代码|函数|接口|模块|组件|程序|工具|服务|测试|页面|应用|命令行|单元测试|插件'
 /** Things that exist as text somebody reads. */

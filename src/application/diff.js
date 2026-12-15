@@ -17,6 +17,11 @@ export const DIFF_LIMITS = Object.freeze({
   maxFileBytes: 2 * 1024 * 1024,
   maxFiles: 2000,
   maxLinesPerFile: 20000,
+  // The whole document, as JSON. A diff is transferred up to 8 MB; a document
+  // allowed to grow past that arrives cut in the middle and cannot be read at
+  // all. This ceiling keeps a change set that is too large a shorter document
+  // that still says what it left out.
+  maxDocumentBytes: 6 * 1024 * 1024,
 })
 
 const SECTION_HEADER = 'diff --git '
@@ -45,6 +50,7 @@ function resolveLimits(limits) {
     maxFileBytes: limitOf(source.maxFileBytes, DIFF_LIMITS.maxFileBytes),
     maxFiles: limitOf(source.maxFiles, DIFF_LIMITS.maxFiles),
     maxLinesPerFile: limitOf(source.maxLinesPerFile, DIFF_LIMITS.maxLinesPerFile),
+    maxDocumentBytes: limitOf(source.maxDocumentBytes, DIFF_LIMITS.maxDocumentBytes),
   }
 }
 
@@ -400,15 +406,19 @@ function statFor(path, oldPath, counts) {
   return counts.find(entry => sameName(entry, true)) ?? counts.find(entry => sameName(entry, false))
 }
 
-function fileForRow(row, index, rowCount, sections, counts) {
+/**
+ * `indexed` is the section the caller already parsed for this row, when the
+ * two outputs are known to list the same files in the same order; `sections`
+ * is every section, for the lookup by name that a row needs when it is not.
+ */
+function fileForRow(row, sections, counts, indexed = undefined) {
   const path = typeof row?.path === 'string' ? row.path : ''
   const oldPath = typeof row?.oldPath === 'string' ? row.oldPath : undefined
   // Equal counts mean git listed the same files in the same order in both
   // outputs, so section i is row i's — as long as it names the same file. One
   // that does not is looked up by name instead, so the review never shows one
   // file's lines under another file's name.
-  const indexed = rowCount === sections.length ? sections[index] : undefined
-  const own = indexed && indexed.path === path && (indexed.oldPath ?? null) === (oldPath ?? null)
+  const own = indexed !== undefined && indexed.path === path && (indexed.oldPath ?? null) === (oldPath ?? null)
     ? [indexed]
     : sectionsFor(path, oldPath, sections)
   const stat = statFor(path, oldPath, counts)
@@ -425,15 +435,63 @@ function fileForRow(row, index, rowCount, sections, counts) {
   }
 }
 
+/** Where each `diff --git` section begins and ends; anything before the first one is not a file. */
+function sectionBounds(patch) {
+  const starts = findSections(patch)
+  return starts.map((start, index) => ({ start, end: starts[index + 1] ?? patch.length }))
+}
+
+/** Does this section belong to this name-status row, by both of its names? */
+function sectionIsRow(section, row) {
+  return section.path === (typeof row?.path === 'string' ? row.path : '')
+    && (section.oldPath ?? null) === (typeof row?.oldPath === 'string' ? row.oldPath : null)
+}
+
 export function buildDiffDocument({ base, branch, generatedAt, patch, nameStatus, numstat, tree, limits } = {}) {
   const resolved = resolveLimits(limits)
-  const sections = parseUnifiedDiff(patch, resolved)
+  const text = typeof patch === 'string' ? patch : ''
+  const bounds = sectionBounds(text)
   const rows = Array.isArray(nameStatus) && nameStatus.length > 0 ? nameStatus : null
   const counts = Array.isArray(numstat) ? numstat : []
-  const sources = rows ?? sections
-  const files = sources.slice(0, resolved.maxFiles).map((source, index) => (
-    rows ? fileForRow(source, index, rows.length, sections, counts) : source
-  ))
+  const total = rows?.length ?? bounds.length
+  // When the two outputs list the same files in the same order, a file's
+  // section is parsed when its turn comes and a change set far past the
+  // ceiling costs no more memory than the part that is kept. Otherwise every
+  // section is parsed once and each row finds its own by name.
+  const inStep = rows === null || rows.length === bounds.length
+  let everySection = inStep ? null : parseUnifiedDiff(text, resolved)
+  const files = []
+  let used = 0
+  let cutByBytes = false
+  for (let index = 0; index < total && files.length < resolved.maxFiles; index += 1) {
+    const bound = bounds[index]
+    let file
+    if (rows === null) {
+      if (bound === undefined) continue
+      file = parseSection(text.slice(bound.start, bound.end), resolved)
+    } else {
+      const section = inStep && bound !== undefined
+        ? parseSection(text.slice(bound.start, bound.end), resolved)
+        : undefined
+      if (section !== undefined && sectionIsRow(section, rows[index])) {
+        file = fileForRow(rows[index], [], counts, section)
+      } else {
+        // The two outputs disagree about the order: one parse of everything,
+        // then every row finds its own section by name.
+        everySection ??= parseUnifiedDiff(text, resolved)
+        file = fileForRow(rows[index], everySection, counts)
+      }
+    }
+    const size = Buffer.byteLength(JSON.stringify(file), 'utf8')
+    // The first file is always kept: a change set of one large file is still
+    // the thing the reviewer asked to see.
+    if (files.length > 0 && used + size > resolved.maxDocumentBytes) {
+      cutByBytes = true
+      break
+    }
+    used += size
+    files.push(file)
+  }
   const document = {
     base: base ?? null,
     branch: branch ?? null,
@@ -449,6 +507,10 @@ export function buildDiffDocument({ base, branch, generatedAt, patch, nameStatus
     files,
   }
   // Without this the missing files would read as a run that changed nothing.
-  if (sources.length > files.length) document.truncated = true
+  if (total > files.length) {
+    document.truncated = true
+    document.truncatedReason = cutByBytes ? 'bytes' : 'files'
+    document.omittedFiles = total - files.length
+  }
   return document
 }

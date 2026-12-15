@@ -343,7 +343,7 @@ test('requesting changes on one deliverable leaves the others pending', () => {
 
     service.requestChanges({
       id: item.id, expectedRevision: detail.workItem.revision, note: 'add a rollback step', artifactId: target.id,
-    })
+    }, 'human:local')
 
     const after = service.getWorkItem(item.id)
     const byId = new Map(after.artifacts.map((artifact) => [artifact.id, artifact]))

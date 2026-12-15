@@ -50,11 +50,12 @@ migrations, the browser client, and the method pack.
 ## Known boundaries
 
 These are design limits rather than open bugs; they are listed in
-[README.md](README.md) § Known limits and [docs/RELEASE.md](docs/RELEASE.md) §7.
+[README.md](README.md) § Known limits and [docs/RELEASE.md](docs/RELEASE.md) §8.
 
 - Authentication is the host's. The workbench does not issue tokens.
 - A stage is one model turn with an allowlist. Isolation is a git worktree plus
   the host session's sandbox mode, not an OS sandbox.
 - Web content fetched by a stage is untrusted input.
-- The workbench never merges and never pushes; accepting a diff commits on the
-  run's own branch.
+- The workbench never pushes; accepting a diff commits on the run's own branch,
+  and merging that branch is a decision a person takes (合并到当前分支, or a
+  `git merge` they run).

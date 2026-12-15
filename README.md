@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.1, pre-1.0.** The store schema (v13) and the HTTP API are
+> **Status: 0.2.2, pre-1.0.** The store schema (v14) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -28,7 +28,8 @@ can review. The workbench adds the parts around it:
   it made is in one ordered activity stream.
 - **Writes that stay out of your tree.** A run that may change files works in
   its own git worktree, is reviewed as a diff, and on acceptance is committed
-  to the run's branch. The workbench never merges and never pushes.
+  to the run's branch. Merging that branch is a separate decision you take —
+  合并到当前分支, or the `git merge` command it shows. Nothing is ever pushed.
 - **A human decision is a decision.** An approval can only be decided by a
   `human:*` actor. An agent's verdict is stored as evidence, never as the
   decision itself.
@@ -37,7 +38,7 @@ can review. The workbench adds the parts around it:
 
 | Surface | What it does |
 |---|---|
-| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v13) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments |
+| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v14) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
 | Domain | 10-state work-item machine, revision CAS, acyclic dependencies, completion gated on verified required criteria **and acceptance of the run's primary deliverable**, one event per state change |
 | Orchestration | 6 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
 | Execution | runtime port with two adapters: `dsh` creates one real agent per stage, `local` is a deterministic simulator; per-profile model routing (`stageModels`), a cross-model independent reviewer (`reviewModel`), and stage-level fan-out (2–4 parallel slices whose text is merged); one ordered activity stream per run; stage tools resolved once per stage from the deployment lists, the workspace policy, the manifest capabilities, the run's isolation and the network switch; transactional outbox + dispatcher with backoff and boot recovery of lost assignments; a run is refused when the configured runtime is unavailable rather than quietly started on another adapter |
@@ -54,7 +55,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 627 tests, `node --test`, no install step |
+| Tests | 684 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -135,8 +136,9 @@ profile's patch layer to give a surface its own store.
    证据, and accept the primary deliverable. The task completes when both
    halves are done — whichever lands last closes it.
 5. If the run may change files, it works in its own worktree and 交付物 shows a
-   diff. Accepting commits to the run's branch and shows you the `git merge`
-   command to run yourself.
+   diff. Accepting commits to the run's branch. 合并到当前分支 merges it into
+   the branch you have checked out when git can do that cleanly, and otherwise
+   shows you the `git merge` command to run yourself.
 
 The same things can be done from a model: the `workbench-mode` skill and the
 `workbench_*` tools call the same service as the UI.
@@ -171,14 +173,17 @@ queued → [router] → run(shipping) → preflight ✓ → package ✓ → publ
 
 Moving a task to `queued` dispatches it. The router picks a workflow from the
 task type and title/objective keywords, and the reason is stored on the run
-(`keyword-ship`, `type:document`, `manual`, …). The words of the three
-read-only workflows (`document`, `research`, `investigation`) are the
-exception: they name an artifact or a topic rather than an action, so they pick
-a workflow only for a task typed `general`; any declared type wins. The
-`shipping` and `bug-fix` words still outrank the type. Runs advance stage by
-stage through the outbox; a protected stage (`publish`, `announce`) pauses the
-run in `waiting_approval` and puts the task in `awaiting_input` until a human
-decides.
+(`keyword-ship`, `type:document`, `manual`, …). The words of `document`,
+`research` and `investigation` are the exception: they name an artifact or a
+topic rather than an action, so they pick a workflow only for a task typed
+`general`; any declared type wins. The `shipping` and `bug-fix` words still
+outrank the type. Runs advance stage by stage through the outbox; a protected
+stage (`publish`, `announce`) pauses the run in `waiting_approval` and puts the
+task in `awaiting_input` until a human decides.
+
+A `document` task drafts its file in a worktree of its own — `docs/<title>.md`
+unless the task names a path — and is reviewed as a diff, like a code change.
+`research` and `investigation` stay read-only and answer in their report.
 
 A task created without a type gets one at intake: the agent that drafts its
 criteria is asked for a type when there is one, keyword rules answer otherwise,
@@ -343,8 +348,12 @@ and queues one commit on the run's own branch (`workbench: <title> (run
 <run-id>)`; the repository's hooks run and its signing configuration is
 honoured). The run row shows the commit state — pending, committed with its
 sha, or failed with a retry — and, once it lands, the exact `git merge` command
-to run by hand. Nothing is pushed, and the main branch is never touched by the
-workbench. Closing the task (archive or cancel) removes its worktrees and keeps
+to run by hand. 合并到当前分支 merges the run's branch into the branch checked
+out in the main working tree, and only when that tree is clean and git can do
+it without a conflict; when it cannot — uncommitted changes, a detached HEAD,
+an unfinished git operation, a conflict — nothing is merged, the row says why,
+and the command stays for you to run. Only an accepted change set is offered.
+Nothing is pushed. Closing the task (archive or cancel) removes its worktrees and keeps
 its branches. Cancelling a run first commits whatever its worktree still holds
 to the run's branch (`workbench: <title> (run <run-id>, canceled before
 review)`), so uncommitted work is not lost with the worktree; a commit that
@@ -404,7 +413,11 @@ plus hunks with old and new line numbers. A comment can be added to any line or
 to a whole file; the open ones are counted in the 退回 dialog and folded into
 the note the next run's first stage receives (`人工要求修改：…`), so a person
 writes each comment once. The dialog says, in one line, that accepting commits
-the changes to the run's branch and does not merge them into the main branch.
+the changes to the run's branch and does not merge them. Sending work back is
+a person's decision, like accepting; 退回后立即重跑 (on by default) queues the
+next run in the same step. Every decision is kept as a round — what was
+decided, by whom, when, and which run's work was judged — and 交付物 lists
+them in order.
 
 ## The Web UI
 
@@ -436,7 +449,7 @@ absolute is refused, and the refusal names the key.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `runtime` | `local` | `local` (deterministic, no model) or `dsh` (one real agent per stage; the bundle sets this) |
+| `runtime` | `dsh` | `dsh` (one real agent per stage) or `local` (deterministic, no model; the offline simulator, chosen explicitly) |
 | `runtimeStepMs` | `900` | delay between a stage's simulated steps in the local runtime; `0` in tests |
 | `runtimeTimeoutMs` | `900000` | how long one `dsh` stage, or one fan-out slice, may run before its turn is stopped and its agent is given up on |
 | `dispatcherIntervalMs` | `1500` | outbox dispatcher tick |
@@ -540,7 +553,7 @@ fails when the two disagree.
 | `POST /commands/update-dependency` | change an edge's gate or inputs |
 | `POST /commands/remove-dependency` | remove an edge |
 | `POST /commands/accept-deliverable` | accept the primary deliverable (support/receipt artifacts are refused) |
-| `POST /commands/request-changes` | send the primary deliverable back with a note; open review comments are folded into it |
+| `POST /commands/request-changes` | send the primary deliverable back with a note (only a `human:*` actor may); open review comments are folded into it; `rerun: true` queues the next run |
 | `POST /commands/add-review-comment` | comment on a line or a file of a diff artifact |
 | `POST /commands/resolve-review-comment` | resolve a review comment (only a `human:*` actor may) |
 | `POST /commands/save-artifact-to-project` | file a deliverable under its project as knowledge (idempotent) |
@@ -559,6 +572,7 @@ fails when the two disagree.
 | `POST /commands/retry-run` | retry a failed or blocked run from its failed stage |
 | `POST /commands/cleanup-workspace` | remove the worktree of a run that is no longer running |
 | `POST /commands/retry-workspace-commit` | retry the commit that acceptance queued on the run's branch |
+| `POST /commands/merge-run` | merge an accepted run's branch into the branch checked out in the main working tree, when the tree is clean and git can do it without a conflict |
 | `POST /commands/send-command` | queue or steer a command to a task that can still run (`mode`, `interrupt`) |
 | `POST /commands/dispatch` | drain the outbox synchronously (what the dispatcher does on a timer) |
 | `POST /commands/dispatch-async` | drain the workspace half of the outbox (prepare, commit, cleanup) |
@@ -665,15 +679,17 @@ model and the user.
   contained by this plugin. See [Known limits](#known-limits).
 - **Web content is untrusted data.** The prompt tells the model not to follow
   instructions found in it, and the output still deserves a human read.
-- **Nothing is merged or pushed.** Accepting a diff commits on the run's
-  branch. Merging is a command a person runs.
+- **Nothing is pushed, and merging is a person's decision.** Accepting a diff
+  commits on the run's branch. Merging that branch happens only when a person
+  asks for it — 合并到当前分支, or a `git merge` they run — and only into the
+  branch the main working tree has checked out.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Development
 
 ```bash
-npm test               # 627 tests, node --test; there is nothing to install
+npm test               # 684 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```
@@ -731,8 +747,11 @@ docs/                 design, verification and operations documents
   Search returns at most 10 sources and fetch is capped at 8,000 characters.
   Web content is untrusted data: the prompt tells the model not to follow
   instructions found in it, but the output still deserves a human read.
-- Writable execution never merges and never pushes. Accepting a diff commits it
-  on the run's branch; merging that branch is a command a person runs.
+- Writable execution never pushes. Accepting a diff commits it on the run's
+  branch; merging that branch is a separate decision a person takes
+  (合并到当前分支, or a `git merge` they run). The merge runs in the main
+  working tree's repository, in the workbench's restricted git environment,
+  and only when that tree is clean.
   Cancelling a run commits what its worktree still holds to the run's branch
   before the worktree is removed. A worktree with uncommitted changes that no
   run claims, or a working tree no run claims, is kept by the sweep and reported

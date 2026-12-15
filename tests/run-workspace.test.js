@@ -785,3 +785,73 @@ test('prepares for different repositories do not wait for each other', { skip },
     }
   })
 })
+
+test('merge brings a run branch into the checked-out branch, and only when nothing can be lost', { skip }, async () => {
+  await withWorkspace(async ({ repo, manager, raw }) => {
+    const command = `git -C ${repo} merge workbench/run_1`
+    const workspace = await manager.prepare({ repoRoot: repo, runId: 'run_1' })
+    await writeFile(join(workspace.path, 'a.txt'), 'two\n')
+    const first = await manager.commit({ repoRoot: repo, path: workspace.path, message: 'workbench: run 1' })
+    assert.match(first.sha, /^[0-9a-f]{40}$/)
+
+    // A tree with changes of its own is refused: a merge could overwrite them.
+    await writeFile(join(repo, 'keep.txt'), 'mine\n')
+    assert.deepEqual(await manager.merge({ repoRoot: repo, runId: 'run_1', title: 'A change' }), {
+      merged: false, reason: 'dirty', into: 'main', files: 1, branch: 'workbench/run_1', command,
+    })
+    await writeFile(join(repo, 'keep.txt'), 'keep\n')
+
+    // A detached HEAD names no branch to move, and a run with no branch has nothing to merge.
+    raw('checkout', '-q', '--detach', 'HEAD')
+    assert.equal((await manager.merge({ repoRoot: repo, runId: 'run_1' })).reason, 'detached')
+    raw('checkout', '-q', 'main')
+    assert.equal((await manager.merge({ repoRoot: repo, runId: 'run_9' })).reason, 'no_branch')
+
+    // The branch is a descendant of main: a fast-forward, and nothing else moves.
+    assert.deepEqual(await manager.merge({ repoRoot: repo, runId: 'run_1', title: 'A change' }), {
+      merged: true, into: 'main', strategy: 'fast-forward', sha: first.sha, branch: 'workbench/run_1', command,
+    })
+    assert.equal(raw('rev-parse', 'HEAD').out.trim(), first.sha)
+    assert.equal(await readFile(join(repo, 'a.txt'), 'utf8'), 'two\n')
+    assert.equal(raw('status', '--porcelain').out, '')
+    assert.equal((await manager.merge({ repoRoot: repo, runId: 'run_1' })).reason, 'already_merged')
+
+    // Main has moved on, in a file the next run did not touch: a merge commit.
+    const second = await manager.prepare({ repoRoot: repo, runId: 'run_2' })
+    await writeFile(join(second.path, 'b.txt'), 'new\n')
+    await manager.commit({ repoRoot: repo, path: second.path, message: 'workbench: run 2' })
+    await writeFile(join(repo, 'keep.txt'), 'keep, changed on main\n')
+    raw('add', '-A')
+    raw('commit', '-q', '--no-verify', '-m', 'on main')
+    const merged = await manager.merge({ repoRoot: repo, runId: 'run_2', title: 'A change' })
+    assert.equal(merged.merged, true)
+    assert.equal(merged.strategy, 'merge-commit')
+    assert.equal(raw('rev-parse', 'HEAD').out.trim(), merged.sha)
+    assert.equal(raw('rev-list', '--parents', '-n', '1', 'HEAD').out.trim().split(' ').length, 3)
+    assert.equal(raw('log', '-1', '--format=%s').out.trim(), 'workbench: merge A change (run run_2)')
+    assert.equal(await readFile(join(repo, 'b.txt'), 'utf8'), 'new\n')
+    assert.equal(await readFile(join(repo, 'keep.txt'), 'utf8'), 'keep, changed on main\n')
+
+    // A merge somebody started by hand is not interrupted.
+    const third = await manager.prepare({ repoRoot: repo, runId: 'run_3' })
+    await writeFile(join(third.path, 'a.txt'), 'three\n')
+    await manager.commit({ repoRoot: repo, path: third.path, message: 'workbench: run 3' })
+    await writeFile(join(repo, 'a.txt'), 'main\n')
+    raw('add', '-A')
+    raw('commit', '-q', '--no-verify', '-m', 'main edits a.txt')
+    assert.notEqual(raw('merge', 'workbench/run_3').code, 0, 'the two sides conflict')
+    assert.equal((await manager.merge({ repoRoot: repo, runId: 'run_2' })).reason, 'in_progress')
+    raw('merge', '--abort')
+
+    // A conflict is refused, and the tree is left exactly as it was.
+    const before = raw('rev-parse', 'HEAD').out.trim()
+    const conflict = await manager.merge({ repoRoot: repo, runId: 'run_3' })
+    assert.equal(conflict.merged, false)
+    assert.equal(conflict.reason, 'refused')
+    assert.equal(conflict.midMerge, false)
+    assert.match(conflict.detail, /conflict/i)
+    assert.equal(raw('rev-parse', 'HEAD').out.trim(), before)
+    assert.equal(raw('status', '--porcelain').out, '')
+    assert.equal(await readFile(join(repo, 'a.txt'), 'utf8'), 'main\n')
+  })
+})

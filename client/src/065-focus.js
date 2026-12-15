@@ -34,20 +34,6 @@
       const [reason, setReason] = React.useState('')
 
       const itemById = new Map((items ?? []).map((item) => [item.id, item]))
-      // The server sends the waiting summary for every task in the feed. A row
-      // says "还有 2 项验收标准待判定", not just "待审查", so a person can
-      // decide what to open without opening it first.
-      const waitingText = (item, fallback) => {
-        const waiting = item?.waiting
-        if (waiting !== null && waiting !== undefined && typeof waiting.summaryKey === 'string') {
-          return fmt(t(waiting.summaryKey), waiting.params ?? {})
-        }
-        if (item?.waitingReason !== null && item?.waitingReason !== undefined) {
-          const text = transitionReasonText(item.waitingReason, t)
-          if (text !== '') return text
-        }
-        return fallback
-      }
       const waitingMeta = (item) => {
         const since = item?.waitingSince ?? item?.updatedAt
         const base = since === undefined || since === null ? '' : elapsedAgo(since, t)
@@ -61,7 +47,6 @@
         approval,
         itemId: approval.workItemId,
         title: itemById.get(approval.workItemId)?.title ?? t('criterionGeneric'),
-        detail: approvalLabelText(approval, itemById.get(approval.workItemId)?.title, t),
         meta: expiryText(approval, t),
         expired: approvalExpired(approval),
         critical: !approvalExpired(approval) && approvalExpiringSoon(approval),
@@ -78,9 +63,7 @@
           item,
           itemId: item.id,
           title: item.title,
-          detail: waitingText(item, statusLabel(item.status, t)),
           meta: waitingMeta(item),
-          waiting: item.waiting,
           expired: false,
         }))
       const attention = (overview?.needsAttention ?? [])
@@ -91,9 +74,7 @@
           item,
           itemId: item.id,
           title: item.title,
-          detail: waitingText(item, statusLabel(item.status, t)),
           meta: waitingMeta(item),
-          waiting: item.waiting,
           expired: false,
         }))
       const reviews = (overview?.needsAttention ?? [])
@@ -104,13 +85,45 @@
           item,
           itemId: item.id,
           title: item.title,
-          detail: waitingText(item, t('reviewReady')),
           meta: waitingMeta(item),
-          waiting: item.waiting,
           overdue: item.waiting?.overdue === true,
           expired: false,
         }))
       const needs = [...decisions, ...approvals, ...reviews, ...attention]
+      // One task is one row. A task can be waiting on several things at once
+      // — two approvals, or a review with an approval still pending — and a
+      // row per entry made one task look like three and let its count triple.
+      // The task's place in the order is its earliest entry's, and that entry
+      // is the one the row acts on; everything else is counted in its line.
+      const taskNeeds = []
+      const taskNeedAt = new Map()
+      for (const entry of needs) {
+        const at = taskNeedAt.get(entry.itemId)
+        if (at === undefined) {
+          taskNeedAt.set(entry.itemId, taskNeeds.length)
+          taskNeeds.push({ ...entry, key: `task-${entry.itemId}`, entries: [entry] })
+        } else {
+          taskNeeds[at].entries.push(entry)
+        }
+      }
+      // The row's own line: where the task stands, and everything it waits
+      // on. A status is already one of the things a task can wait on, so it
+      // is not said twice.
+      const taskDetail = (task) => {
+        const status = task.item?.status ?? itemById.get(task.itemId)?.status
+        const counts = { decision: 0, approval: 0, review: 0, attention: 0 }
+        for (const entry of task.entries) counts[entry.kind] += 1
+        return [...new Set([
+          status ? statusLabel(status, t) : '',
+          counts.approval > 0 ? countLabel(counts.approval, 'inboxApproval', 'focusWaitingApprovals', t) : '',
+          counts.decision > 0 ? t('status_awaiting_input') : '',
+          counts.review > 0 ? t('status_awaiting_review') : '',
+          counts.attention > 0 ? t('notificationKind_attention') : '',
+        ].filter((part) => part !== ''))].join(' · ')
+      }
+      // A task sits in the queue of the entry it was first seen in, so the
+      // count strip, the section heading and the rows can never disagree.
+      const queue = (kind) => taskNeeds.filter((task) => task.kind === kind)
       const inMotion = overview?.active ?? []
       // Both links below open the full work list. On a first run that list is
       // empty, so the two sections would spend their only affordance pointing
@@ -121,7 +134,7 @@
         .filter((item) => item.status === 'completed')
         .sort((a, b) => String(b.completedAt ?? b.updatedAt).localeCompare(String(a.completedAt ?? a.updatedAt)))
         .slice(0, 4)
-      const pendingCount = needs.length
+      const pendingCount = taskNeeds.length
       // The overview carries only a summary; the full row (objective, context,
       // revision) comes from the work list, which is the same row the board has.
       const answeringItem = answering === null
@@ -204,7 +217,7 @@
               key: 'sev', className: 'wb-tag wb-tag-danger wb-row-tag',
             }, t('notificationSeverityCritical')) : null,
           ]),
-          h('span', { key: 'detail', className: 'wb-muted wb-small' }, entry.detail),
+          h('span', { key: 'detail', className: 'wb-muted wb-small' }, taskDetail(entry)),
         ]),
         // Time and action share one right-hand column: a timestamp floating
         // 600px away from its button reads as belonging to the row below.
@@ -372,7 +385,7 @@
               h('p', { key: 'p', className: 'wb-muted' }, t('inboxFocusLead')),
             ]),
           ]),
-          needs.length === 0
+          taskNeeds.length === 0
             ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'inbox-empty' }, t('inboxEmpty'))
             : h('div', { key: 'groups', className: 'wb-inbox-groups' }, [
               // Counts for every queue, including the empty ones: hiding a
@@ -381,10 +394,10 @@
               h('p', {
                 key: 'counts', className: 'wb-inbox-counts', 'data-testid': 'inbox-counts',
               }, [
-                ['inboxDecision', decisions.length],
-                ['inboxApproval', approvals.length],
-                ['inboxReview', reviews.length],
-                ['inboxAttention', attention.length],
+                ['inboxDecision', queue('decision').length],
+                ['inboxApproval', queue('approval').length],
+                ['inboxReview', queue('review').length],
+                ['inboxAttention', queue('attention').length],
               // Label first, then the count in the same pill every section
               // header uses. The strip used to read "0 需要你回答  0 审批  3
               // 审查" — number first, no pill, and the opposite order from the
@@ -400,14 +413,14 @@
               ]))),
               // Only groups with something in them: three empty headings would
               // make an empty inbox read as three separate failures.
-              decisions.length === 0 ? null : section(t('inboxDecision'), decisions.length, null,
-                decisions.map(row), t('inboxEmpty')),
-              approvals.length === 0 ? null : section(t('inboxApproval'), approvals.length, null,
-                approvals.map(row), t('inboxEmpty')),
-              reviews.length === 0 ? null : section(t('inboxReview'), reviews.length, null,
-                reviews.map(row), t('inboxEmpty')),
-              attention.length === 0 ? null : section(t('inboxAttention'), attention.length, null,
-                attention.map(row), t('inboxEmpty')),
+              queue('decision').length === 0 ? null : section(t('inboxDecision'), queue('decision').length, null,
+                queue('decision').map(row), t('inboxEmpty')),
+              queue('approval').length === 0 ? null : section(t('inboxApproval'), queue('approval').length, null,
+                queue('approval').map(row), t('inboxEmpty')),
+              queue('review').length === 0 ? null : section(t('inboxReview'), queue('review').length, null,
+                queue('review').map(row), t('inboxEmpty')),
+              queue('attention').length === 0 ? null : section(t('inboxAttention'), queue('attention').length, null,
+                queue('attention').map(row), t('inboxEmpty')),
             ]),
           answeringItem === null ? null : h(AnswerDialog, {
             key: 'answer',
@@ -495,7 +508,7 @@
             key: 'all', type: 'button', className: 'wb-link',
             'data-testid': 'focus-view-inbox', onClick: () => setMode('inbox'),
           }, t('viewAllNeeds')),
-          needs.slice(0, 5).map(row), t('needsYouEmpty')) : null,
+          taskNeeds.slice(0, 5).map(row), t('needsYouEmpty')) : null,
         hasHistory && hasAnyWork ? h('div', { key: 'columns', className: 'wb-columns wb-focus-columns' }, [
           section(t('inMotion'), inMotion.length,
             hasAnyWork ? h('button', {

@@ -241,7 +241,7 @@
       }, [nextDetailTicket])
 
       React.useEffect(() => { refresh() }, [refresh])
-      usePolling(loadAll, 10000, true, nextTicket)
+      const fullPollFailed = usePolling(loadAll, 10000, true, nextTicket)
 
       // The polls stand down while the tab is hidden; the first frame back
       // must not show state that is up to a poll old.
@@ -255,18 +255,18 @@
       // full refresh leaves 进行中/待审批 stale. This touches nothing but the
       // overview payload — no items/projects/settings reload, no
       // selection/tab/filter/scroll reset — and stays quiet while hidden.
-      usePolling(loadOverview, 2000, true, nextTicket)
+      const overviewPollFailed = usePolling(loadOverview, 2000, true, nextTicket)
 
       // Board/reviews poll: a card must move to its new column when the run
       // does, and an approval row must be able to name the task it belongs to
       // (titles come from this list, approvals from the 2 s overview poll).
       // Refreshes just the task list, and only while those tabs are open.
-      usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects', nextTicket)
+      const itemsPollFailed = usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects', nextTicket)
 
       // Team and Library are read models over workflow definitions and runtime
       // catalogs; they change only when a run does, so refresh with the tab.
       // The roster used to be fetched on *every* tab change, including the
-      // four tabs that never show it: a reader moving between 焦点 and 工作
+      // five tabs that never show it: a reader moving between 焦点 and 工作
       // paid for a roster read each time and got nothing for it.
       React.useEffect(() => {
         if (tab !== 'team') return undefined
@@ -370,12 +370,18 @@
       // Runs advance on the host (dispatcher + runtime) without any UI event, so
       // the selected task is polled: otherwise a pending approval, a stage
       // advance, or the end of a run never surfaces in the panel.
-      usePolling(async (guard) => {
+      const detailPollFailed = usePolling(async (guard) => {
         const id = selectedIdRef.current
         if (id === null || id === undefined) return null
         await loadDetail(id, guard)
         return null
       }, 2000, true, nextDetailTicket)
+
+      // A poll that failed is a host that stopped answering, not a quiet
+      // workspace. One line above the tabs says so while any of them holds
+      // it; the red banner stays what it was, the state of a read that did
+      // not load.
+      const connectionLost = fullPollFailed || overviewPollFailed || itemsPollFailed || detailPollFailed
 
       const act = React.useCallback(async (fn, message) => {
         setBusy(true)
@@ -404,7 +410,9 @@
             // top of the scrolling page, so a failure from the bottom of a
             // room was invisible, and the next poll cleared it. The header
             // notice stays on screen and keeps the raw cause in its tooltip.
-            showNotice(errorTitle(cause, t), 8000, null, {
+            // A timeout is the one failure the panel knows without the server:
+            // the request was abandoned, and the host may still be at work.
+            showNotice(cause?.code === 'TIMEOUT' ? t('actionTimedOut') : errorTitle(cause, t), 8000, null, {
               tone: 'error',
               detail: String(cause?.message ?? cause),
             })
@@ -412,6 +420,8 @@
           if (selectedId) await loadDetail(selectedId)
           return false
         } finally {
+          // Also on the path where the command never answered: `call` gives
+          // up on its own deadline, so the buttons cannot stay disabled.
           setBusy(false)
         }
       }, [refresh, loadDetail, selectedId, t, showNotice])
@@ -1119,6 +1129,10 @@
         }, liveError),
         header,
         banners.length === 0 ? null : h('div', { key: 'banners', className: 'wb-banners' }, banners),
+        connectionLost ? h('div', {
+          key: 'connection', className: 'wb-banner wb-banner-warn', role: 'status',
+          'data-testid': 'connection-banner',
+        }, t('connectionLost')) : null,
         tabBar,
         // `role` replaces the implicit role of the element it sits on, so
         // putting `role="tabpanel"` on <main> left the page with no main

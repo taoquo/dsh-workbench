@@ -1,5 +1,9 @@
 # Verification Record
 
+> **Status (2026-12-14):** delivered. The entries below are the runs of their
+> day and are kept as history; the current version, schema and test count are
+> in [RELEASE.md](RELEASE.md).
+>
 > **2026-12-06 update (refactor):** this checkout is at schema **v12**, and the
 > suite ran **540/540** after the refactor recorded in
 > [`REFACTOR_IMPLEMENTATION_PLAN.md`](REFACTOR_IMPLEMENTATION_PLAN.md); the

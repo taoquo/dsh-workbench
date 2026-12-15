@@ -25,7 +25,7 @@
     }
 
     // Every read the panel makes takes a ticket, and only the answer that still
-    // holds the newest ticket is written. Three polls and a manual refresh
+    // holds the newest ticket is written. Four polls and a manual refresh
     // write the same state at four different cadences, so without this a slow
     // response that lands after a newer one repaints the panel with the older
     // payload. The counter is a ref, so taking a ticket never re-renders.
@@ -51,13 +51,22 @@
     //
     // `nextTicket` lets a caller share its own sequence with the poll, so a
     // tick and that caller's manual refresh can never overwrite each other.
+    //
+    // The hook answers whether its last tick failed. A rejection used to be
+    // swallowed, which made a lost connection look exactly like a quiet
+    // workspace; the page shows one status line while any poll holds it.
     function usePolling(task, intervalMs, enabled = true, nextTicket = null) {
       const ownTicket = useRequestSeq()
       const takeTicket = nextTicket ?? ownTicket
+      const [failed, setFailed] = React.useState(false)
       const taskRef = React.useRef(task)
       taskRef.current = task
       React.useEffect(() => {
-        if (!enabled) return undefined
+        // A poll that is not running has no last tick to report.
+        if (!enabled) {
+          setFailed(false)
+          return undefined
+        }
         let live = true
         // A tick whose answer has not arrived is not asked again. On a slow
         // host the requests used to pile up, one per interval, each holding
@@ -77,13 +86,21 @@
               // The ticket is checked here as well as inside the writer, so a
               // task that forgets to check cannot paint a stale payload.
               if (live && guard.isCurrent() && typeof write === 'function') write()
+              // An answer, even one too old to paint, means the host is
+              // answering again.
+              if (live) setFailed(false)
             })
-            .catch(() => { /* a failed poll keeps what the panel already shows */ })
+            .catch(() => {
+              // A failed poll keeps what the panel already shows, and now
+              // says that it failed.
+              if (live) setFailed(true)
+            })
             .finally(() => { if (pendingSince === startedAt) pendingSince = null })
         }
         const timer = setInterval(tick, intervalMs)
         return () => { live = false; clearInterval(timer) }
       }, [intervalMs, enabled, takeTicket])
+      return failed
     }
 
     // One dialog contract for the whole panel: Tab cycles inside the layer,

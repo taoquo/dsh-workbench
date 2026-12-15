@@ -187,6 +187,10 @@
 
     function ChangeRequestDialog({ item, artifact, t, busy, act, onClose }) {
       const [note, setNote] = React.useState('')
+      // Sending work back and starting again are one decision, so the second
+      // half is asked here instead of costing a second trip to the run panel.
+      // On by default: a sent-back task is in progress and should be moving.
+      const [rerun, setRerun] = React.useState(true)
       // The open comments on the artifact go to the executor with this note;
       // saying how many there are keeps "sent back" from looking like the note
       // is the whole message.
@@ -280,6 +284,19 @@
           openComments > 0 ? h('p', {
             key: 'comments', className: 'wb-muted wb-small', 'data-testid': 'change-dialog-comments',
           }, fmt(t('diffCommentsWillSend'), { n: String(openComments) })) : null,
+          h('label', { key: 'rerun', className: 'wb-field wb-field-inline' }, [
+            h('input', {
+              key: 'toggle',
+              type: 'checkbox',
+              'data-testid': 'change-rerun',
+              checked: rerun,
+              onChange: (event) => setRerun(event.target.checked),
+            }),
+            h('span', { key: 'label' }, t('changeRerunLabel')),
+          ]),
+          h('p', {
+            key: 'rerun-hint', className: 'wb-muted wb-small', 'data-testid': 'change-rerun-hint',
+          }, t('changeRerunHint')),
           h('div', { key: 'actions', className: 'wb-modal-actions' }, [
             h('button', { key: 'cancel', type: 'button', className: 'wb-btn', onClick: onClose }, t('cancel')),
             h('button', {
@@ -292,7 +309,10 @@
                   expectedRevision: item.revision,
                   note: note.trim(),
                   artifactId: artifact?.id,
-                }), t('deliverableChangesSent'))) onClose()
+                  rerun,
+                }), (result) => (result?.rerunQueued === true
+                  ? t('deliverableChangesSentRerun')
+                  : t('deliverableChangesSent')))) onClose()
               },
             }, t('confirm')),
           ]),

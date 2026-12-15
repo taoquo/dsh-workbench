@@ -3,6 +3,43 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.2 — 2026-12-14
+
+### Added
+
+- **Review rounds.** Every review decision is recorded as a round (schema
+  v14): what was decided, by whom, when, and which run's work was judged.
+  交付物 lists them in order.
+- **Send back and run again.** The 退回 dialog has a 退回后立即重跑 checkbox,
+  on by default: the next run is queued in the same decision.
+- **Merge an accepted run.** A committed run whose change set is accepted
+  has a 合并到当前分支 button. It merges the run's branch into the branch
+  checked out in the main working tree when that tree is clean and git can
+  do it without a conflict; otherwise nothing is merged, the row says why,
+  and the `git merge` command stays. Accepting is still not merging, and
+  nothing is pushed.
+- **Document tasks write files.** A `document` task drafts its file in a
+  worktree of its own (`docs/<title>.md` unless the task names a path) and
+  is reviewed as a diff. `research` and `investigation` stay read-only.
+- **Connection and timeout feedback.** A poll that fails shows 连接中断，重试中…
+  above the tabs. A request that passes its deadline — 30 s, or 5 min for
+  backup, restore and the integrity check — is abandoned, the buttons are
+  handed back and 操作超时，请重试 is shown.
+
+### Changed
+
+- Sending a delivery back is a person's decision, like accepting: an agent
+  cannot request changes on a reviewer's behalf.
+- The Focus inbox lists one row per task, with what the task is waiting on
+  counted in its line, and 待处理 counts tasks.
+- A large change set is drawn in pieces: 50 files at first, 500 lines per
+  file before 显示全部, and a change set the panel cannot read is a sentence
+  rather than raw JSON.
+- The loopback check reads the peer address as well as the `Host` header.
+- The auto review hint says suggestions are applied by a person; they never
+  apply on their own.
+- Dead code is removed and the numbers in the docs match the tests again.
+
 ## 0.2.1 — 2026-12-14
 
 ### Added

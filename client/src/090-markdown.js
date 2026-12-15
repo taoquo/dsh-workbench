@@ -216,5 +216,8 @@
     }
 
     /** How many lines of one file the diff shows before it offers to show the rest. */
-    const DIFF_LINES_SHOWN = 2000
+    const DIFF_LINES_SHOWN = 500
+
+    /** How many files the diff shows before it offers to load the next page. */
+    const DIFF_FILES_SHOWN = 50
 

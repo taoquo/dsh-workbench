@@ -11,7 +11,14 @@
       const [draft, setDraft] = React.useState(null)
       const [draftText, setDraftText] = React.useState('')
       const [expanded, setExpanded] = React.useState(() => new Set())
+      // A change set of thousands of files is drawn a page at a time: every
+      // file is a table of its own, and building them all before the first
+      // paint is what made a large run's review look like a hung panel.
+      const [filesShown, setFilesShown] = React.useState(DIFF_FILES_SHOWN)
       const rootRef = React.useRef(null)
+      // The dialog keeps this component when another deliverable is previewed,
+      // so a new document starts at its first page again.
+      React.useEffect(() => { setFilesShown(DIFF_FILES_SHOWN) }, [document])
 
       const loadComments = React.useCallback(() => {
         let live = true
@@ -219,8 +226,10 @@
       }
 
       const files = Array.isArray(document.files) ? document.files : []
+      const shownFiles = files.slice(0, filesShown)
+      const filesLeft = files.length - shownFiles.length
       const fileList = h('nav', { key: 'files', className: 'wb-diff-files', 'aria-label': t('diffFiles') },
-        files.map((file, index) => h('button', {
+        shownFiles.map((file, index) => h('button', {
           key: file.path,
           type: 'button',
           className: 'wb-diff-file-link',
@@ -252,14 +261,27 @@
             fmt(t('diffOpenComments'), { n: String(openCount) })) : null,
           closed ? h('span', { key: 'closed', className: 'wb-muted wb-small' }, t('diffReadOnly')) : null,
         ]),
-        document.truncated === true ? h('p', { key: 'truncated', className: 'wb-run-note' },
-          fmt(t('diffTruncated'), { n: String(files.length) })) : null,
+        document.truncated === true ? h('p', {
+          key: 'truncated', className: 'wb-run-note', 'data-testid': 'diff-truncated',
+        }, t('diffTruncated')) : null,
         loadError !== null ? h('p', { key: 'error', className: 'wb-error-text' }, errorTitle(loadError, t)) : null,
         files.length === 0
           ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'diff-empty' }, t('diffEmpty'))
           : h('div', { key: 'body', className: 'wb-diff-body' }, [
             fileList,
-            h('div', { key: 'content', className: 'wb-diff-content' }, files.map(fileNode)),
+            h('div', { key: 'content', className: 'wb-diff-content' }, [
+              ...shownFiles.map(fileNode),
+              filesLeft === 0 ? null : h('button', {
+                key: 'more-files',
+                type: 'button',
+                className: 'wb-btn wb-btn-small',
+                'data-testid': 'diff-more-files',
+                onClick: () => setFilesShown((count) => count + DIFF_FILES_SHOWN),
+              }, fmt(t('diffMoreFiles'), {
+                n: String(Math.min(DIFF_FILES_SHOWN, filesLeft)),
+                total: String(files.length),
+              })),
+            ]),
           ]),
         closed || comments.length > 0 || files.length === 0 ? null : h('p', {
           key: 'hint', className: 'wb-muted wb-small',

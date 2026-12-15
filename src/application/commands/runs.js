@@ -322,6 +322,42 @@ export function createRunCommands(ctx) {
       return ctx.runs.retryWorkspaceCommit({ runId: id }, actorOf(actor))
     },
 
+    /**
+     * Bring an accepted run's branch into the branch checked out in the main
+     * working tree. Accepting is not merging: this is the separate step, taken
+     * by a person, and only when nothing can be lost — a clean tree, a branch
+     * checked out, and a fast-forward or a merge git can make without a
+     * conflict. Anything else is answered with the command to run by hand.
+     * Nothing is pushed, here or anywhere else.
+     */
+    mergeRun: command({ tx: false, human: 'merging a run into the current branch' }, async (input = {}, actor, { event }) => {
+      const id = requireId(input.runId, 'runId')
+      const run = ro.getRun(id)
+      if (run === null) notFound('workflow run', id)
+      const workspace = ro.getRunWorkspace(id)
+      // `removed` is a worktree that was cleaned up after its commit; the
+      // branch it left behind is still there to merge.
+      if (workspace === null || !['committed', 'removed'].includes(workspace.status)) {
+        conflict('this run\'s changes are not on its branch yet', { runId: id, status: workspace?.status ?? null })
+      }
+      // Only an accepted change set is merged: a run sent back for changes is not.
+      const diff = ro.getRunArtifact(id, 'diff.json')
+      if (diff === null || diff.reviewStatus !== 'accepted') {
+        conflict('only an accepted change set can be merged', { runId: id, reviewStatus: diff?.reviewStatus ?? null })
+      }
+      if (workspaces === null || typeof workspaces.merge !== 'function') {
+        conflict('this installation cannot merge a branch: it has no workspace manager', { runId: id })
+      }
+      const item = load(run.workItemId)
+      const result = await workspaces.merge({ repoRoot: workspace.repoRoot, runId: id, title: item.title })
+      if (result.merged) {
+        event('run.merged', {
+          runId: id, branch: result.branch, into: result.into, strategy: result.strategy, sha: result.sha,
+        }, { aggregateId: run.workItemId })
+      }
+      return result
+    }),
+
     /** Where one run worked, and what became of its worktree. Null when it never needed one. */
     runWorkspace({ runId } = {}) {
       const id = requireId(runId, 'runId')

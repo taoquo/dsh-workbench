@@ -13,7 +13,9 @@ import { minimalEnv, runScript } from './scripts.js'
  * thing an agent writes to, and accepting a run means committing to that
  * branch, not merging anything. This module owns the worktree — create it,
  * run the setup script in it, summarize and diff what changed, commit, remove
- * it — and knows nothing about runs, tasks or the database.
+ * it — and, when a person asks for it afterwards, merge the run's branch into
+ * the branch checked out in the main working tree. It knows nothing about
+ * runs, tasks or the database.
  *
  * Everything that touches one repository takes its turn in a FIFO keyed by
  * where that repository really is, because git refuses to check a branch out
@@ -217,6 +219,29 @@ export function createWorkspaceManager({
         throw gitFailure(error, `committing in ${path} failed`)
       }
       return result.sha === null ? { sha: null, reason: 'no_changes' } : { sha: result.sha, message }
+    })
+  }
+
+  /**
+   * Merge a run's branch into the branch checked out in the main working tree.
+   * Accepting a run commits to its branch; this is the separate step that
+   * brings that commit into the user's checkout, and it only happens when git
+   * can do it without touching anything else (see `git.mergeBranch`).
+   */
+  async function merge({ repoRoot, runId, title } = {}) {
+    const id = assertRunId(runId)
+    const branch = branchFor(id)
+    const label = typeof title === 'string' && title.trim() !== '' ? title.trim() : id
+    return inRepository(repoRoot, async () => {
+      try {
+        const result = await git.mergeBranch(repoRoot, {
+          branch,
+          message: `workbench: merge ${label} (run ${id})`,
+        })
+        return { ...result, branch, command: `git -C ${repoRoot} merge ${branch}` }
+      } catch (error) {
+        throw gitFailure(error, `merging ${branch} into ${repoRoot} failed`)
+      }
     })
   }
 
@@ -440,6 +465,7 @@ export function createWorkspaceManager({
     baseFor: (input) => operation('baseFor', () => baseFor(input)),
     prepare: (input) => operation('prepare', () => prepare(input)),
     commit: (input) => operation('commit', () => commit(input)),
+    merge: (input) => operation('merge', () => merge(input)),
     cleanup: (input) => operation('cleanup', () => cleanup(input)),
     summarize: (path) => operation('summarize', () => summarize(path)),
     diff: (input) => operation('diff', () => diff(input)),

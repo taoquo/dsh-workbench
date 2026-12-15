@@ -495,8 +495,8 @@
       ])
     }
 
-    // Product board columns. The status machine still has nine states; a column
+    // Product board columns. The status machine still has ten states; a column
     // groups the ones that answer the same user question so the board reads as
-    // five decisions instead of nine bookkeeping buckets.
+    // five decisions instead of ten bookkeeping buckets.
     // One autonomy scale, one set of words: the composer, the edit dialog and
     // both policy selects name the same three levels the same way.
