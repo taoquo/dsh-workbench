@@ -320,7 +320,7 @@ test('the method library returns every playbook with its references', () => {
 
     // An unreferenced playbook is a library entry, not a dangling file.
     const library = catalogue.filter((entry) => entry.referencedBy.length === 0).map((entry) => entry.id)
-    for (const id of ['acceptance-criteria', 'clarify-request', 'close-out-retrospective',
+    for (const id of ['clarify-request', 'close-out-retrospective',
       'handle-blocked-work', 'refactor-safely', 'resume-tracked-work', 'scope-negotiation',
       'spike-prototype']) {
       assert.ok(library.includes(id), `${id} is not reachable as a library playbook`)

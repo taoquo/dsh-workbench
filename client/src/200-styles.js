@@ -917,6 +917,18 @@
       .wb-settings-fields { display:grid; grid-template-columns:repeat(2, minmax(0,1fr));
         align-items:start; gap:12px 16px; margin-top:10px; max-width:520px; }
       .wb-settings-fields .wb-field { min-width:0; }
+      /* The restore button rides at the end of each backup row; the row is an
+         inline list item, so a small gap is all it needs. */
+      .wb-backup-restore { margin-left:8px; }
+      .wb-field-action { margin-top:0; align-self:end; }
+      /* The store-unavailable panel is wider than the other error panels: it
+         carries the list of backups and their restore buttons. */
+      .wb-recovery { max-width:680px; }
+      .wb-recovery .wb-backups { margin-top:14px; }
+      .wb-recovery .wb-backups h3 { margin:0 0 4px; font-weight:600; }
+      .wb-recovery .wb-list li { display:flex; align-items:center; flex-wrap:wrap; gap:2px 0; }
+      .wb-recovery .wb-list .wb-backup-restore { margin-left:auto; }
+      .wb-recovery .wb-recovery-result { margin-top:10px; }
       .wb-field { display:flex; flex-direction:column; gap:4px; font-size:12px;
         color:var(--wb-ink-soft); }
       /* A field that carries its own note: the note belongs to the control

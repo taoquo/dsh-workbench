@@ -69,7 +69,7 @@ test('a backup is a complete, readable database', () => {
 
     const settings = service.settings()
     assert.equal(settings.runtime.selected, 'local')
-    assert.equal(settings.workflows, 6)
+    assert.equal(settings.workflows, 7)
     assert.equal(settings.stats.workItems, 1)
   } finally {
     try { db.close() } catch { /* noop */ }

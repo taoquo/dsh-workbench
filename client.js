@@ -601,6 +601,13 @@ window.__ModuleLoader__.load({
       backupFiles: '含 {count} 个文件（{size}）',
       backupFilesNone: '只有数据库',
       backupFilesFailed: '文件未能一并备份',
+      restoreButton: '恢复此备份',
+      restoreConfirmTitle: '从此备份恢复？',
+      restoreConfirmBody: '「{name}」（{time}）不会立刻替换当前库：它会被暂存，下次启动宿主时，当前库先被移到旁边，再由这份备份取代；当前库也会先自动备份一份。',
+      restoreConfirmAction: '暂存恢复',
+      restoreStaged: '已暂存恢复「{name}」，重启宿主后生效。当前库已自动备份为 {safetyBackup}，可以用它撤销这次恢复。',
+      restoreStagedNoSafety: '已暂存恢复「{name}」，重启宿主后生效。',
+      restoreFailed: '无法恢复这个备份：{message}',
       standbyBanner: '另一个工作台进程正在使用这个存储。这个页面只能查看，不能修改；等对方退出后刷新即可。',
       simulatorBanner: '当前执行阶段的是本地模拟器：它不会真的运行，产出是固定模板。要用真实模型，请在插件配置里设 runtime: dsh。',
       conflictLeaseHeld: '另一个工作台进程正在使用这个存储，这个页面不能修改',
@@ -761,6 +768,7 @@ window.__ModuleLoader__.load({
       workflow_bug_fix: '缺陷修复',
       workflow_document: '文档',
       workflow_shipping: '发布',
+      workflow_review: '评审',
       route_keyword_ship: '关键词「发布」',
       route_keyword_announce: '关键词「公告」',
       route_keyword_document: '关键词「文档」',
@@ -1079,6 +1087,30 @@ window.__ModuleLoader__.load({
       mountsHint: '任务目录之外的只读范围，每行一个绝对路径；写仍只发生在主工作区。',
       workspacePolicy: '工作区与权限',
       workspacePolicyHint: '这里决定阶段能读哪些目录、能否联网，以及新任务默认的自主度和自主度上限。任务只能追加只读挂载，不能放宽这里。',
+      workspaceRootField: '工作区根目录',
+      workspaceRootHint: '当前根目录：{root}。只接受已存在的 git 仓库根目录；有未结束的运行或 worktree 有未提交改动时不能更改。',
+      workspaceRootChange: '更改根目录',
+      workspaceRootChanging: '更改中…',
+      workspaceRootConfirmTitle: '把工作区指向这个仓库？',
+      workspaceRootConfirmBody: '工作区根目录将改为 {path}。之后新开始的运行和 worktree 都以它为准；可写执行如果原本对该根目录开启，会跟着移到新路径。',
+      workspaceRootConfirmAction: '确认更改',
+      workspaceRootSaved: '工作区根目录已改为 {root}',
+      workspaceRootUnchanged: '工作区根目录没有变化',
+      workspaceRootRequired: '请输入一个目录路径。',
+      workspaceRootNotAbsolute: '路径必须是绝对路径，或以 ~ 开头。',
+      workspaceRootNotDirectory: '这个路径不存在，或者不是目录。',
+      workspaceRootNotRepo: '这个目录不是 git 仓库的根目录。',
+      workspaceRootNoCommits: '这个仓库还没有任何提交。',
+      workspaceRootGitUnavailable: '这个部署里无法运行 git。',
+      workspaceRootUnfinishedRuns: '还有 {count} 个运行没有结束，先完成或取消它们。',
+      workspaceRootDirtyWorktrees: '还有 {count} 个 worktree 有未提交的改动，先提交或清理它们。',
+      recoveryTitle: '工作台存储无法打开',
+      recoveryBody: '当前库没有通过完整性检查（{result}），所以什么都读不出来。可以从一份备份恢复：恢复只是暂存，重启宿主后才生效。',
+      recoveryBackupsTitle: '可用的备份（最新在前）',
+      recoveryBackupsLoading: '正在读取备份…',
+      recoveryBackupsFailed: '读取备份列表失败：{message}',
+      recoveryNoBackups: '没有找到可用的备份。把一份备份放进工作台的 backups 目录后重新加载页面。',
+      recoveryRestartHint: '现在重启宿主，下次启动时当前库会被移开，由这份备份取代。',
       policyReadRoots: '可读目录',
       policyWriteRoots: '可写目录',
       policyNetwork: '联网',
@@ -1328,6 +1360,8 @@ window.__ModuleLoader__.load({
       // Labels for events and system roles that used to fall through to a raw
       // identifier or "未知事件". Everything a person can see says what happened.
       event_workspace_policy_updated: '工作区策略已更新',
+      event_workspace_root_changed: '工作区根目录已改为 {root}',
+      event_workspace_restore_staged: '已暂存从 {name} 恢复',
       event_work_item_reopened: '已撤销完成，回到待审查',
       event_work_item_review_overdue: '等待审查已超过 {hours} 小时',
       event_work_item_auto_reviewed: '自动审查给出了 {count} 条建议',
@@ -1948,6 +1982,13 @@ window.__ModuleLoader__.load({
       backupFiles: '{count} files ({size})',
       backupFilesNone: 'database only',
       backupFilesFailed: 'files could not be included',
+      restoreButton: 'Restore this backup',
+      restoreConfirmTitle: 'Restore from this backup?',
+      restoreConfirmBody: '"{name}" ({time}) does not replace the running store now: it is staged and takes the store\'s place the next time the host starts, after the current store is backed up automatically.',
+      restoreConfirmAction: 'Stage restore',
+      restoreStaged: 'Restore staged from "{name}"; it takes effect when the host restarts. The current store was backed up as {safetyBackup}, which can undo it.',
+      restoreStagedNoSafety: 'Restore staged from "{name}"; it takes effect when the host restarts.',
+      restoreFailed: 'Could not restore this backup: {message}',
       standbyBanner: 'Another workbench process is using this store. This page can only read; refresh once that process has exited.',
       simulatorBanner: 'Stages are running on the local simulator: nothing is really executed and the output is a fixed template. Set runtime: dsh in the plugin config to use a real model.',
       conflictLeaseHeld: 'Another workbench process is using this store, so this page cannot change anything',
@@ -2114,6 +2155,7 @@ window.__ModuleLoader__.load({
       workflow_bug_fix: 'Bug fix',
       workflow_document: 'Document',
       workflow_shipping: 'Shipping',
+      workflow_review: 'Review',
       route_keyword_ship: 'Keyword: ship',
       route_keyword_announce: 'Keyword: announce',
       route_keyword_document: 'Keyword: document',
@@ -2427,6 +2469,30 @@ window.__ModuleLoader__.load({
       mountsHint: 'Readable directories outside the task workspace, one absolute path per line. Writes still happen only in the main workspace.',
       workspacePolicy: 'Workspace and permissions',
       workspacePolicyHint: 'This decides which directories a stage may read, whether it may use the network, and the default autonomy for new tasks plus its ceiling. A task can only add read-only mounts; it cannot widen these.',
+      workspaceRootField: 'Workspace root',
+      workspaceRootHint: 'Current root: {root}. Only an existing git repository root is accepted, and nothing may be in flight: an unfinished run or a worktree with uncommitted changes blocks the change.',
+      workspaceRootChange: 'Change root',
+      workspaceRootChanging: 'Changing…',
+      workspaceRootConfirmTitle: 'Point the workspace at this repository?',
+      workspaceRootConfirmBody: 'The workspace root will change to {path}. New runs and worktrees use it from then on; if writable execution was on for the old root, the switch moves with it.',
+      workspaceRootConfirmAction: 'Change root',
+      workspaceRootSaved: 'Workspace root changed to {root}',
+      workspaceRootUnchanged: 'The workspace root did not change',
+      workspaceRootRequired: 'Enter a directory path.',
+      workspaceRootNotAbsolute: 'The path must be absolute (or start with ~).',
+      workspaceRootNotDirectory: 'That path does not exist or is not a directory.',
+      workspaceRootNotRepo: 'That directory is not the root of a git repository.',
+      workspaceRootNoCommits: 'That repository has no commit yet.',
+      workspaceRootGitUnavailable: 'git cannot run in this deployment.',
+      workspaceRootUnfinishedRuns: '{count} run(s) have not finished; finish or cancel them first.',
+      workspaceRootDirtyWorktrees: '{count} worktree(s) have uncommitted changes; commit or clean them first.',
+      recoveryTitle: 'The workbench store could not be opened',
+      recoveryBody: 'The current store failed its integrity check ({result}), so nothing can be read. A backup can be restored from here: the restore is staged and takes effect after the host restarts.',
+      recoveryBackupsTitle: 'Available backups (newest first)',
+      recoveryBackupsLoading: 'Reading backups…',
+      recoveryBackupsFailed: 'Could not list backups: {message}',
+      recoveryNoBackups: 'No usable backup was found. Put a backup into the workbench backups directory and reload the page.',
+      recoveryRestartHint: 'Restart the host now: on the next start the current store is moved aside and this backup takes its place.',
       policyReadRoots: 'Readable directories',
       policyWriteRoots: 'Writable directories',
       policyNetwork: 'Network',
@@ -2670,6 +2736,8 @@ window.__ModuleLoader__.load({
       'wakeupWhen_review-overdue': 'a task has been awaiting review for 48 hours',
 
       event_workspace_policy_updated: 'Workspace policy updated',
+      event_workspace_root_changed: 'Workspace root changed to {root}',
+      event_workspace_restore_staged: 'Restore staged from {name}',
       event_work_item_reopened: 'Completion undone; back to review',
       event_work_item_review_overdue: 'Waiting for review for over {hours} h',
       event_work_item_auto_reviewed: 'Automatic review suggested {count} verdict(s)',
@@ -2952,6 +3020,7 @@ window.__ModuleLoader__.load({
       cancelRun: (body) => call('/commands/cancel-run', body),
       decideApproval: (body) => call('/commands/decide-approval', body),
       backup: () => call('/commands/backup', {}),
+      restore: (body) => call('/commands/restore', body),
       dispatch: (body) => call('/commands/dispatch', body),
       retryOutbox: (body) => call('/commands/retry-outbox', body),
       updateProject: (body) => call('/commands/update-project', body),
@@ -2959,6 +3028,7 @@ window.__ModuleLoader__.load({
       removeDependency: (body) => call('/commands/remove-dependency', body),
       updateDependency: (body) => call('/commands/update-dependency', body),
       updateWorkspacePolicy: (body) => call('/commands/update-workspace-policy', body),
+      setWorkspaceRoot: (body) => call('/commands/set-workspace-root', body),
       reorder: (body) => call('/commands/reorder-work', body),
       previewPlan: (body) => call('/commands/preview-plan', body),
       applyPlan: (body) => call('/commands/apply-plan', body),
@@ -3559,6 +3629,50 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** What a refused request said, in the server's own words when it gave
+     *  any; the panel's generic title when it only carries a code. */
+    function causeText(error, t = localeRef) {
+      const message = error?.message
+      return typeof message === 'string' && message !== '' ? message : errorTitle(error, t)
+    }
+
+    /**
+     * What a staged restore answers. A restore never touches the running
+     * store; the text says which backup was staged and, when the server made
+     * one, which copy of the current store can undo it.
+     */
+    function restoreStagedText(result, t = localeRef) {
+      const name = typeof result?.name === 'string' ? result.name : ''
+      if (typeof result?.safetyBackup === 'string' && result.safetyBackup !== '') {
+        return fmt(t('restoreStaged'), { name, safetyBackup: result.safetyBackup })
+      }
+      return fmt(t('restoreStagedNoSafety'), { name })
+    }
+
+    /**
+     * Why changing the workspace root was refused, from the details the
+     * server sends: the shape of the path, or what is still in flight in the
+     * old repository. Anything else keeps the generic title.
+     */
+    function workspaceRootOutcome(error, t = localeRef) {
+      const reason = error?.details?.reason ?? null
+      if (error?.code === 'VALIDATION') {
+        if (reason === 'required') return t('workspaceRootRequired')
+        if (reason === 'not_absolute') return t('workspaceRootNotAbsolute')
+        if (reason === 'not_a_directory') return t('workspaceRootNotDirectory')
+        if (reason === 'not_a_repo') return t('workspaceRootNotRepo')
+        if (reason === 'no_commits') return t('workspaceRootNoCommits')
+        if (reason === 'git_unavailable') return t('workspaceRootGitUnavailable')
+      }
+      if (error?.code === 'CONFLICT' && reason === 'unfinished_runs') {
+        return fmt(t('workspaceRootUnfinishedRuns'), { count: Number(error.details?.runs?.length ?? 0) })
+      }
+      if (error?.code === 'CONFLICT' && reason === 'dirty_worktrees') {
+        return fmt(t('workspaceRootDirtyWorktrees'), { count: Number(error.details?.worktrees?.length ?? 0) })
+      }
+      return errorTitle(error, t)
+    }
+
     function actionLabel(type, t = localeRef) {
       return type ? dictLabel(`action_${type}`, type, t) : ''
     }
@@ -4032,6 +4146,14 @@ window.__ModuleLoader__.load({
           return t('event_workspace_backed_up')
         case 'workspace.policy_updated':
           return t('event_workspace_policy_updated')
+        case 'workspace.root_changed':
+          return text('event_workspace_root_changed',
+            `workspace root changed to ${payload.rootPath ?? ''}`,
+            { root: payload.rootPath ?? '' }, t)
+        case 'workspace.restore_staged':
+          return text('event_workspace_restore_staged',
+            `restore staged from ${payload.name ?? ''}`,
+            { name: payload.name ?? '' }, t)
         case 'work_item.reopened':
           return text('event_work_item_reopened', 'completion undone; back to review', {}, t)
         case 'work_item.review_overdue':
@@ -6043,7 +6165,14 @@ window.__ModuleLoader__.load({
         // host never admitted this page: then the only fix is to reopen the
         // panel from the address the host printed, and saying so is the whole
         // difference between a dead panel and a fixable one.
-        body = isAuthError(error) || isTokenError(error) || error.code === 'UNAVAILABLE'
+        body = error?.code === 'STORE_UNAVAILABLE'
+          ? h(StoreRecovery, {
+            key: 'store-recovery',
+            error,
+            t,
+            onRetry: () => { setError(null); refresh() },
+          })
+          : isAuthError(error) || isTokenError(error) || error.code === 'UNAVAILABLE'
           ? h('div', {
             className: 'wb-error-panel',
             'data-testid': isAuthError(error) ? 'panel-auth' : 'panel-token',
@@ -6503,6 +6632,121 @@ window.__ModuleLoader__.load({
     // `apply` rebinds this to the live translate function. Components call it
     // directly, so a locale switch is reflected without prop drilling and
     // without a provider that the page itself would sit outside of.
+    /**
+     * The store could not be opened, so the page has nothing to draw but this
+     * panel. The host stays up in recovery mode for exactly three reads and one
+     * command (health, integrity, backups, restore), so the panel asks what is
+     * wrong, lists the backups on disk and lets a person stage one for the
+     * next start of the host. A restore is never immediate: the answer says so
+     * and the page asks for a restart instead of pretending to recover itself.
+     */
+    function StoreRecovery({ error, t, onRetry }) {
+      const [backups, setBackups] = React.useState(null)
+      const [loadError, setLoadError] = React.useState(null)
+      const [tick, setTick] = React.useState(0)
+      const [target, setTarget] = React.useState(null)
+      const [busy, setBusy] = React.useState(false)
+      const [result, setResult] = React.useState(null)
+      const [restoreError, setRestoreError] = React.useState(null)
+
+      React.useEffect(() => {
+        let alive = true
+        setLoadError(null)
+        queries.backups()
+          .then((list) => { if (alive) setBackups(Array.isArray(list) ? list : []) })
+          .catch((cause) => {
+            if (!alive) return
+            setBackups([])
+            setLoadError(cause)
+          })
+        return () => { alive = false }
+      }, [tick])
+
+      const runRestore = async (entry) => {
+        setBusy(true)
+        setRestoreError(null)
+        setResult(null)
+        try {
+          const answer = await commands.restore({ name: entry.name })
+          setResult({ name: entry.name, answer })
+          setTick((value) => value + 1)
+        } catch (cause) {
+          setRestoreError(cause)
+        } finally {
+          setBusy(false)
+          setTarget(null)
+        }
+      }
+
+      const detail = error?.details?.result ?? error?.message ?? ''
+
+      return h('div', {
+        className: 'wb-error-panel wb-recovery', 'data-testid': 'store-recovery',
+      }, [
+        h('h2', { key: 'title' }, t('recoveryTitle')),
+        h('p', { key: 'body' }, fmt(t('recoveryBody'), { result: String(detail) })),
+        result === null ? null : h('div', { key: 'result', className: 'wb-recovery-result' }, [
+          h('p', {
+            key: 'text', className: 'wb-result wb-muted', 'data-testid': 'recovery-result', role: 'status',
+            title: result.name,
+          }, restoreStagedText(result.answer, t)),
+          h('p', { key: 'restart', className: 'wb-small', 'data-testid': 'recovery-restart-hint' }, t('recoveryRestartHint')),
+        ]),
+        restoreError === null ? null : h('p', {
+          key: 'restore-error', className: 'wb-result wb-error-text', 'data-testid': 'recovery-error', role: 'alert',
+          title: String(restoreError?.message ?? restoreError),
+        }, fmt(t('restoreFailed'), { message: causeText(restoreError, t) })),
+        h('div', { key: 'backups', className: 'wb-backups', 'data-testid': 'recovery-backups' }, [
+          h('h3', { key: 'title', className: 'wb-small wb-muted' }, t('recoveryBackupsTitle')),
+          backups === null
+            ? h('p', { key: 'loading', className: 'wb-muted wb-small' }, t('recoveryBackupsLoading'))
+            : loadError !== null
+              ? h('p', {
+                key: 'error', className: 'wb-small wb-error-text', 'data-testid': 'recovery-backups-error',
+                title: String(loadError?.message ?? loadError),
+              }, fmt(t('recoveryBackupsFailed'), { message: causeText(loadError, t) }))
+              : backups.length === 0
+                ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('recoveryNoBackups'))
+                : h('ul', { key: 'list', className: 'wb-list wb-small' }, backups.slice(0, 10).map((entry) => h('li', {
+                  key: entry.name, 'data-testid': `recovery-backup-${entry.name}`, 'data-kind': entry.kind,
+                }, [
+                  h('span', { key: 'time' }, shortTime(entry.createdAt, t)),
+                  h('span', { key: 'kind', className: 'wb-muted' }, ` · ${t(`backupKind_${entry.kind}`)}`),
+                  h('span', { key: 'size', className: 'wb-muted' }, ` · ${formatBytes(entry.size)}`),
+                  h('span', { key: 'files', className: 'wb-muted' }, ` · ${backupFilesText(entry.files, t)}`),
+                  h('button', {
+                    key: 'restore', type: 'button', className: 'wb-btn wb-btn-small wb-backup-restore',
+                    'data-testid': `recovery-restore-${entry.name}`,
+                    disabled: busy,
+                    onClick: () => { setRestoreError(null); setResult(null); setTarget(entry) },
+                  }, t('restoreButton')),
+                ]))),
+        ]),
+        h('div', { key: 'actions', className: 'wb-error-actions' }, [
+          h('button', {
+            key: 'retry', type: 'button', className: 'wb-btn', 'data-testid': 'recovery-retry',
+            onClick: onRetry,
+          }, t('retry')),
+          h('button', {
+            key: 'reload', type: 'button', className: 'wb-btn wb-btn-quiet', 'data-testid': 'recovery-reload',
+            onClick: () => { window.location.reload() },
+          }, t('reloadPage')),
+        ]),
+        target === null ? null : h(ConfirmDialog, {
+          key: 'restore-confirm-dialog',
+          t,
+          title: t('restoreConfirmTitle'),
+          body: fmt(t('restoreConfirmBody'), {
+            name: target.name, time: shortTime(target.createdAt, t),
+          }),
+          confirmLabel: t('restoreConfirmAction'),
+          busy,
+          testid: 'recovery-restore-confirm',
+          onCancel: () => { if (!busy) setTarget(null) },
+          onConfirm: () => { runRestore(target) },
+        }),
+      ])
+    }
     const fallbackT = (key) => en[key] ?? key
     let localeRef = fallbackT
 
@@ -15362,6 +15606,13 @@ window.__ModuleLoader__.load({
       const [backupBusy, setBackupBusy] = React.useState(false)
       const [backupResult, setBackupResult] = React.useState(null)
       const [backupError, setBackupError] = React.useState(null)
+      // A restore never touches the running store: the dialog asks, the
+      // command stages the backup for the next start of the host, and the
+      // answer stays on the page with the name of the safety backup.
+      const [restoreTarget, setRestoreTarget] = React.useState(null)
+      const [restoreBusy, setRestoreBusy] = React.useState(false)
+      const [restoreResult, setRestoreResult] = React.useState(null)
+      const [restoreError, setRestoreError] = React.useState(null)
       // What is on disk: the newest backups with what each one carries, so a
       // person can see that the deliverable files are in them.
       const [backups, setBackups] = React.useState(null)
@@ -15416,6 +15667,16 @@ window.__ModuleLoader__.load({
       const [policyCeiling, setPolicyCeiling] = React.useState(storedPolicy.maxAutonomy ?? '')
       const [policyBusy, setPolicyBusy] = React.useState(false)
       const [policyNotice, setPolicyNotice] = React.useState(null)
+      // The workspace root is a stored setting, changed here by a person and
+      // checked by the server (a git repository root, nothing in flight).
+      const [rootDraft, setRootDraft] = React.useState('')
+      const [rootConfirm, setRootConfirm] = React.useState(null)
+      const [rootBusy, setRootBusy] = React.useState(false)
+      const [rootNotice, setRootNotice] = React.useState(null)
+      React.useEffect(() => {
+        setRootDraft('')
+        setRootNotice(null)
+      }, [workspaceRoot])
       React.useEffect(() => {
         const policy = settings.workspace?.policy ?? {}
         setPolicyRoots((policy.readRoots ?? []).join('\n'))
@@ -15486,6 +15747,48 @@ window.__ModuleLoader__.load({
           setBackupError(cause)
         } finally {
           setBackupBusy(false)
+        }
+      }
+
+      const runRestore = async (entry) => {
+        setRestoreBusy(true)
+        setRestoreError(null)
+        setRestoreResult(null)
+        try {
+          const result = await commands.restore({ name: entry.name })
+          setRestoreResult({ name: entry.name, result })
+          setBackupsTick((value) => value + 1)
+          await refresh()
+        } catch (cause) {
+          setRestoreError(cause)
+        } finally {
+          setRestoreBusy(false)
+          setRestoreTarget(null)
+        }
+      }
+
+      const runSetRoot = async (path) => {
+        setRootBusy(true)
+        setRootNotice(null)
+        try {
+          const saved = await commands.setWorkspaceRoot({ path })
+          setRootNotice({
+            tone: 'muted',
+            text: saved?.changed === false
+              ? t('workspaceRootUnchanged')
+              : fmt(t('workspaceRootSaved'), { root: saved?.rootPath ?? path }),
+          })
+          setRootDraft('')
+          await refresh()
+        } catch (cause) {
+          setRootNotice({
+            tone: 'error',
+            text: workspaceRootOutcome(cause, t),
+            detail: String(cause?.message ?? cause),
+          })
+        } finally {
+          setRootBusy(false)
+          setRootConfirm(null)
         }
       }
 
@@ -15935,6 +16238,35 @@ window.__ModuleLoader__.load({
         h('section', { key: 'workspace-policy', className: 'wb-section', 'data-testid': 'workspace-policy' }, [
           h('h2', { key: 'heading', className: 'wb-section-heading' }, t('workspacePolicy')),
           h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('workspacePolicyHint')),
+          h('div', { key: 'workspace-root', className: 'wb-settings-fields', 'data-testid': 'workspace-root' }, [
+            h('label', { key: 'field', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('workspaceRootField')),
+              h('input', {
+                key: 'input', className: 'wb-input', type: 'text',
+                'data-testid': 'workspace-root-input',
+                placeholder: workspaceRoot,
+                value: rootDraft,
+                onChange: (event) => { setRootDraft(event.target.value); setRootNotice(null) },
+              }),
+            ]),
+            h('div', { key: 'action', className: 'wb-inline wb-field-action' }, [
+              h('button', {
+                key: 'change', type: 'button', className: 'wb-btn wb-btn-small',
+                'data-testid': 'workspace-root-change',
+                disabled: busy || rootBusy || rootDraft.trim() === '',
+                onClick: () => { setRootNotice(null); setRootConfirm(rootDraft.trim()) },
+              }, rootBusy ? t('workspaceRootChanging') : t('workspaceRootChange')),
+            ]),
+          ]),
+          h('p', { key: 'workspace-root-hint', className: 'wb-muted wb-small' },
+            fmt(t('workspaceRootHint'), { root: workspaceRoot })),
+          rootNotice === null ? null : h('p', {
+            key: 'workspace-root-notice',
+            className: `wb-result ${rootNotice.tone === 'error' ? 'wb-error-text' : 'wb-muted'}`,
+            role: rootNotice.tone === 'error' ? 'alert' : 'status',
+            'data-testid': 'workspace-root-notice',
+            title: rootNotice.detail ?? undefined,
+          }, rootNotice.text),
           h('label', { key: 'writable', className: 'wb-field wb-field-inline' }, [
             h('input', {
               key: 'toggle',
@@ -16131,8 +16463,22 @@ window.__ModuleLoader__.load({
               h('span', { key: 'kind', className: 'wb-muted' }, ` · ${t(`backupKind_${entry.kind}`)}`),
               h('span', { key: 'size', className: 'wb-muted' }, ` · ${formatBytes(entry.size)}`),
               h('span', { key: 'files', className: 'wb-muted' }, ` · ${backupFilesText(entry.files, t)}`),
+              h('button', {
+                key: 'restore', type: 'button', className: 'wb-btn wb-btn-small wb-backup-restore',
+                'data-testid': `backup-restore-${entry.name}`,
+                disabled: busy || restoreBusy,
+                onClick: () => { setRestoreError(null); setRestoreResult(null); setRestoreTarget(entry) },
+              }, t('restoreButton')),
             ]))),
           ]),
+          restoreError === null ? null : h('p', {
+            key: 'restore-error', className: 'wb-result wb-error-text', 'data-testid': 'restore-error', role: 'alert',
+            title: String(restoreError?.message ?? restoreError),
+          }, fmt(t('restoreFailed'), { message: causeText(restoreError, t) })),
+          restoreResult === null ? null : h('p', {
+            key: 'restore-result', className: 'wb-result wb-muted', 'data-testid': 'restore-result', role: 'status',
+            title: restoreResult.name,
+          }, restoreStagedText(restoreResult.result, t)),
           integrityResult === null ? null : h('p', {
             key: 'integrity-result',
             className: `wb-result ${integrityResult.ok ? 'wb-muted' : 'wb-error-text'}`,
@@ -16377,7 +16723,31 @@ window.__ModuleLoader__.load({
           projectNotice === null ? null : h('p', {
             key: 'project-notice',
             className: 'wb-result wb-muted',
-          }, projectNotice)))
+          }, projectNotice),
+          restoreTarget === null ? null : h(ConfirmDialog, {
+            key: 'restore-confirm-dialog',
+            t,
+            title: t('restoreConfirmTitle'),
+            body: fmt(t('restoreConfirmBody'), {
+              name: restoreTarget.name, time: shortTime(restoreTarget.createdAt),
+            }),
+            confirmLabel: t('restoreConfirmAction'),
+            busy: restoreBusy,
+            testid: 'restore-confirm',
+            onCancel: () => { if (!restoreBusy) setRestoreTarget(null) },
+            onConfirm: () => { runRestore(restoreTarget) },
+          }),
+          rootConfirm === null ? null : h(ConfirmDialog, {
+            key: 'workspace-root-confirm-dialog',
+            t,
+            title: t('workspaceRootConfirmTitle'),
+            body: fmt(t('workspaceRootConfirmBody'), { path: rootConfirm }),
+            confirmLabel: t('workspaceRootConfirmAction'),
+            busy: rootBusy,
+            testid: 'workspace-root-confirm',
+            onCancel: () => { if (!rootBusy) setRootConfirm(null) },
+            onConfirm: () => { runSetRoot(rootConfirm) },
+          })))
     }
 
     // Six ways work usually starts. A recipe fills the brief and the rubric;
@@ -17867,6 +18237,18 @@ window.__ModuleLoader__.load({
       .wb-settings-fields { display:grid; grid-template-columns:repeat(2, minmax(0,1fr));
         align-items:start; gap:12px 16px; margin-top:10px; max-width:520px; }
       .wb-settings-fields .wb-field { min-width:0; }
+      /* The restore button rides at the end of each backup row; the row is an
+         inline list item, so a small gap is all it needs. */
+      .wb-backup-restore { margin-left:8px; }
+      .wb-field-action { margin-top:0; align-self:end; }
+      /* The store-unavailable panel is wider than the other error panels: it
+         carries the list of backups and their restore buttons. */
+      .wb-recovery { max-width:680px; }
+      .wb-recovery .wb-backups { margin-top:14px; }
+      .wb-recovery .wb-backups h3 { margin:0 0 4px; font-weight:600; }
+      .wb-recovery .wb-list li { display:flex; align-items:center; flex-wrap:wrap; gap:2px 0; }
+      .wb-recovery .wb-list .wb-backup-restore { margin-left:auto; }
+      .wb-recovery .wb-recovery-result { margin-top:10px; }
       .wb-field { display:flex; flex-direction:column; gap:4px; font-size:12px;
         color:var(--wb-ink-soft); }
       /* A field that carries its own note: the note belongs to the control

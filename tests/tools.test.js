@@ -330,7 +330,7 @@ test('workbench_run_status reads the route, the runs and the runtime without wri
     const result = await status.execute({ workItemId: item.id })
     assert.deepEqual(Object.keys(result).sort(), ['route', 'runs', 'runtime', 'workflows'])
     assert.equal(result.route.workflowId, 'feature')
-    assert.equal(result.workflows.length, 6)
+    assert.equal(result.workflows.length, 7)
     assert.equal(result.runs.length, 0)
     assert.equal(result.runtime.selected, 'local')
     assert.equal(service.getWorkItem(item.id).workItem.revision, before)

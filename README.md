@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.2, pre-1.0.** The store schema (v14) and the HTTP API are
+> **Status: 0.2.3, pre-1.0.** The store schema (v15) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -38,9 +38,9 @@ can review. The workbench adds the parts around it:
 
 | Surface | What it does |
 |---|---|
-| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v14) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
+| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v15) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
 | Domain | 10-state work-item machine, revision CAS, acyclic dependencies, completion gated on verified required criteria **and acceptance of the run's primary deliverable**, one event per state change |
-| Orchestration | 6 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
+| Orchestration | 7 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `review`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
 | Execution | runtime port with two adapters: `dsh` creates one real agent per stage, `local` is a deterministic simulator; per-profile model routing (`stageModels`), a cross-model independent reviewer (`reviewModel`), and stage-level fan-out (2–4 parallel slices whose text is merged); one ordered activity stream per run; stage tools resolved once per stage from the deployment lists, the workspace policy, the manifest capabilities, the run's isolation and the network switch; transactional outbox + dispatcher with backoff and boot recovery of lost assignments; a run is refused when the configured runtime is unavailable rather than quietly started on another adapter |
 | Run control | a failed or blocked run can be retried from its failed stage; a person can queue a command delivered with the next stage, steer the live agent, or interrupt it and follow up; the run detail shows per-stage duration, the activity stream and a context receipt (instruction hash, playbook, principles, upstream delivery, commands, workspace) |
 | Writable execution | a run that may change files gets its own git worktree and branch (`workbench/<run-id>`); write and command tools reach a stage only when its manifest allows them and the run is isolated; the run is reviewed as a diff with line-level comments; acceptance commits on the run's branch and never merges or pushes |
@@ -55,7 +55,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 684 tests, `node --test`, no install step |
+| Tests | 696 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -129,7 +129,7 @@ profile's patch layer to give a surface its own store.
 2. The workbench drafts three or four checkable acceptance criteria from the
    brief. Edit them if you want, then press **⌘Enter**. The task is created
    `ready` and queued in the same command.
-3. A run starts by itself. The router picks one of the six workflows from the
+3. A run starts by itself. The router picks one of the seven workflows from the
    task's type and wording and records why; 进展 shows each stage as it runs,
    what it was given and what it called.
 4. When the run lands in `awaiting_review`, read 交付物, mark each criterion in
@@ -177,13 +177,18 @@ task type and title/objective keywords, and the reason is stored on the run
 `research` and `investigation` are the exception: they name an artifact or a
 topic rather than an action, so they pick a workflow only for a task typed
 `general`; any declared type wins. The `shipping` and `bug-fix` words still
-outrank the type. Runs advance stage by stage through the outbox; a protected
+outrank the type. `review` has no keyword rule: a task typed `review` runs it,
+and no wording selects it on its own. Runs advance stage by stage through the outbox; a protected
 stage (`publish`, `announce`) pauses the run in `waiting_approval` and puts the
 task in `awaiting_input` until a human decides.
 
 A `document` task drafts its file in a worktree of its own — `docs/<title>.md`
 unless the task names a path — and is reviewed as a diff, like a code change.
-`research` and `investigation` stay read-only and answer in their report.
+`research`, `investigation` and `review` stay read-only and answer in their
+report; `review` runs a three-stage pipeline that ends in a review report with
+an explicit verdict (pass, pass with conditions, or changes required) and
+findings ordered by severity. It never edits the code and does not judge the
+criteria for you.
 
 A task created without a type gets one at intake: the agent that drafts its
 criteria is asked for a type when there is one, keyword rules answer otherwise,
@@ -460,7 +465,7 @@ absolute is refused, and the refusal names the key.
 | `autoReviewOnFinish` | `true` | a finished run gets a first independent review without anyone clicking |
 | `dbPath` / `workbenchDir` | `~/.dsh/workbench/…` | store location (honours `DSH_HOME`) |
 | `rootPath` | `~/.dsh` | store home: artifacts, attachments and backups live under it (honours `DSH_HOME`) |
-| `workspaceRoot` | `~/.dsh/workspace` | where a stage with no worktree of its own starts; never the store |
+| `workspaceRoot` | `~/.dsh/workspace` | seeds the stored workspace root when the store is created; a person can change the stored root in 设置 or with `POST /commands/set-workspace-root`; where a stage with no worktree of its own starts; never the store |
 | `worktreesDir` | `<workbenchDir>/worktrees` | where a writable run's worktree is created, one directory per run |
 | `scriptTimeoutMs` | `600000` | how long a worktree setup or cleanup script may run; past it the script is killed |
 | `apiToken` | (made per process) | the API's own token on a host with no `connection` service; set it here to keep the same one across restarts |
@@ -565,6 +570,7 @@ fails when the two disagree.
 | `POST /commands/create-saved-view` | save a list filter under a name |
 | `POST /commands/delete-saved-view` | delete a saved filter |
 | `POST /commands/update-workspace-policy` | set the workspace permission policy |
+| `POST /commands/set-workspace-root` | point the workspace at another git repository root (`path`; a person's decision; refused while a run is unfinished or a worktree has uncommitted changes) |
 | `POST /commands/start-run` | start a run explicitly, overriding the router's choice |
 | `POST /commands/cancel-run` | cancel a run, release its grants and block the task |
 | `POST /commands/pause-run` | pause a run |
@@ -689,7 +695,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 684 tests, node --test; there is nothing to install
+npm test               # 696 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```
@@ -756,15 +762,25 @@ docs/                 design, verification and operations documents
   before the worktree is removed. A worktree with uncommitted changes that no
   run claims, or a working tree no run claims, is kept by the sweep and reported
   as a stray for a person to remove.
-- Requesting changes does not start a run: the task goes back to
-  `in_progress` and a person starts the next run from 进展.
-- There is no restore form in the UI. `POST /commands/restore` is the only way
-  to stage a restore, and `pruneOutbox` has no route or timer at all.
-- The workspace root (`workspace.root_path`) is written once, when the store is
-  first created, from the bundle's `rootPath`; there is no command to change
-  it. Pointing it at a repository is what makes writable execution possible,
-  and today that is a direct `UPDATE workspace SET root_path = …` with the host
-  stopped. Keep `rootPath` itself as the store home: the workbench writes
+- In the panel, 退回 has 退回后立即重跑 checked by default, so sending a
+  delivery back queues the next run in the same decision. The HTTP command
+  (`POST /commands/request-changes`) reruns only when `rerun: true` is sent;
+  without it the task goes back to `in_progress` and a person starts the next
+  run from 进展.
+- Restoring a backup is staged, never immediate (§ Restore): 设置 → 备份 has
+  恢复此备份 on each listed backup, and a page whose store cannot be opened
+  becomes a recovery panel with the same list and restore action. Both ask
+  first and need a restart of the host to take effect. `pruneOutbox` rows
+  (delivered and skipped) are pruned by the dispatcher tick every hour once
+  they are 30 days old; the service-only `pruneOutbox` command (custom
+  `retentionDays`) has no HTTP route.
+- The workspace root is a stored setting (`workspace.root_path`, schema v15
+  adds `workspace.root_changed_at`). It is seeded from `workspaceRoot` (or
+  `rootPath`) when the store is created, and a person can point it at another
+  directory in 设置 or with `POST /commands/set-workspace-root`. The target
+  must be the root of a git repository with at least one commit, and the move
+  is refused while a run is unfinished or a run's worktree has uncommitted
+  changes. Keep `rootPath` itself as the store home: the workbench writes
   `workbench/artifacts`, `workbench/attachments` and `workbench/backups` under
   it, and a repository used as `rootPath` gets an untracked `workbench/`
   directory.

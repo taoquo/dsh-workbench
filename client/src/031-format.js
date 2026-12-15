@@ -543,6 +543,50 @@
       }
     }
 
+    /** What a refused request said, in the server's own words when it gave
+     *  any; the panel's generic title when it only carries a code. */
+    function causeText(error, t = localeRef) {
+      const message = error?.message
+      return typeof message === 'string' && message !== '' ? message : errorTitle(error, t)
+    }
+
+    /**
+     * What a staged restore answers. A restore never touches the running
+     * store; the text says which backup was staged and, when the server made
+     * one, which copy of the current store can undo it.
+     */
+    function restoreStagedText(result, t = localeRef) {
+      const name = typeof result?.name === 'string' ? result.name : ''
+      if (typeof result?.safetyBackup === 'string' && result.safetyBackup !== '') {
+        return fmt(t('restoreStaged'), { name, safetyBackup: result.safetyBackup })
+      }
+      return fmt(t('restoreStagedNoSafety'), { name })
+    }
+
+    /**
+     * Why changing the workspace root was refused, from the details the
+     * server sends: the shape of the path, or what is still in flight in the
+     * old repository. Anything else keeps the generic title.
+     */
+    function workspaceRootOutcome(error, t = localeRef) {
+      const reason = error?.details?.reason ?? null
+      if (error?.code === 'VALIDATION') {
+        if (reason === 'required') return t('workspaceRootRequired')
+        if (reason === 'not_absolute') return t('workspaceRootNotAbsolute')
+        if (reason === 'not_a_directory') return t('workspaceRootNotDirectory')
+        if (reason === 'not_a_repo') return t('workspaceRootNotRepo')
+        if (reason === 'no_commits') return t('workspaceRootNoCommits')
+        if (reason === 'git_unavailable') return t('workspaceRootGitUnavailable')
+      }
+      if (error?.code === 'CONFLICT' && reason === 'unfinished_runs') {
+        return fmt(t('workspaceRootUnfinishedRuns'), { count: Number(error.details?.runs?.length ?? 0) })
+      }
+      if (error?.code === 'CONFLICT' && reason === 'dirty_worktrees') {
+        return fmt(t('workspaceRootDirtyWorktrees'), { count: Number(error.details?.worktrees?.length ?? 0) })
+      }
+      return errorTitle(error, t)
+    }
+
     function actionLabel(type, t = localeRef) {
       return type ? dictLabel(`action_${type}`, type, t) : ''
     }
@@ -1016,6 +1060,14 @@
           return t('event_workspace_backed_up')
         case 'workspace.policy_updated':
           return t('event_workspace_policy_updated')
+        case 'workspace.root_changed':
+          return text('event_workspace_root_changed',
+            `workspace root changed to ${payload.rootPath ?? ''}`,
+            { root: payload.rootPath ?? '' }, t)
+        case 'workspace.restore_staged':
+          return text('event_workspace_restore_staged',
+            `restore staged from ${payload.name ?? ''}`,
+            { name: payload.name ?? '' }, t)
         case 'work_item.reopened':
           return text('event_work_item_reopened', 'completion undone; back to review', {}, t)
         case 'work_item.review_overdue':

@@ -523,6 +523,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service.updateDependency(body, actor)
       case '/commands/update-workspace-policy':
         return service.updateWorkspacePolicy(body, actor)
+      case '/commands/set-workspace-root':
+        return service.setWorkspaceRoot(body, actor)
       case '/commands/reorder-work':
         return service.reorderWorkItem(body, actor)
       case '/commands/preview-plan':

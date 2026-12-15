@@ -41,6 +41,7 @@ export const SOURCES = [
   '055-notifications.js',
   // The page shell and every room tab.
   '060-page.js',
+  '061-recovery.js',
   '065-focus.js',
   '070-plan-map.js',
   '072-work-list.js',

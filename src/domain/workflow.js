@@ -22,7 +22,7 @@ const TYPE_ROUTES = Object.freeze({
   automation: 'feature',
   document: 'document',
   analysis: 'investigation',
-  review: 'investigation',
+  review: 'review',
   general: 'investigation',
 })
 
@@ -33,13 +33,14 @@ const DECLARED_TYPES = new Set(Object.keys(TYPE_ROUTES).filter((type) => type !=
 export const ROUTER_RULES = Object.freeze([
   { id: 'keyword-ship', workflow: 'shipping', pattern: /发布|上线|发版|release|ship|deploy|rollout/i },
   { id: 'keyword-announce', workflow: 'shipping', pattern: /公告|announce|通知全员/i },
-  // The words of the three read-only workflows name an artifact or a topic,
+  // The words of the read-only workflows name an artifact or a topic,
   // not an action the task performs: a task mentions `README.md` because it
   // edits that file, `日志分析` because it builds that module, `方案对比`
   // because it builds that page — and none of those workflows can change the
   // workspace. They pick a workflow only when the person left the type
   // undecided; a declared type is believed, and its workflow can still deliver
-  // the document, report or analysis.
+  // the document, report, analysis or review. (`review` has no keyword: its
+  // type is the only thing that routes a task to it.)
   //
   // The words of `shipping` and `bug-fix` still outrank the type: they name an
   // action, a release typed as a document is a release, and a fix typed as

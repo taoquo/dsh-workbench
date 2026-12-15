@@ -103,8 +103,11 @@ Behaviours worth knowing:
 2. **`rootPath` is the store home, not the workspace.** Artifacts, attachments
    and backups live under it. Pointing it at a repository leaves an untracked
    `workbench/` directory in that repository.
-3. **The workspace root is written once**, from `rootPath` when the store is
-   first created. No command changes it afterwards.
+3. **The workspace root is seeded at creation**, from `workspaceRoot` (or
+   `rootPath`) when the store is first created. Since 0.2.3 it is a stored
+   setting that a person can change in 设置 or with `POST
+   /commands/set-workspace-root` (schema v15); a chosen root is not replaced by
+   the configured default on the next boot.
 4. **A commit made on a person's behalf carries their git identity** when the
    repository or the machine has one; `workbench <workbench@localhost>` is only
    the fallback.

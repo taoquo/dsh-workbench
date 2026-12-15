@@ -77,7 +77,7 @@ test('read-only orchestration routes expose runtime, workflows and outbox', asyn
     assert.equal(runtime.body.value.adapters.some((adapter) => adapter.name === 'local'), true)
 
     const workflows = await apiJson(api.base, '/queries/workflows')
-    assert.equal(workflows.body.value.length, 6)
+    assert.equal(workflows.body.value.length, 7)
     assert.ok(workflows.body.value.every((workflow) => workflow.stages.length > 0))
 
     const outbox = await apiJson(api.base, '/queries/outbox?limit=5')

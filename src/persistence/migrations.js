@@ -640,6 +640,20 @@ const MIGRATIONS = [
       CREATE UNIQUE INDEX IF NOT EXISTS idx_review_round_item ON review_round(work_item_id, round);
     `,
   },
+  {
+    version: 15,
+    name: 'workspace root is a setting, not a seed',
+    // `workspace.root_path` was written once, from the store home, and the
+    // plugin took its workspace root from the config instead: a person who
+    // wanted another repository had to stop the host and write SQL. The root
+    // is now a stored setting changed by a command (set-workspace-root). This
+    // column records when a person last set it, so a boot adopts the
+    // configured default for a store that never had one set and never
+    // overwrites a choice already made.
+    sql: `
+      ALTER TABLE workspace ADD COLUMN root_changed_at TEXT;
+    `,
+  },
 ]
 
 /**

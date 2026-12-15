@@ -1,13 +1,35 @@
 # Release Notes and Operations
 
-Version **0.2.2**, schema **v14**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.3**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2 probe is described in §1.
+0.2.2 and 0.2.3 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.2
+## 1. What changed in 0.2.3
+
+| Area | Before (0.2.2) | Now |
+|---|---|---|
+| Restore from the panel | only `POST /commands/restore` could stage a restore | 设置 → 备份 has 恢复此备份 on each listed backup. It asks first, stages the backup for the next start of the host, and the answer names the `before-restore` safety backup that can undo it. A page whose store cannot be opened becomes a recovery panel with the same backup list and restore action (recovery mode writes no safety backup) |
+| Review workflow | six workflows; `review` was only a task type | a seventh workflow, `review`, chosen by the declared type alone (no keyword rule): three read-only stages ending in a review report with an explicit verdict and findings ordered by severity. It does not edit code and does not judge criteria |
+| Workspace root | written once at store creation from `rootPath`; changing it meant SQL with the host stopped | a stored setting (schema v15 adds `workspace.root_changed_at`). 设置 → 工作区与权限 changes it through `POST /commands/set-workspace-root`; the target must be an existing git repository root with a commit, and the move is refused while a run is unfinished or a worktree has uncommitted changes. A `writeRoots` entry naming the old root moves with it |
+| Docs | the known limits said requesting changes never starts a run and that no restore form or outbox prune timer exists | corrected to the behaviour above |
+| Tests | 684 | 696 |
+| Schema | v14 | v15 (`workspace.root_changed_at`, see §6) |
+
+The real-host probe for 0.2.3: the plugin was started in the DSH host named
+above on scratch paths, so the real store was never opened. Over HTTP it
+verified schema v15, the seven workflows, `set-workspace-root` (refusal for a
+directory that is not a repository root, and a chosen root surviving restarts
+over the configured `workspaceRoot`), the service restore answer with its
+`safetyBackup`, and the recovery mode (`503 STORE_UNAVAILABLE` with the
+integrity result, backups listed, restore staged without a safety backup, then
+a restart that opens the restored store). In the panel it exercised the
+restore confirmation dialog in 设置 → 备份, the workspace-root field and its
+refusal notice, and the recovery panel listing backups and staging a restore.
+
+### What changed in 0.2.2 (previous release)
 
 | Area | Before (0.2.1) | Now |
 |---|---|---|
@@ -22,7 +44,7 @@ real-host probes behind 0.2.1 are in
 | Tests | 627 | 684 |
 | Schema | v13 | v14 (the review rounds table, see §6) |
 
-The real-host probe for this release: the plugin was started in the DSH host
+The real-host probe for 0.2.2: the plugin was started in the DSH host
 named above on scratch paths, the panel was opened in a browser, and a probe
 task was carried through send-back, rerun, acceptance and merge.
 
@@ -108,8 +130,13 @@ start of the host carries it out.
    newer than this plugin's. Anything else is refused with the reason and
    nothing is staged. On success a marker is written beside the store
    (`workbench.sqlite.restore`) and the answer says `restartRequired: true`.
-   There is no settings form for this yet, and on a host with a `connection`
-   service the `curl` form answers `401 UNAUTHORIZED` like the backup command.
+   The same restore can be staged from the panel: 设置 → 备份 lists the backups
+   with 恢复此备份, and a page whose store cannot be opened shows a recovery
+   panel with the same list and restore action; both ask for confirmation
+   first. The service command also writes a `before-restore` backup and names
+   it in the answer (`safetyBackup`); recovery mode cannot write one and the
+   answer has no `safetyBackup` field. On a host with a `connection` service
+   the `curl` form answers `401 UNAUTHORIZED` like the backup command.
 2. Restart the host. Before the store is opened, the marker is honoured: the
    current file is moved aside to `workbench.sqlite.replaced-<stamp>` together
    with its `-wal` and `-shm` files, and the backup takes its place. A backup
@@ -146,6 +173,7 @@ the boot rather than leaving a half-migrated store.
 | v12 | drops two columns nothing reads: `workspace.config_json` and `notification_snooze.created_at` |
 | v13 | the process lease table: one row that says which process owns the work of writing this store |
 | v14 | the review rounds table: one row per review decision — what was decided, by whom, when, and which run's work was judged |
+| v15 | `workspace.root_changed_at`: the workspace root becomes a stored setting, stamped when a person chooses it so no boot adopts the configured `workspaceRoot` over it again |
 
 v12 is the one migration that removes anything: two columns that were written
 and never read. Everything else is added. An older plugin refuses a newer store
@@ -160,7 +188,7 @@ the newer columns, so it would read them as absent and write rows the newer
 plugin cannot read back. `openDatabase()` throws before it changes anything:
 
 ```
-Error: workbench store schema v15 is newer than this plugin supports (v14); upgrade the plugin or restore a backup
+Error: workbench store schema v16 is newer than this plugin supports (v15); upgrade the plugin or restore a backup
   code: 'ERR_WORKBENCH_STORE_TOO_NEW'
 ```
 
@@ -198,7 +226,7 @@ Configuration is the plugin's bundle config object (`cordis.patch.yml` / profile
 | `autoReviewOnFinish` | `true` | a finished run gets a first independent review without anyone clicking |
 | `dbPath` / `workbenchDir` | `~/.dsh/workbench/…` | store location (honours `DSH_HOME`) |
 | `rootPath` | `~/.dsh` | store home: artifacts, attachments and backups live under it (honours `DSH_HOME`) |
-| `workspaceRoot` | `~/.dsh/workspace` | where a stage with no worktree of its own starts; never the store |
+| `workspaceRoot` | `~/.dsh/workspace` | seeds the stored workspace root when the store is created; a person can change the stored root in 设置 or with `POST /commands/set-workspace-root`; where a stage with no worktree of its own starts; never the store |
 | `worktreesDir` | `<workbenchDir>/worktrees` | where a writable run's worktree is created, one directory per run |
 | `scriptTimeoutMs` | `600000` | how long a worktree setup or cleanup script may run |
 | `maxBodyBytes` | `1048576` | request body cap (`/commands/attach-file` gets the envelope of the largest attachment instead) |
@@ -215,6 +243,12 @@ a warning, and the plugin logs every warning when it starts. A path that is not
 absolute is refused, and the refusal names the key. When the configured runtime
 is unavailable, a run is refused with `runtime_unavailable` rather than started
 on another adapter.
+
+The stored workspace root is what execution uses once it has been set: 设置 →
+工作区与权限 (or `POST /commands/set-workspace-root`) moves it to an existing git
+repository root with at least one commit, refuses while a run is unfinished or
+a worktree has uncommitted changes, and moves a `writeRoots` entry that named
+the old root along with it.
 
 The workspace policy (设置 → 工作区与权限, or `POST /commands/update-workspace-policy`)
 carries `writeRoots`, which is the daily switch for writable execution: a run whose
@@ -266,10 +300,14 @@ service; the other two need the owner's browser session, so read them in 设置.
 5. **One local user.** No per-user authorization, quotas or rate limits.
 6. **No task deletion.** Tasks are canceled/archived so the event log stays
    complete; archived rows still appear under 全部状态.
-7. **Stale outbox rows are kept** as `skipped`/`failed` rather than deleted;
-   their counts are visible in 设置. `pruneOutbox` forgets delivered and skipped
-   rows after 30 days by default, but no route or timer calls it yet.
+7. **Outbox history is pruned hourly.** The dispatcher tick deletes delivered
+   and skipped rows older than 30 days; failed rows are kept. The service-only
+   `pruneOutbox` command accepts a custom `retentionDays` (1–3650) but has no
+   HTTP route.
 8. **The panel is not restored after a reload** — this is host behaviour, see
    [COMPATIBILITY.md](COMPATIBILITY.md) §3.
-9. **There is no restore form in the UI.** `POST /commands/restore` is the only
-   way to stage a restore (§5), and `pruneOutbox` has no route at all.
+9. **A restore is staged and takes a host restart.** 设置 → 备份 and the
+   store-unavailable recovery panel both stage a backup (§5) after asking;
+   neither can replace the running store. The recovery panel can only list and
+   restore backups that already exist, and moving the workspace root is refused
+   while work is in flight or a worktree is dirty.

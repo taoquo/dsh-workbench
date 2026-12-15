@@ -1,0 +1,60 @@
+{
+  "id": "review",
+  "version": "1",
+  "title": "Review",
+  "description": "Judge a submitted artifact against its stated criteria and return an explicit verdict.",
+  "stages": [
+    {
+      "id": "frame",
+      "title": "Frame the review",
+      "agentProfile": "analyst",
+      "objective": "Read the objective, the acceptance criteria and the artifact under review. List the criteria each finding will be judged against and the evidence that would settle each one.",
+      "capabilities": [
+        "read"
+      ],
+      "protectedActions": [],
+      "playbook": "acceptance-criteria",
+      "principles": [
+        1,
+        2,
+        4,
+        6
+      ]
+    },
+    {
+      "id": "check",
+      "title": "Check the artifact",
+      "agentProfile": "analyst",
+      "objective": "Read the artifact itself and test its highest-risk claims against the criteria. Record each finding with its location, severity and the evidence behind it; separate defects from preferences.",
+      "capabilities": [
+        "read",
+        "analyze"
+      ],
+      "protectedActions": [],
+      "playbook": "review-artifact",
+      "principles": [
+        6,
+        7,
+        8,
+        20
+      ]
+    },
+    {
+      "id": "verdict",
+      "title": "Write the review",
+      "agentProfile": "analyst",
+      "objective": "Deliver the review report: an explicit verdict (pass, pass with conditions, or changes required), the findings ordered by severity, and what would settle each open one.",
+      "capabilities": [
+        "write"
+      ],
+      "protectedActions": [],
+      "playbook": "write-document",
+      "principles": [
+        21,
+        22,
+        23,
+        24
+      ]
+    }
+  ]
+}

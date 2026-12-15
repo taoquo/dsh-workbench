@@ -17,12 +17,13 @@ test('every bundled workflow definition is valid and reachable by the router', (
   const definitions = loadDefinitions(WORKFLOWS_DIR)
   assert.deepEqual(
     definitions.map((definition) => definition.id),
-    ['bug-fix', 'document', 'feature', 'investigation', 'research', 'shipping'],
+    ['bug-fix', 'document', 'feature', 'investigation', 'research', 'review', 'shipping'],
   )
   const routable = new Set([
     ...ROUTER_RULES.map((rule) => rule.workflow),
-    // `feature` has no keyword: it is the engineering/automation type route.
-    ...['engineering', 'automation'].map((type) => routeWorkItem({ title: 't', objective: 'o', type }).workflowId),
+    // `feature` has no keyword: it is the engineering/automation type route,
+    // and `review` is reached by its type alone.
+    ...['engineering', 'automation', 'review'].map((type) => routeWorkItem({ title: 't', objective: 'o', type }).workflowId),
   ])
   for (const definition of definitions) {
     assert.ok(definition.manifest.stages.length >= 3, `${definition.id} needs a real pipeline`)
@@ -69,6 +70,23 @@ test('router rules are ordered and first-match wins', () => {
     workflowId: 'investigation', reason: 'default', source: 'default',
   })
   assert.equal(route('随便看看', 'engineering').workflowId, 'feature')
+})
+
+test('review is reached by its declared type alone and never edits the workspace', () => {
+  assert.deepEqual(routeWorkItem({ title: '评审这份实现', objective: 'o', type: 'review' }), {
+    workflowId: 'review', reason: 'type:review', source: 'type',
+  })
+  // The word alone is not a route: a bug that mentions review stays a bug fix.
+  assert.equal(routeWorkItem({ title: '修复评审页面的滚动', objective: 'o', type: 'general' }).workflowId !== 'review', true)
+
+  const review = loadDefinitions(WORKFLOWS_DIR).find((definition) => definition.id === 'review')
+  assert.equal(review.manifest.stages.length, 3)
+  assert.equal(review.manifest.stages[1].playbook, 'review-artifact')
+  for (const stage of review.manifest.stages) {
+    for (const capability of stage.capabilities ?? []) {
+      assert.ok(!['edit', 'execute'].includes(capability), `${stage.id} must not write the workspace`)
+    }
+  }
 })
 
 test('the words of the read-only workflows never overrule a declared type', () => {

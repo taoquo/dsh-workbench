@@ -82,6 +82,9 @@ const mapWorkspace = (row) => row === undefined ? null : {
   name: row.name,
   rootPath: row.root_path,
   policy: parseJson(row.policy_json, {}),
+  // When a person last pointed the workspace at another root; null while the
+  // stored root is still the configured default.
+  rootChangedAt: row.root_changed_at ?? null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 }
@@ -161,6 +164,9 @@ export function createRepositories(db) {
     getWorkspace: db.prepare('SELECT * FROM workspace WHERE id = ?'),
     updateWorkspacePolicy: db.prepare(
       'UPDATE workspace SET policy_json = ?, updated_at = ? WHERE id = ?',
+    ),
+    updateWorkspaceRoot: db.prepare(
+      'UPDATE workspace SET root_path = ?, root_changed_at = ?, updated_at = ? WHERE id = ?',
     ),
     insertProject: db.prepare(
       `INSERT INTO project (id, workspace_id, title, description, status, context_ref, context_json,
@@ -422,11 +428,15 @@ export function createRepositories(db) {
   return {
     db,
 
-    ensureDefaults(rootPath) {
+    ensureDefaults(rootPath, workspaceRoot = null) {
       const now = nowIso()
       const workspace = q.getWorkspace.get(DEFAULT_WORKSPACE_ID)
       if (workspace === undefined) {
-        q.insertWorkspace.run(DEFAULT_WORKSPACE_ID, 'Personal Workbench', rootPath, now, now)
+        // The configured workspace root, when there is one, is the initial
+        // value of the setting; the store home is only the fallback for a
+        // caller with no workspace of its own.
+        const initialRoot = typeof workspaceRoot === 'string' && workspaceRoot !== '' ? workspaceRoot : rootPath
+        q.insertWorkspace.run(DEFAULT_WORKSPACE_ID, 'Personal Workbench', initialRoot, now, now)
       }
       const project = q.getProject.get(DEFAULT_PROJECT_ID)
       if (project === undefined) {
@@ -451,6 +461,29 @@ export function createRepositories(db) {
     },
     updateWorkspacePolicy(policy) {
       q.updateWorkspacePolicy.run(JSON.stringify(policy ?? {}), nowIso(), DEFAULT_WORKSPACE_ID)
+      return mapWorkspace(q.getWorkspace.get(DEFAULT_WORKSPACE_ID))
+    },
+    /**
+     * A root a person set: remembered, and stamped so no boot adopts the
+     * configured default over it again.
+     */
+    updateWorkspaceRoot(rootPath, changedAt = nowIso()) {
+      q.updateWorkspaceRoot.run(rootPath, changedAt, nowIso(), DEFAULT_WORKSPACE_ID)
+      return mapWorkspace(q.getWorkspace.get(DEFAULT_WORKSPACE_ID))
+    },
+    /**
+     * A store created before the root was a setting holds the store home in
+     * `root_path` and has never had a root chosen. The configured default
+     * takes its place once; a root a person already set is left alone.
+     */
+    adoptWorkspaceRoot(configured) {
+      const row = q.getWorkspace.get(DEFAULT_WORKSPACE_ID)
+      if (row === undefined) return null
+      if (row.root_changed_at === null || row.root_changed_at === undefined) {
+        if (typeof configured === 'string' && configured !== '' && row.root_path !== configured) {
+          q.updateWorkspaceRoot.run(configured, null, nowIso(), DEFAULT_WORKSPACE_ID)
+        }
+      }
       return mapWorkspace(q.getWorkspace.get(DEFAULT_WORKSPACE_ID))
     },
     defaultIds: () => ({ workspaceId: DEFAULT_WORKSPACE_ID, projectId: DEFAULT_PROJECT_ID }),

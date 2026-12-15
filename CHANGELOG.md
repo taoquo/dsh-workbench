@@ -3,6 +3,43 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.3 — 2026-12-15
+
+### Added
+
+- **Restore a backup from the panel.** 设置 → 备份 lists each backup with
+  恢复此备份. It asks first, stages the backup for the next start of the host
+  and names the `before-restore` safety backup that can undo it.
+- **Store-unavailable recovery panel.** When the store cannot be opened the
+  page becomes a recovery screen: it says what the integrity check found,
+  lists the backups and stages a restore the same way, with a restart hint.
+- **`review` workflow.** A seventh workflow, chosen by the declared type alone
+  (no keyword rule): three read-only stages ending in a review report with an
+  explicit verdict (pass, pass with conditions, or changes required) and
+  findings ordered by severity. It does not edit code and does not judge the
+  acceptance criteria.
+- **Change the workspace root.** `POST /commands/set-workspace-root` (a
+  person's decision) and a field in 设置 → 工作区与权限. The target must be an
+  existing git repository root with a commit; the move is refused while a run
+  is unfinished or a worktree has uncommitted changes, and a `writeRoots`
+  entry naming the old root moves with it. The stored root survives restarts
+  and is no longer overwritten by the configured `workspaceRoot`, which now
+  only seeds it.
+
+### Changed
+
+- Schema v15 adds `workspace.root_changed_at`; a store created before it keeps
+  its root until a person changes it or a configured `workspaceRoot` is
+  adopted once.
+- `workspace.root_path` is now the live setting execution uses, not a seed
+  written at creation.
+
+### Fixed
+
+- The README and release notes now match the code: 退回 has 退回后立即重跑
+  checked by default, and the dispatcher tick prunes delivered and skipped
+  outbox rows hourly after 30 days.
+
 ## 0.2.2 — 2026-12-14
 
 ### Added

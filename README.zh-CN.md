@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.2，1.0 之前。** 库结构（schema v14）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.3，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -29,9 +29,9 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 
 | 面 | 做什么 |
 |---|---|
-| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v14），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
+| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v15），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
 | 领域 | 10 状态的任务状态机、修订号 CAS、无环依赖、完成必须同时满足「必填标准已验证」**和「主交付物已接受」」、每次状态变化写一条事件 |
-| 编排 | 6 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
+| 编排 | 7 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`review`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
 | 执行 | 运行时端口有两个适配器：`dsh` 为每个阶段创建一个真实 agent，`local` 是确定性模拟器；按 profile 的模型路由（`stageModels`）、跨模型的独立审核（`reviewModel`）、阶段级扇出（2–4 个并行切片，文本合并）；每次运行一条有序活动流；阶段的工具在阶段开始时一次性确定，取自部署清单、工作区策略、清单能力、运行的隔离方式和网络开关；事务性 outbox + 调度器（带退避和启动恢复）；配置好的运行时不可用时，运行会被拒绝，而不是悄悄换到另一个适配器上执行 |
 | 运行控制 | 失败或受阻的运行可以从失败的那个阶段重试；人可以排队一条随下一阶段送达的指令、引导正在运行的 agent，或者中断它再追加；运行详情显示每个阶段的耗时、活动流和上下文回执（指令哈希、playbook、原则、上游交付、指令、工作区） |
 | 可写执行 | 可能改文件的运行会得到自己的 git worktree 和分支（`workbench/<run-id>`）；只有清单允许且运行已隔离时，写工具和命令工具才会给到阶段；运行以带行级意见的 diff 形式被审查；接受即提交到运行分支；合并由人决定，从不推送 |
@@ -46,7 +46,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 684 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 696 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -107,7 +107,7 @@ patch 层里设置 `workbenchDir`（或 `DSH_HOME`），可以给它单独的库
    验收标准。
 2. 工作台会从 brief 起草三到四条可检查的验收标准。想改就改，然后按 **⌘Enter**。任务以 `ready`
    创建，并在同一条命令里入队。
-3. 运行会自动开始。路由器根据任务类型和措辞从六个工作流里选一个，并记录理由；「进展」里能看到每个
+3. 运行会自动开始。路由器根据任务类型和措辞从七个工作流里选一个，并记录理由；「进展」里能看到每个
    阶段的进行情况、它拿到了什么、调用了什么。
 4. 运行停在 `awaiting_review` 之后，读「交付物」，在「证据」里逐条判定标准，然后接受主交付物。
    两半都完成时任务关闭——后落下的那一半会关闭它。
@@ -145,12 +145,15 @@ queued → [路由器] → run(shipping) → preflight ✓ → package ✓ → p
 任务移到 `queued` 就会派发。路由器根据任务类型和标题/目标里的关键词选工作流，理由存在运行上
 （`keyword-ship`、`type:document`、`manual`……）。`document`、`research`、`investigation`
 三个工作流的关键词是例外：它们说的是一个产物或一个话题，而不是一个动作，所以只在任务类型是
-`general` 时才生效；显式声明的类型优先。`shipping` 和 `bug-fix` 的关键词仍然压过类型。运行通过
+`general` 时才生效；显式声明的类型优先。`shipping` 和 `bug-fix` 的关键词仍然压过类型。`review`
+没有关键词规则：只有任务类型是 `review` 时才会选中它，任何措辞都不会单独触发它。运行通过
 outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运行停在 `waiting_approval`，并把任务
 放进 `awaiting_input`，直到有人决定。
 
 `document` 任务会在自己的 worktree 里起草文件（默认 `docs/<标题>.md`，任务指定了路径就用指定的），
-并像代码改动一样以 diff 送审；`research` 和 `investigation` 仍然只读，答案写在报告里。
+并像代码改动一样以 diff 送审；`research`、`investigation` 和 `review` 仍然只读，答案写在报告里。
+`review` 是三个阶段的工作流，最后给出一份评审报告：明确的结论（通过、有条件通过或需要修改）以及
+按严重程度排序的发现。它不改代码，也不会替你判定验收标准。
 
 创建时没有指定类型的任务会在入库时推断一个类型：有起草验收标准的 agent 时问它，没有就用关键词
 规则；推断出的类型和理由会记录在任务上（`work_item.type_inferred`）。显式指定的类型不会被推翻。
@@ -347,7 +350,7 @@ API，没有设置界面。
 | `autoReviewOnFinish` | `true` | 完成的运行不需要任何人点击就会得到第一次独立审核 |
 | `dbPath` / `workbenchDir` | `~/.dsh/workbench/…` | 库的位置（遵守 `DSH_HOME`） |
 | `rootPath` | `~/.dsh` | 存储主目录：产物、附件和备份都在它下面（遵守 `DSH_HOME`） |
-| `workspaceRoot` | `~/.dsh/workspace` | 没有自己 worktree 的阶段从哪里开始；永远不是存储目录 |
+| `workspaceRoot` | `~/.dsh/workspace` | 库第一次创建时用它作为存储的工作区根；之后人可以在「设置」里或用 `POST /commands/set-workspace-root` 修改；没有自己 worktree 的阶段从这里开始；永远不是存储目录 |
 | `worktreesDir` | `<workbenchDir>/worktrees` | 可写运行的 worktree 创建位置，每次运行一个目录 |
 | `scriptTimeoutMs` | `600000` | worktree 的 setup 或 cleanup 脚本最多能跑多久；超过就被终止 |
 | `apiToken` | （每个进程生成一个） | 宿主没有 `connection` 服务时 API 自己的令牌；写在这里可以让它在重启之间保持不变 |
@@ -449,6 +452,7 @@ API，没有设置界面。
 | `POST /commands/create-saved-view` | 把一个列表筛选按名字保存 |
 | `POST /commands/delete-saved-view` | 删除一个保存的筛选 |
 | `POST /commands/update-workspace-policy` | 设置工作区权限策略 |
+| `POST /commands/set-workspace-root` | 把工作区指向另一个 git 仓库根目录（`path`；只有人能做；有未结束的运行或 worktree 有未提交改动时拒绝） |
 | `POST /commands/start-run` | 显式开始一次运行，覆盖路由器的选择 |
 | `POST /commands/cancel-run` | 取消一次运行，释放它的授权并阻塞任务 |
 | `POST /commands/pause-run` | 暂停一次运行 |
@@ -554,7 +558,7 @@ API，没有设置界面。
 ## 开发
 
 ```bash
-npm test               # 684 个测试，node --test；没有任何东西需要安装
+npm test               # 696 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -602,14 +606,20 @@ docs/                 设计、验证和运维文档
   工作区干净时才执行。
   取消运行会先把 worktree 里还没提交的内容提交到运行分支，再删除 worktree。有未提交改动且没有
   任何运行认领的 worktree，或者没有任何运行认领的工作树，会被清扫保留并报告为游离项，等人来删。
-- 「要求修改」不会自动开始一次运行：任务回到 `in_progress`，下一次运行要人在「进展」里启动。
-- 界面里没有恢复的表单。`POST /commands/restore` 是暂存恢复的唯一方式，而 `pruneOutbox` 既没有
-  路由也没有定时器。
-- 工作区根（`workspace.root_path`）只在库第一次创建时从 bundle 的 `rootPath` 写入一次，没有命令
-  可以改它。把它指向一个仓库才能让可写执行成为可能，而今天这只能在宿主停止时直接
-  `UPDATE workspace SET root_path = …`。`rootPath` 本身请保持为存储主目录：工作台会在它下面写
-  `workbench/artifacts`、`workbench/attachments` 和 `workbench/backups`，把仓库当作 `rootPath`
-  会在仓库里多出一个未跟踪的 `workbench/` 目录。
+- 面板里「退回」默认勾选「退回后立即重跑」，所以退回交付物会在同一次决定里排队下一次运行。
+  HTTP 命令（`POST /commands/request-changes`）只有传了 `rerun: true` 才会重跑；不传时任务回到
+  `in_progress`，下一次运行要人在「进展」里启动。
+- 恢复备份永远是暂存的，不会立刻生效（见「恢复」）：「设置 → 备份」里每份备份都有「恢复此备份」，
+  库打不开时整页会变成恢复面板，列出同样的备份并提供恢复。两处都会先确认，并且要重启宿主才生效。
+  `pruneOutbox` 里的已送达和已跳过行会在超过 30 天后由调度器每小时一次的 tick 清理；只有服务层
+  才有的 `pruneOutbox` 命令（可传自定义 `retentionDays`）没有 HTTP 路由。
+- 工作区根是一个存下来的设置（`workspace.root_path`；schema v15 增加了
+  `workspace.root_changed_at`）。库第一次创建时它取自 `workspaceRoot`（或 `rootPath`），之后人可以
+  在「设置」里或通过 `POST /commands/set-workspace-root` 把它指向另一个目录。目标必须是至少有一个
+  提交的 git 仓库根目录；有未结束的运行，或者某次运行的 worktree 有未提交改动时，命令会被拒绝。
+  `rootPath` 本身请保持为存储主目录：工作台会在它下面写 `workbench/artifacts`、
+  `workbench/attachments` 和 `workbench/backups`，把仓库当作 `rootPath` 会在仓库里多出一个未跟踪的
+  `workbench/` 目录。
 - local 适配器仍然作为离线路径和测试夹具存在；它仍然会写阶段回执，界面会标明它们是模拟的。
 - 运行按工作流执行固定的清单；没有动态规划器。
 - 刷新页面后面板不会恢复。这是宿主的行为，见

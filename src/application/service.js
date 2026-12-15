@@ -151,7 +151,10 @@ export function createWorkbenchService({
   // deliverable the workbench has ever produced.
   const attachmentsBase = join(rootPath, 'workbench', 'attachments')
 
-  repo.ensureDefaults(rootPath)
+  repo.ensureDefaults(rootPath, workspaceRoot)
+  // A store from before the workspace root was a setting gets the configured
+  // default once; a root a person set through the command is kept.
+  repo.adoptWorkspaceRoot(workspaceRoot)
 
   const actorOf = (actor) => (typeof actor === 'string' && actor.length > 0 ? actor : defaultActor)
 

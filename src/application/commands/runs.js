@@ -54,7 +54,9 @@ export function createRunCommands(ctx) {
   function executionContext(item, run = null) {
     const workspace = repo.workspaceInfo()
     const policy = workspace?.policy ?? {}
-    const base = workspaceRoot ?? workspace?.rootPath ?? rootPath
+    // The stored root is the setting a person changes (set-workspace-root);
+    // the configured `workspaceRoot` is only what seeded it.
+    const base = workspace?.rootPath ?? workspaceRoot ?? rootPath
     const attachmentDirForItem = attachmentDir(attachmentsBase, item.id)
     // The workbench's own directories — the store file, the artifact store,
     // the worktrees and the backups — are never something a stage reads. A

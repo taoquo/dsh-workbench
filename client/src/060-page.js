@@ -817,7 +817,14 @@
         // host never admitted this page: then the only fix is to reopen the
         // panel from the address the host printed, and saying so is the whole
         // difference between a dead panel and a fixable one.
-        body = isAuthError(error) || isTokenError(error) || error.code === 'UNAVAILABLE'
+        body = error?.code === 'STORE_UNAVAILABLE'
+          ? h(StoreRecovery, {
+            key: 'store-recovery',
+            error,
+            t,
+            onRetry: () => { setError(null); refresh() },
+          })
+          : isAuthError(error) || isTokenError(error) || error.code === 'UNAVAILABLE'
           ? h('div', {
             className: 'wb-error-panel',
             'data-testid': isAuthError(error) ? 'panel-auth' : 'panel-token',

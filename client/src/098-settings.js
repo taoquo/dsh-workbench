@@ -40,6 +40,13 @@
       const [backupBusy, setBackupBusy] = React.useState(false)
       const [backupResult, setBackupResult] = React.useState(null)
       const [backupError, setBackupError] = React.useState(null)
+      // A restore never touches the running store: the dialog asks, the
+      // command stages the backup for the next start of the host, and the
+      // answer stays on the page with the name of the safety backup.
+      const [restoreTarget, setRestoreTarget] = React.useState(null)
+      const [restoreBusy, setRestoreBusy] = React.useState(false)
+      const [restoreResult, setRestoreResult] = React.useState(null)
+      const [restoreError, setRestoreError] = React.useState(null)
       // What is on disk: the newest backups with what each one carries, so a
       // person can see that the deliverable files are in them.
       const [backups, setBackups] = React.useState(null)
@@ -94,6 +101,16 @@
       const [policyCeiling, setPolicyCeiling] = React.useState(storedPolicy.maxAutonomy ?? '')
       const [policyBusy, setPolicyBusy] = React.useState(false)
       const [policyNotice, setPolicyNotice] = React.useState(null)
+      // The workspace root is a stored setting, changed here by a person and
+      // checked by the server (a git repository root, nothing in flight).
+      const [rootDraft, setRootDraft] = React.useState('')
+      const [rootConfirm, setRootConfirm] = React.useState(null)
+      const [rootBusy, setRootBusy] = React.useState(false)
+      const [rootNotice, setRootNotice] = React.useState(null)
+      React.useEffect(() => {
+        setRootDraft('')
+        setRootNotice(null)
+      }, [workspaceRoot])
       React.useEffect(() => {
         const policy = settings.workspace?.policy ?? {}
         setPolicyRoots((policy.readRoots ?? []).join('\n'))
@@ -164,6 +181,48 @@
           setBackupError(cause)
         } finally {
           setBackupBusy(false)
+        }
+      }
+
+      const runRestore = async (entry) => {
+        setRestoreBusy(true)
+        setRestoreError(null)
+        setRestoreResult(null)
+        try {
+          const result = await commands.restore({ name: entry.name })
+          setRestoreResult({ name: entry.name, result })
+          setBackupsTick((value) => value + 1)
+          await refresh()
+        } catch (cause) {
+          setRestoreError(cause)
+        } finally {
+          setRestoreBusy(false)
+          setRestoreTarget(null)
+        }
+      }
+
+      const runSetRoot = async (path) => {
+        setRootBusy(true)
+        setRootNotice(null)
+        try {
+          const saved = await commands.setWorkspaceRoot({ path })
+          setRootNotice({
+            tone: 'muted',
+            text: saved?.changed === false
+              ? t('workspaceRootUnchanged')
+              : fmt(t('workspaceRootSaved'), { root: saved?.rootPath ?? path }),
+          })
+          setRootDraft('')
+          await refresh()
+        } catch (cause) {
+          setRootNotice({
+            tone: 'error',
+            text: workspaceRootOutcome(cause, t),
+            detail: String(cause?.message ?? cause),
+          })
+        } finally {
+          setRootBusy(false)
+          setRootConfirm(null)
         }
       }
 
@@ -613,6 +672,35 @@
         h('section', { key: 'workspace-policy', className: 'wb-section', 'data-testid': 'workspace-policy' }, [
           h('h2', { key: 'heading', className: 'wb-section-heading' }, t('workspacePolicy')),
           h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('workspacePolicyHint')),
+          h('div', { key: 'workspace-root', className: 'wb-settings-fields', 'data-testid': 'workspace-root' }, [
+            h('label', { key: 'field', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('workspaceRootField')),
+              h('input', {
+                key: 'input', className: 'wb-input', type: 'text',
+                'data-testid': 'workspace-root-input',
+                placeholder: workspaceRoot,
+                value: rootDraft,
+                onChange: (event) => { setRootDraft(event.target.value); setRootNotice(null) },
+              }),
+            ]),
+            h('div', { key: 'action', className: 'wb-inline wb-field-action' }, [
+              h('button', {
+                key: 'change', type: 'button', className: 'wb-btn wb-btn-small',
+                'data-testid': 'workspace-root-change',
+                disabled: busy || rootBusy || rootDraft.trim() === '',
+                onClick: () => { setRootNotice(null); setRootConfirm(rootDraft.trim()) },
+              }, rootBusy ? t('workspaceRootChanging') : t('workspaceRootChange')),
+            ]),
+          ]),
+          h('p', { key: 'workspace-root-hint', className: 'wb-muted wb-small' },
+            fmt(t('workspaceRootHint'), { root: workspaceRoot })),
+          rootNotice === null ? null : h('p', {
+            key: 'workspace-root-notice',
+            className: `wb-result ${rootNotice.tone === 'error' ? 'wb-error-text' : 'wb-muted'}`,
+            role: rootNotice.tone === 'error' ? 'alert' : 'status',
+            'data-testid': 'workspace-root-notice',
+            title: rootNotice.detail ?? undefined,
+          }, rootNotice.text),
           h('label', { key: 'writable', className: 'wb-field wb-field-inline' }, [
             h('input', {
               key: 'toggle',
@@ -809,8 +897,22 @@
               h('span', { key: 'kind', className: 'wb-muted' }, ` · ${t(`backupKind_${entry.kind}`)}`),
               h('span', { key: 'size', className: 'wb-muted' }, ` · ${formatBytes(entry.size)}`),
               h('span', { key: 'files', className: 'wb-muted' }, ` · ${backupFilesText(entry.files, t)}`),
+              h('button', {
+                key: 'restore', type: 'button', className: 'wb-btn wb-btn-small wb-backup-restore',
+                'data-testid': `backup-restore-${entry.name}`,
+                disabled: busy || restoreBusy,
+                onClick: () => { setRestoreError(null); setRestoreResult(null); setRestoreTarget(entry) },
+              }, t('restoreButton')),
             ]))),
           ]),
+          restoreError === null ? null : h('p', {
+            key: 'restore-error', className: 'wb-result wb-error-text', 'data-testid': 'restore-error', role: 'alert',
+            title: String(restoreError?.message ?? restoreError),
+          }, fmt(t('restoreFailed'), { message: causeText(restoreError, t) })),
+          restoreResult === null ? null : h('p', {
+            key: 'restore-result', className: 'wb-result wb-muted', 'data-testid': 'restore-result', role: 'status',
+            title: restoreResult.name,
+          }, restoreStagedText(restoreResult.result, t)),
           integrityResult === null ? null : h('p', {
             key: 'integrity-result',
             className: `wb-result ${integrityResult.ok ? 'wb-muted' : 'wb-error-text'}`,
@@ -1055,7 +1157,31 @@
           projectNotice === null ? null : h('p', {
             key: 'project-notice',
             className: 'wb-result wb-muted',
-          }, projectNotice)))
+          }, projectNotice),
+          restoreTarget === null ? null : h(ConfirmDialog, {
+            key: 'restore-confirm-dialog',
+            t,
+            title: t('restoreConfirmTitle'),
+            body: fmt(t('restoreConfirmBody'), {
+              name: restoreTarget.name, time: shortTime(restoreTarget.createdAt),
+            }),
+            confirmLabel: t('restoreConfirmAction'),
+            busy: restoreBusy,
+            testid: 'restore-confirm',
+            onCancel: () => { if (!restoreBusy) setRestoreTarget(null) },
+            onConfirm: () => { runRestore(restoreTarget) },
+          }),
+          rootConfirm === null ? null : h(ConfirmDialog, {
+            key: 'workspace-root-confirm-dialog',
+            t,
+            title: t('workspaceRootConfirmTitle'),
+            body: fmt(t('workspaceRootConfirmBody'), { path: rootConfirm }),
+            confirmLabel: t('workspaceRootConfirmAction'),
+            busy: rootBusy,
+            testid: 'workspace-root-confirm',
+            onCancel: () => { if (!rootBusy) setRootConfirm(null) },
+            onConfirm: () => { runSetRoot(rootConfirm) },
+          })))
     }
 
     // Six ways work usually starts. A recipe fills the brief and the rubric;

@@ -6,13 +6,17 @@
  * every one of them that changes something requires a person.
  */
 
+import { existsSync, statSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 import { transaction, databaseInfo } from '../../persistence/db.js'
-import { validation } from '../../domain/errors.js'
+import { conflict, validation } from '../../domain/errors.js'
 import { AUTONOMY, bounded, oneOf, stringList } from '../validators.js'
 import { integrityOf } from '../../persistence/integrity.js'
 import {
   listBackups as backupsIn, stageRestore, takeBackup,
 } from '../../persistence/store-recovery.js'
+import { createGit } from '../git.js'
+import { expandHome } from '../runs.js'
 import { createCommand } from '../command.js'
 
 /** How old the newest backup may be before the workbench takes one of its own. */
@@ -29,6 +33,9 @@ export function createOperationCommands(ctx) {
     definitions, registry, runtimeStatus, processInfo, assertWritable, warn
   } = ctx
   const command = createCommand(ctx)
+  // The root is checked with git in the same restricted environment a run
+  // uses: the configured PATH, no prompt, no user hooks.
+  const git = createGit()
 
   function runtimeInfo() {
     // What the deployment is configured for, and whether it can run: this is
@@ -234,6 +241,87 @@ export function createOperationCommands(ctx) {
       return saved
     }),
 
+    /**
+     * Point the workspace at another repository. The root is where a run
+     * works when it has no worktree of its own and the repository a run's
+     * worktree is cut from, so it has to be the root of a git repository with
+     * a commit. Nothing may still be in flight: a run that has not finished
+     * or a worktree that still holds uncommitted changes stays with the
+     * repository it was started in, so changing the root underneath it is
+     * refused with the reason. A person's decision, stored in the workspace
+     * row and remembered across restarts.
+     */
+    setWorkspaceRoot: command({ tx: false, human: 'changing the workspace root' }, async (input = {}, actor, { event }) => {
+      const raw = typeof input.path === 'string' ? input.path.trim() : ''
+      if (raw === '') validation('path must be the directory of the repository', { field: 'path', reason: 'required' })
+      const expanded = expandHome(raw)
+      if (!isAbsolute(expanded)) validation('path must be an absolute path', { field: 'path', reason: 'not_absolute' })
+      const target = resolve(expanded)
+      let stats = null
+      try { stats = statSync(target) } catch { stats = null }
+      if (stats === null || !stats.isDirectory()) {
+        validation(`${target} is not an existing directory`, { field: 'path', reason: 'not_a_directory' })
+      }
+      let isRoot = false
+      try {
+        isRoot = await git.isRepoRoot(target)
+      } catch (error) {
+        validation(`git could not inspect ${target}: ${error?.message ?? error}`, { field: 'path', reason: 'git_unavailable' })
+      }
+      if (!isRoot) validation(`${target} is not the root of a git repository`, { field: 'path', reason: 'not_a_repo' })
+      let head = null
+      try { head = await git.head(target) } catch { head = null }
+      if (head === null) validation(`${target} has no commit to start from`, { field: 'path', reason: 'no_commits' })
+
+      const current = repo.workspaceInfo()
+      if (current !== null && current.rootPath === target) return { ...current, changed: false }
+
+      const unfinished = []
+      for (const status of ['running', 'waiting_approval', 'paused', 'blocked']) {
+        for (const run of ro.listRunsByStatus(status, 500)) unfinished.push({ runId: run.id, status })
+      }
+      if (unfinished.length > 0) {
+        conflict(
+          `${unfinished.length} run(s) have not finished; finish or cancel them before moving the workspace`,
+          { reason: 'unfinished_runs', runs: unfinished },
+        )
+      }
+      const dirty = []
+      for (const workspace of ro.listRunWorkspaces()) {
+        if (workspace.status === 'removed' || !existsSync(workspace.path)) continue
+        let changes = []
+        try { changes = await git.statusPorcelain(workspace.path) } catch { changes = [] }
+        if (changes.length > 0) {
+          dirty.push({ runId: workspace.runId, branch: workspace.branch, path: workspace.path, files: changes.length })
+        }
+      }
+      if (dirty.length > 0) {
+        conflict(
+          `${dirty.length} worktree(s) still hold uncommitted changes; commit or clean them before moving the workspace`,
+          { reason: 'dirty_worktrees', worktrees: dirty },
+        )
+      }
+
+      const previous = current?.rootPath ?? null
+      let saved
+      transaction(db, () => {
+        saved = repo.updateWorkspaceRoot(target)
+        // The writable switch is about the workspace root, not about the path
+        // it happened to have: a root that was writable moves with it, and
+        // the other write roots stay as written.
+        const policy = saved.policy ?? {}
+        if (previous !== null && previous !== target
+          && Array.isArray(policy.writeRoots) && policy.writeRoots.includes(previous)) {
+          const writeRoots = [...new Set(policy.writeRoots.map((entry) => (entry === previous ? target : entry)))]
+          saved = repo.updateWorkspacePolicy({ ...policy, writeRoots })
+        }
+        event('workspace.root_changed', { previous, rootPath: target }, {
+          aggregateType: 'workspace', aggregateId: saved.id,
+        })
+      })
+      return { ...saved, changed: true }
+    }),
+
     settings() {
       return {
         ...databaseInfo(db, dbPath),
@@ -241,7 +329,7 @@ export function createOperationCommands(ctx) {
         rootPath,
         // Where a run works when it has no worktree of its own: the directory
         // the "writable execution" switch governs, which is not the store home.
-        workspaceRoot: workspaceRoot ?? repo.workspaceInfo()?.rootPath ?? rootPath,
+        workspaceRoot: repo.workspaceInfo()?.rootPath ?? workspaceRoot ?? rootPath,
         workspace: repo.workspaceInfo(),
         outbox: repo.outboxCounts(),
         stats: repo.stats(),
