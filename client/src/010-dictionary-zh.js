@@ -486,6 +486,8 @@
       scriptsHint: '每个工作树在阶段开始前运行 setup，删除前运行 cleanup。脚本只在工作树目录里运行，环境变量只有最小集合。留空表示不运行。',
       setupScript: 'setup 命令',
       cleanupScript: 'cleanup 命令',
+      envPassthrough: '透传环境变量',
+      envPassthroughHint: '每行一个变量名，从宿主环境透传给 setup 和 cleanup 脚本。保留名（PATH、HOME、LANG、TERM、WORKBENCH_*）会被忽略。',
       runDegraded: '只读执行：{reason}。这次运行没有改动任何文件。',
       degraded_policy: '工作区策略没有授权写入',
       degraded_not_a_repo: '工作区不是 git 仓库',

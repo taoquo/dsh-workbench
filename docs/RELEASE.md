@@ -1,13 +1,32 @@
 # Release Notes and Operations
 
-Version **0.2.3**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.4**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2 and 0.2.3 probes are described in §1.
+0.2.2, 0.2.3 and 0.2.4 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.3
+## 1. What changed in 0.2.4
+
+| Area | Before (0.2.3) | Now |
+|---|---|---|
+| View in the URL | the work view survived a reload in local storage, but the tab and open rooms did not; back left the panel | the tab, an open task or project room and the work view live in the URL fragment (`#wb/focus`, `#wb/work/list`, `#wb/task/<id>`, `#wb/project/<id>`, …). A fragment on load opens that view, changes push history entries and back/forward replay them; an unknown fragment falls back to 焦点. The host path and query are untouched; filters, sort and scroll stay out. The host still does not reopen the panel after a reload — the reader picks 工作台 in the sidebar, and the fragment restores the view |
+| Scripts form | `scripts: { setup, cleanup, envPassthrough }` was documented as API-only | 设置 → 工作区与权限 edits setup, cleanup and envPassthrough (one name per line, trimmed and deduplicated on save; reserved names `PATH`, `HOME`, `LANG`, `TERM`, `WORKBENCH_*` are ignored when a script runs) and saves all three in one `update-workspace-policy` payload |
+| Docs | README and these notes said the scripts had no settings form | corrected; the Web UI sections describe the URL fragment and the scripts form |
+| Tests | 696 | 701 |
+| Schema | v15 | v15 (unchanged; no migration) |
+
+The real-host probe for 0.2.4: the plugin was started in the DSH host named
+above on scratch paths, so the real store was never opened. In the panel it
+opened a task room from a deep link (`#wb/task/<id>`), checked the fragment
+written when switching tabs and work views, replayed back and forward through
+those views, reloaded with a fragment and reopened the panel to the same view,
+and saved setup, cleanup and envPassthrough in 设置 → 工作区与权限, then read
+them back over HTTP. An unknown fragment fell back to 焦点, and the host path
+and query were left alone.
+
+### What changed in 0.2.3 (previous release)
 
 | Area | Before (0.2.2) | Now |
 |---|---|---|
@@ -29,7 +48,7 @@ a restart that opens the restored store). In the panel it exercised the
 restore confirmation dialog in 设置 → 备份, the workspace-root field and its
 refusal notice, and the recovery panel listing backups and staging a restore.
 
-### What changed in 0.2.2 (previous release)
+### What changed in 0.2.2
 
 | Area | Before (0.2.1) | Now |
 |---|---|---|
@@ -254,8 +273,10 @@ The workspace policy (设置 → 工作区与权限, or `POST /commands/update-w
 carries `writeRoots`, which is the daily switch for writable execution: a run whose
 execution root is not covered by `writeRoots` runs read-only and says so. The same
 policy accepts `scripts: { setup, cleanup, envPassthrough }` for the scripts a
-worktree runs around its stages; those are API-only, there is no settings form for
-them yet.
+worktree runs around its stages; 设置 → 工作区与权限 edits all three and saves
+them in the same `update-workspace-policy` payload. `envPassthrough` takes one
+variable name per line (trimmed and deduplicated on save); reserved names
+(`PATH`, `HOME`, `LANG`, `TERM`, `WORKBENCH_*`) are ignored when a script runs.
 
 There is no environment switch to disable the dispatcher; `POST
 /commands/dispatch` drains it synchronously, which is what the tests use.
@@ -305,7 +326,8 @@ service; the other two need the owner's browser session, so read them in 设置.
    `pruneOutbox` command accepts a custom `retentionDays` (1–3650) but has no
    HTTP route.
 8. **The panel is not restored after a reload** — this is host behaviour, see
-   [COMPATIBILITY.md](COMPATIBILITY.md) §3.
+   [COMPATIBILITY.md](COMPATIBILITY.md) §3. Reopening the panel restores the
+   view named by the URL fragment (`#wb/...`).
 9. **A restore is staged and takes a host restart.** 设置 → 备份 and the
    store-unavailable recovery panel both stage a backup (§5) after asking;
    neither can replace the running store. The recovery panel can only list and

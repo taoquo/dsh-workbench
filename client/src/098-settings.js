@@ -89,6 +89,7 @@
       const storedScripts = storedPolicy.scripts ?? {}
       const [setupScript, setSetupScript] = React.useState(storedScripts.setup ?? '')
       const [cleanupScript, setCleanupScript] = React.useState(storedScripts.cleanup ?? '')
+      const [envPassthrough, setEnvPassthrough] = React.useState((storedScripts.envPassthrough ?? []).join('\n'))
       const [policyNetwork, setPolicyNetwork] = React.useState(
         storedPolicy.network === false || storedPolicy.network === 'none' ? 'none'
           : storedPolicy.network === 'web-full' ? 'web-full' : 'web-read',
@@ -118,6 +119,7 @@
         setPolicyWritable(isWritable(policy))
         setSetupScript(policy.scripts?.setup ?? '')
         setCleanupScript(policy.scripts?.cleanup ?? '')
+        setEnvPassthrough((policy.scripts?.envPassthrough ?? []).join('\n'))
         setPolicyNetwork(policy.network === false || policy.network === 'none' ? 'none'
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
@@ -762,6 +764,18 @@
                 onChange: (event) => setCleanupScript(event.target.value),
               }),
             ]),
+            h('label', { key: 'env', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('envPassthrough')),
+              h('textarea', {
+                key: 'input',
+                className: 'wb-input wb-textarea', rows: 3,
+                'data-testid': 'policy-env-passthrough',
+                placeholder: 'CI\nNODE_ENV',
+                value: envPassthrough,
+                onChange: (event) => setEnvPassthrough(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('envPassthroughHint')),
+            ]),
           ]),
           h('div', { key: 'rules', className: 'wb-settings-fields' }, [
             h('label', { key: 'network', className: 'wb-field' }, [
@@ -830,6 +844,7 @@
                       scripts: {
                         setup: setupScript.trim() === '' ? null : setupScript.trim(),
                         cleanup: cleanupScript.trim() === '' ? null : cleanupScript.trim(),
+                        envPassthrough: [...new Set(lines(envPassthrough))],
                       },
                     },
                   })

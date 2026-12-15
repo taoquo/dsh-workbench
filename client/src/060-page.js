@@ -1,6 +1,12 @@
     function WorkbenchPage() {
       const t = localeRef
-      const [tab, setTab] = React.useState('focus')
+      // Read once, before the first render: a fragment naming a view opens
+      // the panel there, and an unknown one is ignored so the panel falls
+      // back to its usual landing page.
+      const initialView = React.useMemo(() => {
+        try { return decodeViewState(window.location.hash) } catch { return null }
+      }, [])
+      const [tab, setTab] = React.useState(initialView?.tab ?? 'focus')
       // Focus's mode lives here so "打开收件箱" can land on the queue itself,
       // not on the page the reader is already looking at.
       const [focusMode, setFocusMode] = React.useState('today')
@@ -28,6 +34,7 @@
       // 列表 was handed the board back on every refresh, while the sort inside
       // it came back as chosen. Same treatment: remember it, ignore junk.
       const [workView, setWorkView] = React.useState(() => {
+        if (initialView !== null && initialView.workView !== undefined) return initialView.workView
         try {
           const stored = window.localStorage.getItem('wb-work-view')
           if (stored === 'board' || stored === 'list' || stored === 'map') return stored
@@ -51,14 +58,67 @@
       // and the view switch that is still on screen when it closes.
       const viewButtonRefs = React.useRef({})
       const restoreViewFocusRef = React.useRef(false)
-      const [openProjectId, setOpenProjectId] = React.useState(null)
+      const [openProjectId, setOpenProjectId] = React.useState(initialView?.openProjectId ?? null)
       // Which skill's detail card is open. It lives here, not inside the
       // Library page, because the command bar can open a skill from anywhere:
       // a reader who searches 架构设计 and presses Enter must land on that
       // skill, not on the Library's first screen.
       const [librarySkill, setLibrarySkill] = React.useState(null)
-      const [selectedId, setSelectedId] = React.useState(null)
+      const [selectedId, setSelectedId] = React.useState(initialView?.selectedId ?? null)
       const [detail, setDetail] = React.useState(null)
+      // The fragment mirrors the view above. The first write replaces the
+      // entry the panel opened on (no phantom "back" step), later changes
+      // push an entry so back and forward walk through the rooms visited.
+      const viewHash = encodeViewState({ tab, selectedId, openProjectId, workView })
+      const viewHashRef = React.useRef(viewHash)
+      const firstViewSyncRef = React.useRef(true)
+      React.useEffect(() => {
+        viewHashRef.current = viewHash
+        const current = typeof window.location.hash === 'string' ? window.location.hash : ''
+        if (current === viewHash) {
+          firstViewSyncRef.current = false
+          return
+        }
+        const history = window.history
+        if (history === undefined || history === null || typeof history.pushState !== 'function') return
+        try {
+          if (firstViewSyncRef.current) history.replaceState(history.state ?? null, '', viewHash)
+          else history.pushState(history.state ?? null, '', viewHash)
+        } catch { /* a host that refuses URL writes still gets the view */ }
+        firstViewSyncRef.current = false
+      }, [viewHash])
+      React.useEffect(() => {
+        const apply = () => {
+          let next = null
+          try { next = decodeViewState(window.location.hash) } catch { next = null }
+          if (next === null) return
+          if (typeof next.selectedId === 'string') {
+            setDetail(null)
+            setSelectedId(next.selectedId)
+            setTab('work')
+            return
+          }
+          if (next.tab === 'work') {
+            setDetail(null)
+            setSelectedId(null)
+            if (next.workView !== undefined) setWorkView(next.workView)
+            setTab('work')
+            return
+          }
+          if (next.tab === 'projects') {
+            setOpenProjectId(next.openProjectId ?? null)
+            setTab('projects')
+            return
+          }
+          setTab(next.tab)
+        }
+        window.addEventListener('popstate', apply)
+        window.addEventListener('hashchange', apply)
+        return () => {
+          window.removeEventListener('popstate', apply)
+          window.removeEventListener('hashchange', apply)
+        }
+      }, [])
       const [projectFilter, setProjectFilter] = React.useState('all')
       const [busy, setBusy] = React.useState(false)
       // A refresh that says nothing looks identical to a refresh that did

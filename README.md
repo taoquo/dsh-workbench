@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.3, pre-1.0.** The store schema (v15) and the HTTP API are
+> **Status: 0.2.4, pre-1.0.** The store schema (v15) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -55,7 +55,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 696 tests, `node --test`, no install step |
+| Tests | 701 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -87,7 +87,7 @@ dsh --profile web --port 3080 --no-open
 `dsh plugin … add` writes `"dsh-workbench": "link:…"` into the profile
 and appends the package to `dsh.profile.bundles`. Open the URL the CLI prints
 and click **工作台** in the sidebar. The panel is not restored automatically
-after a reload.
+after a reload; reopening it restores the view named by the URL fragment.
 
 For the desktop profile the Electron app owns the profile, so `dsh plugin`
 refuses it. Add the dependency and the symlink the way the app does:
@@ -287,7 +287,10 @@ list, `defaultAutonomy` and `maxAutonomy`. A new task starts at
 ceiling no task can exceed — the two are separate, so setting a default does
 not widen what the workspace allows. The same policy accepts
 `scripts: { setup, cleanup, envPassthrough }` for the scripts a worktree runs
-around its stages; those are API-only, there is no settings form for them yet.
+around its stages. 设置 → 工作区与权限 edits all three: setup and cleanup
+commands, and environment variable names to pass through one per line (blank
+lines dropped, duplicates removed on save; reserved names such as `PATH`,
+`HOME`, `LANG`, `TERM` and `WORKBENCH_*` are ignored when the script runs).
 
 A task outside the current workspace adds explicit read-only `mounts` (edit
 task → 只读挂载, at most 10); mounts are additive and can never widen the
@@ -436,6 +439,14 @@ The panel is a full page inside the host, with a sidebar entry of its own.
 | 团队 | the stage profiles that have run: presence, workload, 7-day activity |
 | 能力库 | the method library: playbooks in pipeline order, the workflows and stages that name them, and the principles |
 | 设置 | store and schema, runtime adapters, outbox counters, backup, workspace policy |
+
+The view is reflected in the URL fragment (`#wb/focus`, `#wb/work/list`,
+`#wb/task/<id>`, `#wb/project/<id>`, …): the tab, an open task or project room
+and the work view (board, list or plan map). A reload with the same fragment
+opens that view again once the panel is reopened, a bookmark can point at a
+task room, and the browser's back and forward buttons move between the views
+you visited. Filters, sort and scroll stay out of the URL. The host does not
+reopen the panel by itself after a reload — pick **工作台** in the sidebar.
 
 A task opens into a room with five tabs: **Brief** (objective, scope, criteria),
 **进展** (runs, stages, activity, run control), **交付物** (the primary
@@ -695,7 +706,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 696 tests, node --test; there is nothing to install
+npm test               # 701 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```

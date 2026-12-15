@@ -348,3 +348,80 @@ test('a page whose store cannot open becomes the recovery panel', async () => {
   assert.ok(text.includes('database disk image is malformed'), 'the integrity result is named')
   assert.notEqual(findByTestId(tree, `recovery-backup-${backupEntry.name}`), null, 'the backups are listed')
 })
+
+test('Settings: the scripts form saves setup, cleanup and env passthrough together', async () => {
+  resetTime()
+  const ctx = loadInternals(['Settings', 'ConfirmDialog', 'en'])
+  const calls = stubFetch((path) => {
+    if (path === '/commands/update-workspace-policy') return { value: { updated: true } }
+    return { value: [] }
+  })
+  const base = settingsProps(ctx)
+  const settings = {
+    ...base.settings,
+    workspace: {
+      ...base.settings.workspace,
+      policy: {
+        scripts: { setup: 'npm ci', cleanup: 'rm -rf tmp', envPassthrough: ['CI', 'NODE_ENV'] },
+      },
+    },
+  }
+  const app = ctx.mount(ctx.Settings, { ...base, settings })
+  await drain()
+  let tree = app.render()
+
+  const setup = findEl(tree, 'policy-setup-script')
+  const cleanup = findEl(tree, 'policy-cleanup-script')
+  const env = findEl(tree, 'policy-env-passthrough')
+  assert.equal(setup.props.value, 'npm ci')
+  assert.equal(cleanup.props.value, 'rm -rf tmp')
+  assert.equal(env.props.value, 'CI\nNODE_ENV', 'saved passthrough names appear one per line')
+  assert.ok(textEl(tree).includes(ctx.en.envPassthrough), 'the passthrough field is labelled')
+  assert.ok(textEl(tree).includes(ctx.en.envPassthroughHint), 'the reserved names are explained')
+
+  setup.props.onChange({ target: { value: '  npm run build  ' } })
+  cleanup.props.onChange({ target: { value: '' } })
+  env.props.onChange({ target: { value: ' CI \n\n FOO \n CI \n FOO ' } })
+  tree = app.render()
+  await findEl(tree, 'policy-save').props.onClick()
+  await drain()
+
+  const saved = calls.filter((call) => call.path === '/commands/update-workspace-policy')
+  assert.equal(saved.length, 1)
+  assert.deepEqual(saved[0].body.policy.scripts, {
+    setup: 'npm run build',
+    cleanup: null,
+    envPassthrough: ['CI', 'FOO'],
+  })
+  assert.ok(textEl(app.render()).includes(ctx.en.policySaved))
+})
+
+test('Settings: clearing the scripts form sends nulls and an empty passthrough list', async () => {
+  resetTime()
+  const ctx = loadInternals(['Settings', 'ConfirmDialog', 'en'])
+  const calls = stubFetch((path) => {
+    if (path === '/commands/update-workspace-policy') return { value: { updated: true } }
+    return { value: [] }
+  })
+  const base = settingsProps(ctx)
+  const settings = {
+    ...base.settings,
+    workspace: {
+      ...base.settings.workspace,
+      policy: { scripts: { setup: 'make', cleanup: 'make clean', envPassthrough: ['CI'] } },
+    },
+  }
+  const app = ctx.mount(ctx.Settings, { ...base, settings })
+  await drain()
+  let tree = app.render()
+  findEl(tree, 'policy-setup-script').props.onChange({ target: { value: '   ' } })
+  findEl(tree, 'policy-cleanup-script').props.onChange({ target: { value: '' } })
+  findEl(tree, 'policy-env-passthrough').props.onChange({ target: { value: ' \n  \n' } })
+  tree = app.render()
+  await findEl(tree, 'policy-save').props.onClick()
+  await drain()
+
+  const saved = calls.filter((call) => call.path === '/commands/update-workspace-policy')
+  assert.equal(saved.length, 1)
+  assert.deepEqual(saved[0].body.policy.scripts, { setup: null, cleanup: null, envPassthrough: [] })
+})

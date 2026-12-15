@@ -521,6 +521,8 @@ window.__ModuleLoader__.load({
       scriptsHint: '每个工作树在阶段开始前运行 setup，删除前运行 cleanup。脚本只在工作树目录里运行，环境变量只有最小集合。留空表示不运行。',
       setupScript: 'setup 命令',
       cleanupScript: 'cleanup 命令',
+      envPassthrough: '透传环境变量',
+      envPassthroughHint: '每行一个变量名，从宿主环境透传给 setup 和 cleanup 脚本。保留名（PATH、HOME、LANG、TERM、WORKBENCH_*）会被忽略。',
       runDegraded: '只读执行：{reason}。这次运行没有改动任何文件。',
       degraded_policy: '工作区策略没有授权写入',
       degraded_not_a_repo: '工作区不是 git 仓库',
@@ -1902,6 +1904,8 @@ window.__ModuleLoader__.load({
       scriptsHint: 'Each worktree runs setup before its first stage and cleanup before it is removed. A script runs in the worktree directory with a minimal environment. Leave empty to run nothing.',
       setupScript: 'setup command',
       cleanupScript: 'cleanup command',
+      envPassthrough: 'Environment variables to pass through',
+      envPassthroughHint: 'One name per line, passed from the host environment to setup and cleanup. Reserved names (PATH, HOME, LANG, TERM, WORKBENCH_*) are ignored.',
       runDegraded: 'Read-only run: {reason}. This run changed no files.',
       degraded_policy: 'the workspace policy does not allow writes',
       degraded_not_a_repo: 'the workspace is not a git repository',
@@ -5348,7 +5352,13 @@ window.__ModuleLoader__.load({
 
     function WorkbenchPage() {
       const t = localeRef
-      const [tab, setTab] = React.useState('focus')
+      // Read once, before the first render: a fragment naming a view opens
+      // the panel there, and an unknown one is ignored so the panel falls
+      // back to its usual landing page.
+      const initialView = React.useMemo(() => {
+        try { return decodeViewState(window.location.hash) } catch { return null }
+      }, [])
+      const [tab, setTab] = React.useState(initialView?.tab ?? 'focus')
       // Focus's mode lives here so "打开收件箱" can land on the queue itself,
       // not on the page the reader is already looking at.
       const [focusMode, setFocusMode] = React.useState('today')
@@ -5376,6 +5386,7 @@ window.__ModuleLoader__.load({
       // 列表 was handed the board back on every refresh, while the sort inside
       // it came back as chosen. Same treatment: remember it, ignore junk.
       const [workView, setWorkView] = React.useState(() => {
+        if (initialView !== null && initialView.workView !== undefined) return initialView.workView
         try {
           const stored = window.localStorage.getItem('wb-work-view')
           if (stored === 'board' || stored === 'list' || stored === 'map') return stored
@@ -5399,14 +5410,67 @@ window.__ModuleLoader__.load({
       // and the view switch that is still on screen when it closes.
       const viewButtonRefs = React.useRef({})
       const restoreViewFocusRef = React.useRef(false)
-      const [openProjectId, setOpenProjectId] = React.useState(null)
+      const [openProjectId, setOpenProjectId] = React.useState(initialView?.openProjectId ?? null)
       // Which skill's detail card is open. It lives here, not inside the
       // Library page, because the command bar can open a skill from anywhere:
       // a reader who searches 架构设计 and presses Enter must land on that
       // skill, not on the Library's first screen.
       const [librarySkill, setLibrarySkill] = React.useState(null)
-      const [selectedId, setSelectedId] = React.useState(null)
+      const [selectedId, setSelectedId] = React.useState(initialView?.selectedId ?? null)
       const [detail, setDetail] = React.useState(null)
+      // The fragment mirrors the view above. The first write replaces the
+      // entry the panel opened on (no phantom "back" step), later changes
+      // push an entry so back and forward walk through the rooms visited.
+      const viewHash = encodeViewState({ tab, selectedId, openProjectId, workView })
+      const viewHashRef = React.useRef(viewHash)
+      const firstViewSyncRef = React.useRef(true)
+      React.useEffect(() => {
+        viewHashRef.current = viewHash
+        const current = typeof window.location.hash === 'string' ? window.location.hash : ''
+        if (current === viewHash) {
+          firstViewSyncRef.current = false
+          return
+        }
+        const history = window.history
+        if (history === undefined || history === null || typeof history.pushState !== 'function') return
+        try {
+          if (firstViewSyncRef.current) history.replaceState(history.state ?? null, '', viewHash)
+          else history.pushState(history.state ?? null, '', viewHash)
+        } catch { /* a host that refuses URL writes still gets the view */ }
+        firstViewSyncRef.current = false
+      }, [viewHash])
+      React.useEffect(() => {
+        const apply = () => {
+          let next = null
+          try { next = decodeViewState(window.location.hash) } catch { next = null }
+          if (next === null) return
+          if (typeof next.selectedId === 'string') {
+            setDetail(null)
+            setSelectedId(next.selectedId)
+            setTab('work')
+            return
+          }
+          if (next.tab === 'work') {
+            setDetail(null)
+            setSelectedId(null)
+            if (next.workView !== undefined) setWorkView(next.workView)
+            setTab('work')
+            return
+          }
+          if (next.tab === 'projects') {
+            setOpenProjectId(next.openProjectId ?? null)
+            setTab('projects')
+            return
+          }
+          setTab(next.tab)
+        }
+        window.addEventListener('popstate', apply)
+        window.addEventListener('hashchange', apply)
+        return () => {
+          window.removeEventListener('popstate', apply)
+          window.removeEventListener('hashchange', apply)
+        }
+      }, [])
       const [projectFilter, setProjectFilter] = React.useState('all')
       const [busy, setBusy] = React.useState(false)
       // A refresh that says nothing looks identical to a refresh that did
@@ -6746,6 +6810,49 @@ window.__ModuleLoader__.load({
           onConfirm: () => { runRestore(target) },
         }),
       ])
+    }
+    // The view the panel shows lives in the URL fragment (#wb/...). The host
+    // owns the path and query — its token rides there — so only the fragment
+    // is the workbench's. It survives a reload and a bookmark, and makes the
+    // browser's back and forward buttons walk the views the reader visited.
+    // Filters, sort and scroll stay out: they are working state, not a place.
+    const VIEW_TABS = Object.freeze(['focus', 'work', 'projects', 'team', 'library', 'settings'])
+    const VIEW_WORK_MODES = Object.freeze(['board', 'list', 'map'])
+
+    function encodeViewState({ tab, selectedId = null, openProjectId = null, workView = 'board' } = {}) {
+      const segment = (value) => encodeURIComponent(String(value))
+      const hasId = (value) => value !== null && value !== undefined && value !== ''
+      if (tab === 'work' && hasId(selectedId)) return `#wb/task/${segment(selectedId)}`
+      if (tab === 'work') {
+        const mode = VIEW_WORK_MODES.includes(workView) ? workView : 'board'
+        return mode === 'board' ? '#wb/work' : `#wb/work/${mode}`
+      }
+      if (tab === 'projects') return hasId(openProjectId) ? `#wb/project/${segment(openProjectId)}` : '#wb/projects'
+      return VIEW_TABS.includes(tab) ? `#wb/${tab}` : '#wb/focus'
+    }
+
+    function decodeViewState(hash) {
+      if (typeof hash !== 'string') return null
+      const raw = hash.startsWith('#') ? hash.slice(1) : hash
+      if (!raw.startsWith('wb/')) return null
+      let parts
+      try {
+        parts = raw.slice(3).split('/').filter(Boolean).map(decodeURIComponent)
+      } catch {
+        return null
+      }
+      if (parts.length === 0 || parts.length > 2) return null
+      const [head, value] = parts
+      if (head === 'task' && parts.length === 2) return { tab: 'work', selectedId: value }
+      if (head === 'work') {
+        if (parts.length === 1) return { tab: 'work', workView: 'board', selectedId: null }
+        if (parts.length === 2 && VIEW_WORK_MODES.includes(value)) return { tab: 'work', workView: value, selectedId: null }
+        return null
+      }
+      if (head === 'project' && parts.length === 2) return { tab: 'projects', openProjectId: value }
+      if (head === 'projects' && parts.length === 1) return { tab: 'projects', openProjectId: null }
+      if (parts.length === 1 && head !== 'work' && head !== 'projects' && VIEW_TABS.includes(head)) return { tab: head }
+      return null
     }
     const fallbackT = (key) => en[key] ?? key
     let localeRef = fallbackT
@@ -15655,6 +15762,7 @@ window.__ModuleLoader__.load({
       const storedScripts = storedPolicy.scripts ?? {}
       const [setupScript, setSetupScript] = React.useState(storedScripts.setup ?? '')
       const [cleanupScript, setCleanupScript] = React.useState(storedScripts.cleanup ?? '')
+      const [envPassthrough, setEnvPassthrough] = React.useState((storedScripts.envPassthrough ?? []).join('\n'))
       const [policyNetwork, setPolicyNetwork] = React.useState(
         storedPolicy.network === false || storedPolicy.network === 'none' ? 'none'
           : storedPolicy.network === 'web-full' ? 'web-full' : 'web-read',
@@ -15684,6 +15792,7 @@ window.__ModuleLoader__.load({
         setPolicyWritable(isWritable(policy))
         setSetupScript(policy.scripts?.setup ?? '')
         setCleanupScript(policy.scripts?.cleanup ?? '')
+        setEnvPassthrough((policy.scripts?.envPassthrough ?? []).join('\n'))
         setPolicyNetwork(policy.network === false || policy.network === 'none' ? 'none'
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
@@ -16328,6 +16437,18 @@ window.__ModuleLoader__.load({
                 onChange: (event) => setCleanupScript(event.target.value),
               }),
             ]),
+            h('label', { key: 'env', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('envPassthrough')),
+              h('textarea', {
+                key: 'input',
+                className: 'wb-input wb-textarea', rows: 3,
+                'data-testid': 'policy-env-passthrough',
+                placeholder: 'CI\nNODE_ENV',
+                value: envPassthrough,
+                onChange: (event) => setEnvPassthrough(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('envPassthroughHint')),
+            ]),
           ]),
           h('div', { key: 'rules', className: 'wb-settings-fields' }, [
             h('label', { key: 'network', className: 'wb-field' }, [
@@ -16396,6 +16517,7 @@ window.__ModuleLoader__.load({
                       scripts: {
                         setup: setupScript.trim() === '' ? null : setupScript.trim(),
                         cleanup: cleanupScript.trim() === '' ? null : cleanupScript.trim(),
+                        envPassthrough: [...new Set(lines(envPassthrough))],
                       },
                     },
                   })

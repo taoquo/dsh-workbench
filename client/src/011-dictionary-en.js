@@ -477,6 +477,8 @@
       scriptsHint: 'Each worktree runs setup before its first stage and cleanup before it is removed. A script runs in the worktree directory with a minimal environment. Leave empty to run nothing.',
       setupScript: 'setup command',
       cleanupScript: 'cleanup command',
+      envPassthrough: 'Environment variables to pass through',
+      envPassthroughHint: 'One name per line, passed from the host environment to setup and cleanup. Reserved names (PATH, HOME, LANG, TERM, WORKBENCH_*) are ignored.',
       runDegraded: 'Read-only run: {reason}. This run changed no files.',
       degraded_policy: 'the workspace policy does not allow writes',
       degraded_not_a_repo: 'the workspace is not a git repository',

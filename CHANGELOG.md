@@ -3,6 +3,30 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.4 — 2026-12-15
+
+### Added
+
+- **View state in the URL fragment.** The active tab, an open task or project
+  room and the work view (board, list, plan map) live in `#wb/...` — for
+  example `#wb/focus`, `#wb/work/list`, `#wb/task/<id>`, `#wb/project/<id>`.
+  A fragment on load opens that view; view changes push history entries so the
+  browser's back and forward buttons replay them; an unknown fragment falls
+  back to 焦点. The host path and query are never touched, and filters, sort
+  and scroll stay out of the URL. The host still does not reopen the panel by
+  itself after a reload, so the reader picks 工作台 in the sidebar.
+- **Environment passthrough in the scripts form.** 设置 → 工作区与权限 now
+  edits `scripts.envPassthrough` beside setup and cleanup (one variable name
+  per line, trimmed and deduplicated on save) and saves all three in the same
+  `update-workspace-policy` payload. Reserved names (`PATH`, `HOME`, `LANG`,
+  `TERM`, `WORKBENCH_*`) are ignored at run time; the field says so.
+
+### Fixed
+
+- README and release notes no longer say the worktree scripts are API-only
+  with no settings form; the scripts form has existed since 0.2.2 and now
+  covers all three keys. The Web UI sections describe the URL fragment.
+
 ## 0.2.3 — 2026-12-15
 
 ### Added

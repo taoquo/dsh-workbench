@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.3，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.4，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -46,7 +46,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 696 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 701 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -71,7 +71,8 @@ dsh --profile web --port 3080 --no-open
 ```
 
 `dsh plugin … add` 会把 `"dsh-workbench": "link:…"` 写进 profile，并把包追加到
-`dsh.profile.bundles`。打开 CLI 打印的地址，点侧栏里的 **工作台**。刷新页面后面板不会自动恢复。
+`dsh.profile.bundles`。打开 CLI 打印的地址，点侧栏里的 **工作台**。刷新页面后面板不会自动恢复；
+重新打开后，会回到地址栏片段记录的那个视图。
 
 桌面 profile 由 Electron 应用自己管理，`dsh plugin` 会拒绝它。按应用的做法加依赖和符号链接：
 
@@ -223,8 +224,9 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 （`web-read` / `web-full` / `none`）、可选的工具清单、`defaultAutonomy` 和 `maxAutonomy`。新任务从
 `defaultAutonomy` 开始（除非 brief 里选了级别），`maxAutonomy` 是任何任务都不能超过的上限——两者
 分开，所以设默认值不会放宽工作区允许的范围。同一个策略还接受
-`scripts: { setup, cleanup, envPassthrough }`，用来配置 worktree 在阶段前后运行的脚本；这部分只有
-API，没有设置界面。
+`scripts: { setup, cleanup, envPassthrough }`，用来配置 worktree 在阶段前后运行的脚本。
+「设置 → 工作区与权限」可以一起编辑这三项：setup 和 cleanup 命令，以及要透传的环境变量名（每行一个，
+保存时去掉空行、去重；`PATH`、`HOME`、`LANG`、`TERM`、`WORKBENCH_*` 等保留名在脚本运行时会被忽略）。
 
 工作区之外的任务可以显式加只读挂载（编辑任务 → 只读挂载，最多 10 个）；挂载是叠加的，永远不能放宽
 部署时的工具清单。运行时从工作区加挂载解析出实际的 cwd 和读根，并在应用阶段允许清单之前，按策略和
@@ -326,6 +328,11 @@ API，没有设置界面。
 | 团队 | 运行过的阶段 profile：在线情况、负载、近 7 天活动 |
 | 能力库 | 方法库：按流水线顺序排列的 playbook、引用它们的工作流和阶段，以及原则 |
 | 设置 | 库与 schema、运行时适配器、outbox 计数、备份、工作区策略 |
+
+当前视图会写进地址栏片段（`#wb/focus`、`#wb/work/list`、`#wb/task/<id>`、`#wb/project/<id>` 等）：
+页签、打开的任务或项目房间、工作视图（看板、列表、计划图）。带着同一片段刷新后，重新打开面板会回到
+那个视图；书签可以直接指向任务房间；浏览器的后退/前进会在访问过的视图之间移动。筛选、排序和滚动位置
+不进 URL。宿主不会在刷新后自动重新打开面板——从侧栏点 **工作台** 即可。
 
 任务打开后是一个房间，五个页签：**Brief**（目标、范围、标准）、**进展**（运行、阶段、活动、运行
 控制）、**交付物**（主交付物和过程材料）、**证据**（标准判定、验证、审核推荐）、**计划**（计划
@@ -558,7 +565,7 @@ API，没有设置界面。
 ## 开发
 
 ```bash
-npm test               # 696 个测试，node --test；没有任何东西需要安装
+npm test               # 701 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -623,7 +630,8 @@ docs/                 设计、验证和运维文档
 - local 适配器仍然作为离线路径和测试夹具存在；它仍然会写阶段回执，界面会标明它们是模拟的。
 - 运行按工作流执行固定的清单；没有动态规划器。
 - 刷新页面后面板不会恢复。这是宿主的行为，见
-  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) §3。
+  [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) §3；重新从侧栏打开工作台时，会回到地址栏片段
+  （`#wb/...`）记录的页签、任务或项目房间与工作视图。
 
 ## 文档
 

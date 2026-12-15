@@ -42,7 +42,9 @@ These were discovered while making the probe pass; each one changed the code.
 1. **Panel selection is not restored after a page reload.** The sidebar entry
    reappears, but the main slot stays on whatever the host selected by default.
    Automation must click the sidebar entry after every reload; a user sees the
-   same thing. Do not treat a missing panel as a failed registration.
+   same thing. Do not treat a missing panel as a failed registration. Once the
+   panel is reopened, the workbench restores the view named by the URL
+   fragment (since 0.2.4).
 2. **`ctx.logger.info` is not visible in the CLI's stdout at the default log
    level.** Startup logs only show the token URL, the SQLite warning, and the
    model listing. Registration is therefore proven through the live
