@@ -13,7 +13,7 @@ import { conflict, validation } from '../../domain/errors.js'
 import { AUTONOMY, bounded, oneOf, stringList } from '../validators.js'
 import { integrityOf } from '../../persistence/integrity.js'
 import {
-  listBackups as backupsIn, stageRestore, takeBackup,
+  cancelStagedRestore, listBackups as backupsIn, stageRestore, stagedRestoreInfo, takeBackup,
 } from '../../persistence/store-recovery.js'
 import { createGit } from '../git.js'
 import { expandHome } from '../runs.js'
@@ -151,6 +151,23 @@ export function createOperationCommands(ctx) {
         name: staged.name, path: staged.path, schemaVersion: staged.schemaVersion, safetyBackup,
       }, { aggregateType: 'workspace', aggregateId: repo.defaultIds().workspaceId })
       return { ...staged, safetyBackup }
+    }),
+
+    /** The restore waiting for the next start, if one was staged. */
+    restoreStatus() {
+      return { staged: stagedRestoreInfo({ dbPath }) }
+    },
+
+    /**
+     * Drop a staged restore. Nothing about the running store changes, and the
+     * next start finds no marker and keeps the current store.
+     */
+    cancelRestore: command({ tx: false, operator: 'canceling a staged restore' }, (_input, _actor, { event }) => {
+      const canceled = cancelStagedRestore({ dbPath })
+      event('workspace.restore_canceled', {
+        name: canceled.name, backup: canceled.backup, stagedAt: canceled.stagedAt,
+      }, { aggregateType: 'workspace', aggregateId: repo.defaultIds().workspaceId })
+      return canceled
     }),
 
     /**

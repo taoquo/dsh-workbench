@@ -3,6 +3,28 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.5 — 2026-12-16
+
+### Added
+
+- **Toggle a criterion between required and optional in Brief.** On an open
+  task the 必需/可选 chip on each criterion in the Brief tab is now a button.
+  Clicking it updates the criterion through `update-work-item` with the task's
+  expected revision, keeping criterion ids, wording and verdicts; the 证据 tab
+  stays read-only and the new-task multi-line syntax is unchanged.
+- **Tool list in 设置 → 工作区与权限.** The workspace policy's optional `tools`
+  list now has a 工具清单 field: one tool name per line, trimmed and
+  deduplicated on save, and empty sends `tools: null` so the deployment
+  allowlist applies. The hint explains that the list can only narrow what the
+  deployment offers, which the Runtime section lists.
+- **Pending restore visibility and cancel.** `GET /queries/restore` reports the
+  restore waiting for the next start (`staged`, or `null`), and
+  `POST /commands/cancel-restore` (a person's decision, also available in
+  recovery mode) removes the marker immediately without a restart and records
+  `workspace.restore_canceled`. 设置 → 备份 and the recovery panel show
+  已安排恢复 with 取消恢复 behind a confirmation, and the restore confirmation
+  warns when it would replace an already scheduled restore.
+
 ## 0.2.4 — 2026-12-15
 
 ### Added

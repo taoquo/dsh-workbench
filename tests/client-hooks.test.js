@@ -395,6 +395,106 @@ test('the room renders one tab, and every tab builds from the context it is give
   instance.unmount()
 })
 
+test('BriefRoom: a criterion row toggles required/optional and keeps ids and verifiers', async () => {
+  resetTime()
+  const ctx = loadInternals(['BriefRoom', 'en'])
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({
+      path: String(url).replace(/^.*\/workbench\/api/, ''),
+      body: init?.body === undefined ? null : JSON.parse(init.body),
+    })
+    return {
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, value: {} }),
+    }
+  }
+  const t = (key) => ctx.en[key] ?? key
+  const item = {
+    id: 'wi_1', revision: 7, status: 'in_progress',
+    objective: 'Write the notes', context: null,
+    acceptanceCriteria: [
+      { id: 'ac_1', description: 'Notes list every change', required: true, status: 'passed', verifierType: 'agent' },
+      { id: 'ac_2', description: 'Polished wording', required: false, status: 'pending', verifierType: 'human' },
+    ],
+  }
+  const notices = []
+  const props = {
+    detail: { attachments: [] },
+    t,
+    act: async (fn, notice) => { const result = await fn(); notices.push(notice); return result },
+    busy: false,
+    showNotice() {},
+    item,
+    roomClosed: false,
+    openEvidence() {},
+    editingCriteria: false,
+    canAddCriteria: true,
+    setRoomTab() {},
+    guidance: '',
+    setGuidance() {},
+    openAttachment: null,
+    setOpenAttachment() {},
+    attachmentInputRef: { current: null },
+    scopeBlock: [],
+    exclusionBlock: [],
+    factsRail: null,
+    openCriteriaEditor() {},
+    criteriaEditor: null,
+  }
+  const app = ctx.mount(ctx.BriefRoom, props)
+  let toggle = null
+  walk(app.render(), (node) => {
+    if (node.props?.['data-testid'] === 'criterion-toggle-ac_1') toggle = node
+  })
+  assert.notEqual(toggle, null, 'an open task shows the required flag as a button')
+  assert.equal(toggle.type, 'button')
+  assert.equal(toggle.props['aria-label'], ctx.en.criterionToggleAria
+    .replace('{description}', 'Notes list every change')
+    .replace('{state}', ctx.en.criteriaRequired))
+
+  await toggle.props.onClick()
+  await drain()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].path, '/commands/update-work-item')
+  assert.deepEqual(calls[0].body, {
+    id: 'wi_1',
+    expectedRevision: 7,
+    acceptanceCriteria: [
+      { id: 'ac_1', description: 'Notes list every change', required: false, verifierType: 'agent' },
+      { id: 'ac_2', description: 'Polished wording', required: false, verifierType: 'human' },
+    ],
+  })
+  assert.equal(notices[0], ctx.en.criterionNowOptional)
+
+  let optionalToggle = null
+  walk(app.render(), (node) => {
+    if (node.props?.['data-testid'] === 'criterion-toggle-ac_2') optionalToggle = node
+  })
+  assert.notEqual(optionalToggle, null)
+  assert.equal(optionalToggle.props['aria-label'], ctx.en.criterionToggleAria
+    .replace('{description}', 'Polished wording')
+    .replace('{state}', ctx.en.criteriaOptional))
+  await optionalToggle.props.onClick()
+  await drain()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].body.acceptanceCriteria[1].required, true)
+  assert.equal(notices[1], ctx.en.criterionNowRequired)
+
+  // A closed task renders the same flags as plain text.
+  const closed = ctx.mount(ctx.BriefRoom, {
+    ...props, item: { ...item, status: 'completed' }, canAddCriteria: false, roomClosed: true,
+  })
+  let closedToggle = null
+  let closedSpan = null
+  walk(closed.render(), (node) => {
+    if (node.props?.['data-testid'] === 'criterion-toggle-ac_1') closedToggle = node
+    if (node.type === 'span' && node.props?.className === 'wb-criterion-required') closedSpan = node
+  })
+  assert.equal(closedToggle, null)
+  assert.notEqual(closedSpan, null)
+})
+
 // ── the shared run store ─────────────────────────────────────────────────────
 test('useRunDetail: one run is one request per tick however many panels show it', async () => {
   resetTime()

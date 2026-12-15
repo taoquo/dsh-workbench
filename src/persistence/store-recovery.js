@@ -288,6 +288,11 @@ export function stageRestore({ rootPath, dbPath }, name, stagedBy = null) {
   // never what the next open reads.
   const marker = `${dbPath}.restore`
   writeFileSync(`${marker}.tmp`, JSON.stringify(request))
+  // A staged restore replaces any earlier pending one, including a half-applied
+  // attempt left by a boot whose swap failed; the next open must carry out the
+  // backup named here, not the abandoned attempt.
+  rmSync(`${marker}.applying`, { force: true })
+  rmSync(`${dbPath}.restoring`, { force: true })
   renameSync(`${marker}.tmp`, marker)
   return {
     staged: true,
@@ -297,6 +302,46 @@ export function stageRestore({ rootPath, dbPath }, name, stagedBy = null) {
     stagedAt: request.stagedAt,
     restartRequired: true,
   }
+}
+
+/**
+ * What restore is waiting for the next start, if any. A marker left in the
+ * applying state by an interrupted boot still names a restore the next open
+ * will retry, so it counts as pending too. An unreadable marker still counts:
+ * canceling it is how a person gets out of it.
+ */
+export function stagedRestoreInfo({ dbPath } = {}) {
+  const staged = `${dbPath}.restore`
+  const applying = `${dbPath}.restore.applying`
+  const applyingActive = existsSync(applying)
+  if (!applyingActive && !existsSync(staged)) return null
+  let request = null
+  try {
+    request = JSON.parse(readFileSync(applyingActive ? applying : staged, 'utf8'))
+  } catch {
+    // A marker nobody can read has no name or time; it can still be canceled.
+  }
+  const backup = typeof request?.backup === 'string' ? request.backup : null
+  return {
+    name: backup === null ? null : basename(backup),
+    backup,
+    stagedAt: typeof request?.stagedAt === 'string' ? request.stagedAt : null,
+    stagedBy: typeof request?.stagedBy === 'string' ? request.stagedBy : null,
+    applying: applyingActive,
+  }
+}
+
+/**
+ * Remove a staged restore without starting anything. The next open of the
+ * store finds no marker and uses the current store.
+ */
+export function cancelStagedRestore({ dbPath } = {}) {
+  const info = stagedRestoreInfo({ dbPath })
+  if (info === null) conflict('no restore is staged', {})
+  for (const suffix of ['.restore', '.restore.applying', '.restore.tmp', '.restoring']) {
+    rmSync(`${dbPath}${suffix}`, { force: true })
+  }
+  return { canceled: true, ...info }
 }
 
 /**

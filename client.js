@@ -434,6 +434,9 @@ window.__ModuleLoader__.load({
       nextStepStartCriteria: '写下验收标准',
       nextStepViewProgress: '查看进度',
       criteriaOptional: '可选',
+      criterionToggleAria: '「{description}」当前{state}，点击切换必需 / 可选',
+      criterionNowRequired: '已设为必需标准',
+      criterionNowOptional: '已设为可选标准',
       searchTasks: '搜索标题、目标或验收标准',
       taskCount: '{shown} / {total} 项任务',
       noMatch: '没有匹配的任务',
@@ -610,6 +613,15 @@ window.__ModuleLoader__.load({
       restoreStaged: '已暂存恢复「{name}」，重启宿主后生效。当前库已自动备份为 {safetyBackup}，可以用它撤销这次恢复。',
       restoreStagedNoSafety: '已暂存恢复「{name}」，重启宿主后生效。',
       restoreFailed: '无法恢复这个备份：{message}',
+      restorePendingTitle: '已安排恢复',
+      restorePendingText: '下次启动宿主时将从备份「{name}」恢复（安排于 {time}）。',
+      restoreCancelButton: '取消恢复',
+      restoreCancelConfirmTitle: '取消已安排的恢复？',
+      restoreCancelConfirmBody: '取消后，下次启动仍使用当前库；备份「{name}」会继续留在备份列表里。',
+      restoreCancelConfirmAction: '取消恢复',
+      restoreCanceled: '已取消安排的恢复',
+      restoreCancelFailed: '无法取消恢复：{message}',
+      restoreReplacePending: '当前已安排从「{name}」恢复；确认后会改为这份备份。',
       standbyBanner: '另一个工作台进程正在使用这个存储。这个页面只能查看，不能修改；等对方退出后刷新即可。',
       simulatorBanner: '当前执行阶段的是本地模拟器：它不会真的运行，产出是固定模板。要用真实模型，请在插件配置里设 runtime: dsh。',
       conflictLeaseHeld: '另一个工作台进程正在使用这个存储，这个页面不能修改',
@@ -1119,6 +1131,8 @@ window.__ModuleLoader__.load({
       policyNetworkRead: '只读联网',
       policyNetworkFull: '完整联网',
       policyNetworkNone: '不联网',
+      policyToolsTitle: '工具清单（可选）',
+      policyToolsHint: '每行一个工具名；留空沿用部署允许的工具。清单只能把工具收窄到列出的名字，不能授予部署没有的工具；部署提供哪些见下方「运行时」。',
       policyDefault: '新任务默认自主度',
       policyDefaultHint: '新任务从这一档开始；任务里随时可改，仍受下面的上限约束。',
       policyCeiling: '自主度上限',
@@ -1364,6 +1378,7 @@ window.__ModuleLoader__.load({
       event_workspace_policy_updated: '工作区策略已更新',
       event_workspace_root_changed: '工作区根目录已改为 {root}',
       event_workspace_restore_staged: '已暂存从 {name} 恢复',
+      event_workspace_restore_canceled: '已取消安排的恢复：{name}',
       event_work_item_reopened: '已撤销完成，回到待审查',
       event_work_item_review_overdue: '等待审查已超过 {hours} 小时',
       event_work_item_auto_reviewed: '自动审查给出了 {count} 条建议',
@@ -1814,6 +1829,9 @@ window.__ModuleLoader__.load({
       waitingSummaryIdle: 'No run started',
       waitingOverdue: 'Waiting over 48 hours',
       criteriaOptional: 'Optional',
+      criterionToggleAria: '{description} is {state}; click to switch between required and optional',
+      criterionNowRequired: 'Marked as required',
+      criterionNowOptional: 'Marked as optional',
       searchTasks: 'Search title, objective or criteria',
       taskCount: '{shown} / {total} tasks',
       noMatch: 'No matching tasks',
@@ -1993,6 +2011,15 @@ window.__ModuleLoader__.load({
       restoreStaged: 'Restore staged from "{name}"; it takes effect when the host restarts. The current store was backed up as {safetyBackup}, which can undo it.',
       restoreStagedNoSafety: 'Restore staged from "{name}"; it takes effect when the host restarts.',
       restoreFailed: 'Could not restore this backup: {message}',
+      restorePendingTitle: 'Restore scheduled',
+      restorePendingText: 'The store will be restored from "{name}" on the next host start (scheduled {time}).',
+      restoreCancelButton: 'Cancel restore',
+      restoreCancelConfirmTitle: 'Cancel the scheduled restore?',
+      restoreCancelConfirmBody: 'The next start keeps the current store; the backup "{name}" stays in the backups list.',
+      restoreCancelConfirmAction: 'Cancel restore',
+      restoreCanceled: 'Scheduled restore canceled',
+      restoreCancelFailed: 'Could not cancel the restore: {message}',
+      restoreReplacePending: 'A restore from "{name}" is already scheduled; confirming will replace it with this backup.',
       standbyBanner: 'Another workbench process is using this store. This page can only read; refresh once that process has exited.',
       simulatorBanner: 'Stages are running on the local simulator: nothing is really executed and the output is a fixed template. Set runtime: dsh in the plugin config to use a real model.',
       conflictLeaseHeld: 'Another workbench process is using this store, so this page cannot change anything',
@@ -2503,6 +2530,8 @@ window.__ModuleLoader__.load({
       policyNetworkRead: 'Read-only web',
       policyNetworkFull: 'Full web',
       policyNetworkNone: 'No network',
+      policyToolsTitle: 'Tool list (optional)',
+      policyToolsHint: 'One tool name per line; leave empty to keep the deployment allowlist. The list can only narrow tools to the names listed and cannot grant tools the deployment does not offer; see Runtime below for what the deployment offers.',
       policyDefault: 'Default autonomy for new tasks',
       policyDefaultHint: 'New tasks start at this level; you can change it per task, and the ceiling below still applies.',
       policyCeiling: 'Autonomy ceiling',
@@ -2742,6 +2771,7 @@ window.__ModuleLoader__.load({
       event_workspace_policy_updated: 'Workspace policy updated',
       event_workspace_root_changed: 'Workspace root changed to {root}',
       event_workspace_restore_staged: 'Restore staged from {name}',
+      event_workspace_restore_canceled: 'Scheduled restore canceled: {name}',
       event_work_item_reopened: 'Completion undone; back to review',
       event_work_item_review_overdue: 'Waiting for review for over {hours} h',
       event_work_item_auto_reviewed: 'Automatic review suggested {count} verdict(s)',
@@ -2986,6 +3016,7 @@ window.__ModuleLoader__.load({
       workItem: (id) => call(`/queries/work-item?id=${encodeURIComponent(id)}`),
       settings: () => call('/queries/settings'),
       backups: () => call('/queries/backups'),
+      restoreStatus: () => call('/queries/restore'),
       run: (id) => call(`/queries/run?id=${encodeURIComponent(id)}`),
       activity: (runId, after = 0, limit = 200) => call(
         `/queries/activity?runId=${encodeURIComponent(runId)}&after=${after}&limit=${limit}`,
@@ -3025,6 +3056,7 @@ window.__ModuleLoader__.load({
       decideApproval: (body) => call('/commands/decide-approval', body),
       backup: () => call('/commands/backup', {}),
       restore: (body) => call('/commands/restore', body),
+      cancelRestore: (body) => call('/commands/cancel-restore', body),
       dispatch: (body) => call('/commands/dispatch', body),
       retryOutbox: (body) => call('/commands/retry-outbox', body),
       updateProject: (body) => call('/commands/update-project', body),
@@ -4157,6 +4189,10 @@ window.__ModuleLoader__.load({
         case 'workspace.restore_staged':
           return text('event_workspace_restore_staged',
             `restore staged from ${payload.name ?? ''}`,
+            { name: payload.name ?? '' }, t)
+        case 'workspace.restore_canceled':
+          return text('event_workspace_restore_canceled',
+            `scheduled restore canceled: ${payload.name ?? ''}`,
             { name: payload.name ?? '' }, t)
         case 'work_item.reopened':
           return text('event_work_item_reopened', 'completion undone; back to review', {}, t)
@@ -6698,11 +6734,12 @@ window.__ModuleLoader__.load({
     // without a provider that the page itself would sit outside of.
     /**
      * The store could not be opened, so the page has nothing to draw but this
-     * panel. The host stays up in recovery mode for exactly three reads and one
-     * command (health, integrity, backups, restore), so the panel asks what is
-     * wrong, lists the backups on disk and lets a person stage one for the
-     * next start of the host. A restore is never immediate: the answer says so
-     * and the page asks for a restart instead of pretending to recover itself.
+     * panel. The host stays up in recovery mode for exactly four reads and two
+     * commands (health, integrity, backups, restore status; restore and cancel
+     * restore), so the panel asks what is wrong, lists the backups on disk and
+     * lets a person stage one for the next start of the host or cancel a
+     * staged restore. A restore is never immediate: the answer says so and the
+     * page asks for a restart instead of pretending to recover itself.
      */
     function StoreRecovery({ error, t, onRetry }) {
       const [backups, setBackups] = React.useState(null)
@@ -6712,6 +6749,11 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [result, setResult] = React.useState(null)
       const [restoreError, setRestoreError] = React.useState(null)
+      const [pending, setPending] = React.useState(null)
+      const [cancelTarget, setCancelTarget] = React.useState(false)
+      const [cancelBusy, setCancelBusy] = React.useState(false)
+      const [cancelError, setCancelError] = React.useState(null)
+      const [canceled, setCanceled] = React.useState(false)
 
       React.useEffect(() => {
         let alive = true
@@ -6723,6 +6765,9 @@ window.__ModuleLoader__.load({
             setBackups([])
             setLoadError(cause)
           })
+        queries.restoreStatus()
+          .then((answer) => { if (alive) setPending(answer?.staged ?? null) })
+          .catch(() => {})
         return () => { alive = false }
       }, [tick])
 
@@ -6730,15 +6775,39 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setRestoreError(null)
         setResult(null)
+        setCancelError(null)
+        setCanceled(false)
         try {
           const answer = await commands.restore({ name: entry.name })
           setResult({ name: entry.name, answer })
+          setPending({
+            name: answer?.name ?? entry.name,
+            stagedAt: answer?.stagedAt ?? null,
+          })
           setTick((value) => value + 1)
         } catch (cause) {
           setRestoreError(cause)
         } finally {
           setBusy(false)
           setTarget(null)
+        }
+      }
+
+      const runCancelRestore = async () => {
+        setCancelBusy(true)
+        setCancelError(null)
+        setRestoreError(null)
+        try {
+          await commands.cancelRestore({})
+          setPending(null)
+          setResult(null)
+          setCanceled(true)
+          setTick((value) => value + 1)
+        } catch (cause) {
+          setCancelError(cause)
+        } finally {
+          setCancelBusy(false)
+          setCancelTarget(false)
         }
       }
 
@@ -6760,6 +6829,36 @@ window.__ModuleLoader__.load({
           key: 'restore-error', className: 'wb-result wb-error-text', 'data-testid': 'recovery-error', role: 'alert',
           title: String(restoreError?.message ?? restoreError),
         }, fmt(t('restoreFailed'), { message: causeText(restoreError, t) })),
+        pending === null ? null : h('div', {
+          key: 'pending', className: 'wb-restore-pending', 'data-testid': 'recovery-restore-pending', role: 'status',
+        }, [
+          h('p', { key: 'title', className: 'wb-small wb-muted' }, t('restorePendingTitle')),
+          h('p', {
+            key: 'text', 'data-testid': 'recovery-restore-pending-text', title: pending.name ?? undefined,
+          }, fmt(t('restorePendingText'), {
+            name: pending.name ?? '—',
+            time: pending.stagedAt ? shortTime(pending.stagedAt, t) : '—',
+          })),
+          h('button', {
+            key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'recovery-restore-cancel',
+            disabled: busy || cancelBusy,
+            onClick: () => {
+              setCancelError(null)
+              setCanceled(false)
+              setCancelTarget(true)
+            },
+          }, t('restoreCancelButton')),
+        ]),
+        canceled ? h('p', {
+          key: 'cancel-result', className: 'wb-result wb-muted',
+          'data-testid': 'recovery-cancel-result', role: 'status',
+        }, t('restoreCanceled')) : null,
+        cancelError === null ? null : h('p', {
+          key: 'cancel-error', className: 'wb-result wb-error-text',
+          'data-testid': 'recovery-cancel-error', role: 'alert',
+          title: String(cancelError?.message ?? cancelError),
+        }, fmt(t('restoreCancelFailed'), { message: causeText(cancelError, t) })),
         h('div', { key: 'backups', className: 'wb-backups', 'data-testid': 'recovery-backups' }, [
           h('h3', { key: 'title', className: 'wb-small wb-muted' }, t('recoveryBackupsTitle')),
           backups === null
@@ -6802,13 +6901,26 @@ window.__ModuleLoader__.load({
           title: t('restoreConfirmTitle'),
           body: fmt(t('restoreConfirmBody'), {
             name: target.name, time: shortTime(target.createdAt, t),
-          }),
+          }) + (pending === null
+            ? ''
+            : ` ${fmt(t('restoreReplacePending'), { name: pending.name ?? '—' })}`),
           confirmLabel: t('restoreConfirmAction'),
           busy,
           testid: 'recovery-restore-confirm',
           onCancel: () => { if (!busy) setTarget(null) },
           onConfirm: () => { runRestore(target) },
         }),
+        cancelTarget ? h(ConfirmDialog, {
+          key: 'restore-cancel-confirm-dialog',
+          t,
+          title: t('restoreCancelConfirmTitle'),
+          body: fmt(t('restoreCancelConfirmBody'), { name: pending?.name ?? '—' }),
+          confirmLabel: t('restoreCancelConfirmAction'),
+          busy: cancelBusy,
+          testid: 'recovery-cancel-restore-confirm',
+          onCancel: () => { if (!cancelBusy) setCancelTarget(false) },
+          onConfirm: () => { runCancelRestore() },
+        }) : null,
       ])
     }
     // The view the panel shows lives in the URL fragment (#wb/...). The host
@@ -11501,14 +11613,46 @@ window.__ModuleLoader__.load({
                 h('span', {
                   key: 'status', className: 'wb-pill', 'data-status': criterion.status,
                 }, criterionStatusText(criterion.status, t)),
-                h('span', { key: 'required', className: 'wb-criterion-required' },
-                  criterion.required ? t('criteriaRequired') : t('criteriaOptional')),
+                canAddCriteria ? h('button', {
+                  key: 'required',
+                  type: 'button',
+                  className: 'wb-criterion-required wb-criterion-toggle',
+                  'data-testid': `criterion-toggle-${criterion.id}`,
+                  title: fmt(t('criterionToggleAria'), {
+                    description: criterion.description,
+                    state: criterion.required ? t('criteriaRequired') : t('criteriaOptional'),
+                  }),
+                  'aria-label': fmt(t('criterionToggleAria'), {
+                    description: criterion.description,
+                    state: criterion.required ? t('criteriaRequired') : t('criteriaOptional'),
+                  }),
+                  disabled: busy,
+                  onClick: () => toggleCriterion(criterion),
+                }, criterion.required ? t('criteriaRequired') : t('criteriaOptional'))
+                  : h('span', { key: 'required', className: 'wb-criterion-required' },
+                    criterion.required ? t('criteriaRequired') : t('criteriaOptional')),
               ]))),
         editingCriteria || item.acceptanceCriteria.length === 0 || bannerOffersVerdicts
           ? null : h('p', {
             key: 'hint', className: 'wb-muted wb-small',
           }, t('briefCriteriaHint')),
       ])
+      // The editor can add and remove criteria, but it cannot say which are
+      // optional. The row itself is the shortest place to flip that flag, and
+      // sending the whole list back unchanged keeps ids and verdicts.
+      const toggleCriterion = (criterion) => {
+        const nextRequired = !criterion.required
+        return act(() => commands.updateTask({
+          id: item.id,
+          expectedRevision: item.revision,
+          acceptanceCriteria: item.acceptanceCriteria.map((entry) => ({
+            id: entry.id,
+            description: entry.description,
+            required: entry.id === criterion.id ? nextRequired : entry.required,
+            ...(entry.verifierType === undefined ? {} : { verifierType: entry.verifierType }),
+          })),
+        }), nextRequired ? t('criterionNowRequired') : t('criterionNowOptional'))
+      }
       const sendGuidance = (event) => {
         event.preventDefault()
         const text = guidance.trim()
@@ -15720,6 +15864,11 @@ window.__ModuleLoader__.load({
       const [restoreBusy, setRestoreBusy] = React.useState(false)
       const [restoreResult, setRestoreResult] = React.useState(null)
       const [restoreError, setRestoreError] = React.useState(null)
+      const [restorePending, setRestorePending] = React.useState(null)
+      const [cancelRestoreTarget, setCancelRestoreTarget] = React.useState(false)
+      const [cancelRestoreBusy, setCancelRestoreBusy] = React.useState(false)
+      const [cancelRestoreError, setCancelRestoreError] = React.useState(null)
+      const [restoreCanceled, setRestoreCanceled] = React.useState(false)
       // What is on disk: the newest backups with what each one carries, so a
       // person can see that the deliverable files are in them.
       const [backups, setBackups] = React.useState(null)
@@ -15729,6 +15878,9 @@ window.__ModuleLoader__.load({
         queries.backups()
           .then((list) => { if (alive) setBackups(Array.isArray(list) ? list : []) })
           .catch(() => { if (alive) setBackups([]) })
+        queries.restoreStatus()
+          .then((answer) => { if (alive) setRestorePending(answer?.staged ?? null) })
+          .catch(() => {})
         return () => { alive = false }
       }, [backupsTick])
       const [integrityBusy, setIntegrityBusy] = React.useState(false)
@@ -15763,6 +15915,7 @@ window.__ModuleLoader__.load({
       const [setupScript, setSetupScript] = React.useState(storedScripts.setup ?? '')
       const [cleanupScript, setCleanupScript] = React.useState(storedScripts.cleanup ?? '')
       const [envPassthrough, setEnvPassthrough] = React.useState((storedScripts.envPassthrough ?? []).join('\n'))
+      const [policyTools, setPolicyTools] = React.useState((storedPolicy.tools ?? []).join('\n'))
       const [policyNetwork, setPolicyNetwork] = React.useState(
         storedPolicy.network === false || storedPolicy.network === 'none' ? 'none'
           : storedPolicy.network === 'web-full' ? 'web-full' : 'web-read',
@@ -15793,6 +15946,7 @@ window.__ModuleLoader__.load({
         setSetupScript(policy.scripts?.setup ?? '')
         setCleanupScript(policy.scripts?.cleanup ?? '')
         setEnvPassthrough((policy.scripts?.envPassthrough ?? []).join('\n'))
+        setPolicyTools((policy.tools ?? []).join('\n'))
         setPolicyNetwork(policy.network === false || policy.network === 'none' ? 'none'
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
@@ -15863,9 +16017,15 @@ window.__ModuleLoader__.load({
         setRestoreBusy(true)
         setRestoreError(null)
         setRestoreResult(null)
+        setCancelRestoreError(null)
+        setRestoreCanceled(false)
         try {
           const result = await commands.restore({ name: entry.name })
           setRestoreResult({ name: entry.name, result })
+          setRestorePending({
+            name: result?.name ?? entry.name,
+            stagedAt: result?.stagedAt ?? null,
+          })
           setBackupsTick((value) => value + 1)
           await refresh()
         } catch (cause) {
@@ -15873,6 +16033,24 @@ window.__ModuleLoader__.load({
         } finally {
           setRestoreBusy(false)
           setRestoreTarget(null)
+        }
+      }
+
+      const runCancelRestore = async () => {
+        setCancelRestoreBusy(true)
+        setCancelRestoreError(null)
+        setRestoreError(null)
+        try {
+          await commands.cancelRestore({})
+          setRestorePending(null)
+          setRestoreResult(null)
+          setRestoreCanceled(true)
+          setBackupsTick((value) => value + 1)
+        } catch (cause) {
+          setCancelRestoreError(cause)
+        } finally {
+          setCancelRestoreBusy(false)
+          setCancelRestoreTarget(false)
         }
       }
 
@@ -16414,6 +16592,19 @@ window.__ModuleLoader__.load({
               }),
             ]),
           ]),
+          h('div', { key: 'tools', className: 'wb-settings-fields' }, [
+            h('label', { key: 'field', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyToolsTitle')),
+              h('textarea', {
+                key: 'input',
+                className: 'wb-input wb-textarea', rows: 3,
+                'data-testid': 'policy-tools',
+                value: policyTools,
+                onChange: (event) => setPolicyTools(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('policyToolsHint')),
+            ]),
+          ]),
           h('h3', { key: 'scripts-heading', className: 'wb-section-heading' }, t('scriptsTitle')),
           h('p', { key: 'scripts-hint', className: 'wb-muted wb-small' }, t('scriptsHint')),
           h('div', { key: 'scripts', className: 'wb-settings-fields' }, [
@@ -16506,11 +16697,13 @@ window.__ModuleLoader__.load({
                 // The root is the toggle's business; the textarea never
                 // carries it, so one directory has exactly one control.
                 const others = lines(policyWriteRoots).filter((line) => line !== workspaceRoot)
+                const toolNames = [...new Set(lines(policyTools))]
                 try {
                   await commands.updateWorkspacePolicy({
                     policy: {
                       readRoots: lines(policyRoots),
                       writeRoots: policyWritable && workspaceRoot !== '' ? [workspaceRoot, ...others] : others,
+                      tools: toolNames.length === 0 ? null : toolNames,
                       network: policyNetwork,
                       defaultAutonomy: policyDefault,
                       maxAutonomy: policyCeiling === '' ? null : policyCeiling,
@@ -16601,6 +16794,36 @@ window.__ModuleLoader__.load({
             key: 'restore-result', className: 'wb-result wb-muted', 'data-testid': 'restore-result', role: 'status',
             title: restoreResult.name,
           }, restoreStagedText(restoreResult.result, t)),
+          restorePending === null ? null : h('div', {
+            key: 'restore-pending', className: 'wb-restore-pending', 'data-testid': 'restore-pending', role: 'status',
+          }, [
+            h('p', { key: 'title', className: 'wb-small wb-muted' }, t('restorePendingTitle')),
+            h('p', {
+              key: 'text', 'data-testid': 'restore-pending-text', title: restorePending.name ?? undefined,
+            }, fmt(t('restorePendingText'), {
+              name: restorePending.name ?? '—',
+              time: restorePending.stagedAt ? shortTime(restorePending.stagedAt) : '—',
+            })),
+            h('button', {
+              key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'restore-cancel',
+              disabled: busy || restoreBusy || cancelRestoreBusy,
+              onClick: () => {
+                setCancelRestoreError(null)
+                setRestoreCanceled(false)
+                setCancelRestoreTarget(true)
+              },
+            }, t('restoreCancelButton')),
+          ]),
+          restoreCanceled ? h('p', {
+            key: 'restore-cancel-result', className: 'wb-result wb-muted',
+            'data-testid': 'restore-cancel-result', role: 'status',
+          }, t('restoreCanceled')) : null,
+          cancelRestoreError === null ? null : h('p', {
+            key: 'restore-cancel-error', className: 'wb-result wb-error-text',
+            'data-testid': 'restore-cancel-error', role: 'alert',
+            title: String(cancelRestoreError?.message ?? cancelRestoreError),
+          }, fmt(t('restoreCancelFailed'), { message: causeText(cancelRestoreError, t) })),
           integrityResult === null ? null : h('p', {
             key: 'integrity-result',
             className: `wb-result ${integrityResult.ok ? 'wb-muted' : 'wb-error-text'}`,
@@ -16852,13 +17075,26 @@ window.__ModuleLoader__.load({
             title: t('restoreConfirmTitle'),
             body: fmt(t('restoreConfirmBody'), {
               name: restoreTarget.name, time: shortTime(restoreTarget.createdAt),
-            }),
+            }) + (restorePending === null
+              ? ''
+              : ` ${fmt(t('restoreReplacePending'), { name: restorePending.name ?? '—' })}`),
             confirmLabel: t('restoreConfirmAction'),
             busy: restoreBusy,
             testid: 'restore-confirm',
             onCancel: () => { if (!restoreBusy) setRestoreTarget(null) },
             onConfirm: () => { runRestore(restoreTarget) },
           }),
+          cancelRestoreTarget ? h(ConfirmDialog, {
+            key: 'restore-cancel-confirm-dialog',
+            t,
+            title: t('restoreCancelConfirmTitle'),
+            body: fmt(t('restoreCancelConfirmBody'), { name: restorePending?.name ?? '—' }),
+            confirmLabel: t('restoreCancelConfirmAction'),
+            busy: cancelRestoreBusy,
+            testid: 'restore-cancel-confirm',
+            onCancel: () => { if (!cancelRestoreBusy) setCancelRestoreTarget(false) },
+            onConfirm: () => { runCancelRestore() },
+          }) : null,
           rootConfirm === null ? null : h(ConfirmDialog, {
             key: 'workspace-root-confirm-dialog',
             t,
@@ -18005,6 +18241,12 @@ window.__ModuleLoader__.load({
       .wb-criterion-required { font-size:11.5px; color:var(--wb-ink-faint);
         border:0.5px solid var(--wb-line-strong); border-radius:var(--dsw-radius-sm);
         padding:0 5px; line-height:1.7; }
+      .wb-criterion-toggle { background:transparent; cursor:pointer; font-family:inherit; }
+      .wb-criterion-toggle:hover:not(:disabled) { color:var(--wb-ink-muted); border-color:var(--wb-ink-faint); }
+      .wb-criterion-toggle:disabled { cursor:default; opacity:0.6; }
+      .wb-restore-pending { display:flex; flex-direction:column; align-items:flex-start; gap:6px;
+        padding:8px 10px; border:0.5px solid var(--wb-line-strong); border-radius:var(--dsw-radius-sm); }
+      .wb-restore-pending p { margin:0; }
       .wb-pill[data-status="pending"] { color:var(--wb-st-awaiting_input);
         background:color-mix(in srgb, var(--wb-st-awaiting_input) 10%, transparent); }
       .wb-pill[data-status="passed"] { color:var(--wb-st-completed);

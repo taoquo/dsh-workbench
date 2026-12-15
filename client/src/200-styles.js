@@ -563,6 +563,12 @@
       .wb-criterion-required { font-size:11.5px; color:var(--wb-ink-faint);
         border:0.5px solid var(--wb-line-strong); border-radius:var(--dsw-radius-sm);
         padding:0 5px; line-height:1.7; }
+      .wb-criterion-toggle { background:transparent; cursor:pointer; font-family:inherit; }
+      .wb-criterion-toggle:hover:not(:disabled) { color:var(--wb-ink-muted); border-color:var(--wb-ink-faint); }
+      .wb-criterion-toggle:disabled { cursor:default; opacity:0.6; }
+      .wb-restore-pending { display:flex; flex-direction:column; align-items:flex-start; gap:6px;
+        padding:8px 10px; border:0.5px solid var(--wb-line-strong); border-radius:var(--dsw-radius-sm); }
+      .wb-restore-pending p { margin:0; }
       .wb-pill[data-status="pending"] { color:var(--wb-st-awaiting_input);
         background:color-mix(in srgb, var(--wb-st-awaiting_input) 10%, transparent); }
       .wb-pill[data-status="passed"] { color:var(--wb-st-completed);

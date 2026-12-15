@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.4，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.5，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -46,7 +46,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 701 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 705 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -221,7 +221,9 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ### 策略与跨工作区执行
 
 权限挂在工作区上。「设置 → 工作区与权限」保存 `readRoots`、`writeRoots`、`network`
-（`web-read` / `web-full` / `none`）、可选的工具清单、`defaultAutonomy` 和 `maxAutonomy`。新任务从
+（`web-read` / `web-full` / `none`）、可选的工具清单、`defaultAutonomy` 和 `maxAutonomy`。工具清单
+每行一个阶段可用的工具名（保存时去掉空行、去重；留空发送 `tools: null`，沿用部署允许的工具）；
+清单只能收窄工具，不能授予部署没有的工具，部署提供哪些见「运行时」。新任务从
 `defaultAutonomy` 开始（除非 brief 里选了级别），`maxAutonomy` 是任何任务都不能超过的上限——两者
 分开，所以设默认值不会放宽工作区允许的范围。同一个策略还接受
 `scripts: { setup, cleanup, envPassthrough }`，用来配置 worktree 在阶段前后运行的脚本。
@@ -336,7 +338,9 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 
 任务打开后是一个房间，五个页签：**Brief**（目标、范围、标准）、**进展**（运行、阶段、活动、运行
 控制）、**交付物**（主交付物和过程材料）、**证据**（标准判定、验证、审核推荐）、**计划**（计划
-修订、子节点、依赖）。快捷键：**⌘K** 命令面板，**⌘J** 新建任务，**⌘Enter** 提交。
+修订、子节点、依赖）。在 **Brief** 里，未关闭任务的每条标准旁的「必需 / 可选」标签是一个按钮：
+点击即可在不改措辞和判定的情况下切换这条标准的必填性；「证据」页保持只读。快捷键：**⌘K**
+命令面板，**⌘J** 新建任务，**⌘Enter** 提交。
 
 ## 配置
 
@@ -417,6 +421,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `GET /queries/runtime` | 选中的运行时适配器和每个已注册适配器的可用性 |
 | `GET /queries/integrity` | `PRAGMA integrity_check` 的结果 |
 | `GET /queries/backups` | 恢复可以指定的备份，最新在前，每份带着它包含什么（只有数据库，或连同文件） |
+| `GET /queries/restore` | 等待下次启动执行的恢复（`staged`：备份名、安排时间、是否由中断的启动留下 `applying` 状态），没有则为 `null` |
 | `GET /queries/skills` | 这个插件注册的技能，从 DSH 读回 |
 | `GET /queries/tools` | 这个插件注册的工具，从 DSH 读回 |
 | `GET /queries/services` | 这个插件实际能触达哪些宿主服务 |
@@ -487,6 +492,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `POST /commands/record-verification` | 为某个阶段记录一次验证运行 |
 | `POST /commands/backup` | 用 `VACUUM INTO` 在 `~/.dsh/workbench/backups/` 下做一份带时间戳的拷贝，交付物和附件文件一并放在旁边；保留最新 10 份。启动时如果最新的一份超过一天，会自动做同样的备份 |
 | `POST /commands/restore` | 检查该目录下的一份备份并把它暂存为库；宿主下次启动时它成为正式的库 |
+| `POST /commands/cancel-restore` | 取消已安排的恢复（只有人能操作）；立即移除标记，下次启动沿用当前的库；没有待恢复时返回 `409 CONFLICT` |
 
 ### Webhook
 
@@ -565,7 +571,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 701 个测试，node --test；没有任何东西需要安装
+npm test               # 705 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -618,8 +624,10 @@ docs/                 设计、验证和运维文档
   `in_progress`，下一次运行要人在「进展」里启动。
 - 恢复备份永远是暂存的，不会立刻生效（见「恢复」）：「设置 → 备份」里每份备份都有「恢复此备份」，
   库打不开时整页会变成恢复面板，列出同样的备份并提供恢复。两处都会先确认，并且要重启宿主才生效。
-  `pruneOutbox` 里的已送达和已跳过行会在超过 30 天后由调度器每小时一次的 tick 清理；只有服务层
-  才有的 `pruneOutbox` 命令（可传自定义 `retentionDays`）没有 HTTP 路由。
+  两处都会显示已安排的恢复（备份名和时间）并提供「取消恢复」；取消先确认，立即移除标记且无需重启；
+  再次暂存其他备份时会提示会替换当前已安排的恢复。`pruneOutbox` 里的已送达和已跳过行会在超过 30 天后
+  由调度器每小时一次的 tick 清理；只有服务层才有的 `pruneOutbox` 命令（可传自定义 `retentionDays`）
+  没有 HTTP 路由。
 - 工作区根是一个存下来的设置（`workspace.root_path`；schema v15 增加了
   `workspace.root_changed_at`）。库第一次创建时它取自 `workspaceRoot`（或 `rootPath`），之后人可以
   在「设置」里或通过 `POST /commands/set-workspace-root` 把它指向另一个目录。目标必须是至少有一个

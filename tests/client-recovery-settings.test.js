@@ -425,3 +425,144 @@ test('Settings: clearing the scripts form sends nulls and an empty passthrough l
   assert.equal(saved.length, 1)
   assert.deepEqual(saved[0].body.policy.scripts, { setup: null, cleanup: null, envPassthrough: [] })
 })
+
+test('Settings: the policy tools field narrows the list and clears back to null', async () => {
+  resetTime()
+  const ctx = loadInternals(['Settings', 'ConfirmDialog', 'en'])
+  const calls = stubFetch((path) => {
+    if (path === '/commands/update-workspace-policy') return { value: { updated: true } }
+    return { value: [] }
+  })
+  const base = settingsProps(ctx)
+  const settings = {
+    ...base.settings,
+    workspace: {
+      ...base.settings.workspace,
+      policy: { tools: ['read', 'workbench_web_search'] },
+    },
+  }
+  const app = ctx.mount(ctx.Settings, { ...base, settings })
+  await drain()
+  let tree = app.render()
+
+  const tools = findEl(tree, 'policy-tools')
+  assert.notEqual(tools, null)
+  assert.equal(tools.props.value, 'read\nworkbench_web_search')
+  assert.ok(textEl(tree).includes(ctx.en.policyToolsTitle))
+  assert.ok(textEl(tree).includes(ctx.en.policyToolsHint))
+
+  tools.props.onChange({ target: { value: ' read \n\n glob \n read ' } })
+  tree = app.render()
+  await findEl(tree, 'policy-save').props.onClick()
+  await drain()
+  let saved = calls.filter((call) => call.path === '/commands/update-workspace-policy')
+  assert.equal(saved.length, 1)
+  assert.deepEqual(saved[0].body.policy.tools, ['read', 'glob'])
+
+  tree = app.render()
+  findEl(tree, 'policy-tools').props.onChange({ target: { value: ' \n ' } })
+  tree = app.render()
+  await findEl(tree, 'policy-save').props.onClick()
+  await drain()
+  saved = calls.filter((call) => call.path === '/commands/update-workspace-policy')
+  assert.equal(saved.length, 2)
+  assert.equal(saved[1].body.policy.tools, null, 'an empty list clears back to the deployment default')
+})
+
+test('Settings: a pending restore is shown, replaced with a warning and can be canceled', async () => {
+  resetTime()
+  const ctx = loadInternals(['Settings', 'ConfirmDialog', 'en'])
+  let staged = { name: backupEntry.name, stagedAt: '2026-12-14T11:00:00.000Z', applying: false }
+  const calls = stubFetch((path, body) => {
+    if (path === '/queries/backups') return { value: [backupEntry] }
+    if (path === '/queries/restore') return { value: { staged } }
+    if (path === '/commands/restore') {
+      return { value: { staged: true, name: body.name, stagedAt: '2026-12-16T00:00:00.000Z', restartRequired: true } }
+    }
+    if (path === '/commands/cancel-restore') {
+      staged = null
+      return { value: { canceled: true, name: backupEntry.name } }
+    }
+    return { value: [] }
+  })
+  const base = settingsProps(ctx)
+  const app = ctx.mount(ctx.Settings, base)
+  await drain()
+  let tree = app.render()
+
+  assert.notEqual(findEl(tree, 'restore-pending'), null)
+  const pendingText = findEl(tree, 'restore-pending-text')
+  assert.ok(textEl(pendingText).includes(backupEntry.name), 'the pending restore names the backup')
+
+  findEl(tree, `backup-restore-${backupEntry.name}`).props.onClick()
+  tree = app.render()
+  let dialog = findDialog(tree, ctx, 'restore-confirm')
+  assert.notEqual(dialog, null)
+  assert.ok(dialog.props.body.includes(
+    ctx.en.restoreReplacePending.replace('{name}', backupEntry.name),
+  ), 'staging another backup warns that it replaces the pending restore')
+  dialog.props.onCancel()
+  tree = app.render()
+  assert.equal(calls.filter((call) => call.path === '/commands/restore').length, 0)
+
+  findEl(tree, 'restore-cancel').props.onClick()
+  tree = app.render()
+  dialog = findDialog(tree, ctx, 'restore-cancel-confirm')
+  assert.notEqual(dialog, null)
+  assert.equal(dialog.props.title, ctx.en.restoreCancelConfirmTitle)
+  assert.ok(dialog.props.body.includes(backupEntry.name))
+  await dialog.props.onConfirm()
+  await drain()
+  tree = app.render()
+  assert.equal(findEl(tree, 'restore-pending'), null)
+  assert.equal(textEl(findEl(tree, 'restore-cancel-result')), ctx.en.restoreCanceled)
+  const canceled = calls.filter((call) => call.path === '/commands/cancel-restore')
+  assert.equal(canceled.length, 1)
+  assert.deepEqual(canceled[0].body, {})
+  assert.equal(calls.filter((call) => call.path === '/commands/restore').length, 0)
+})
+
+test('StoreRecovery: a pending restore is visible and can be canceled', async () => {
+  resetTime()
+  let staged = { name: backupEntry.name, stagedAt: '2026-12-14T11:00:00.000Z' }
+  const calls = stubFetch((path) => {
+    if (path === '/queries/backups') return { value: [backupEntry] }
+    if (path === '/queries/restore') return { value: { staged } }
+    if (path === '/commands/cancel-restore') {
+      staged = null
+      return { value: { canceled: true, name: backupEntry.name } }
+    }
+    return { value: [] }
+  })
+  const ctx = loadInternals(['StoreRecovery', 'ConfirmDialog', 'en'])
+  const t = (key) => ctx.en[key] ?? key
+  const error = { code: 'STORE_UNAVAILABLE', message: 'store is unavailable', details: { result: 'page 3 is corrupt' } }
+  const app = ctx.mount(ctx.StoreRecovery, { error, t, onRetry() {} })
+  await drain()
+  let tree = app.render()
+
+  assert.notEqual(findEl(tree, 'recovery-restore-pending'), null)
+  assert.ok(textEl(findEl(tree, 'recovery-restore-pending-text')).includes(backupEntry.name))
+
+  findEl(tree, `recovery-restore-${backupEntry.name}`).props.onClick()
+  tree = app.render()
+  let dialog = findDialog(tree, ctx, 'recovery-restore-confirm')
+  assert.notEqual(dialog, null)
+  assert.ok(dialog.props.body.includes(
+    ctx.en.restoreReplacePending.replace('{name}', backupEntry.name),
+  ))
+  dialog.props.onCancel()
+  tree = app.render()
+
+  findEl(tree, 'recovery-restore-cancel').props.onClick()
+  tree = app.render()
+  dialog = findDialog(tree, ctx, 'recovery-cancel-restore-confirm')
+  assert.notEqual(dialog, null)
+  assert.equal(dialog.props.title, ctx.en.restoreCancelConfirmTitle)
+  await dialog.props.onConfirm()
+  await drain()
+  tree = app.render()
+  assert.equal(findEl(tree, 'recovery-restore-pending'), null)
+  assert.equal(textEl(findEl(tree, 'recovery-cancel-result')), ctx.en.restoreCanceled)
+  assert.equal(calls.filter((call) => call.path === '/commands/cancel-restore').length, 1)
+})

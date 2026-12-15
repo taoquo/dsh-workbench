@@ -348,6 +348,26 @@ test('a restore is staged, and the next open of the store is the backup', () => 
       assert.equal(existsSync(`${dbPath}.restore`), true)
       // Staging changes nothing about the store that is still open.
       assert.equal(service.listWorkItems().length, 2)
+      // The pending restore can be read back and called off; canceling removes
+      // the marker and leaves the current store the one the next open uses.
+      const pending = service.restoreStatus().staged
+      assert.equal(pending.name, backupName)
+      assert.equal(pending.stagedAt, staged.stagedAt)
+      assert.equal(pending.applying, false)
+      assert.equal(codeOf(() => service.cancelRestore({}, 'agent:one')), 'FORBIDDEN')
+      const canceled = service.cancelRestore({})
+      assert.equal(canceled.canceled, true)
+      assert.equal(canceled.name, backupName)
+      assert.equal(service.restoreStatus().staged, null)
+      assert.equal(existsSync(`${dbPath}.restore`), false)
+      assert.equal(codeOf(() => service.cancelRestore({})), 'CONFLICT')
+      // Stage it again for the restart that follows.
+      const restaged = service.restore({ name: backupName })
+      assert.equal(restaged.staged, true)
+      assert.equal(service.restoreStatus().staged.name, backupName)
+      const events = service.listEvents('ws_default')
+      assert.ok(events.some((entry) => entry.type === 'workspace.restore_canceled'
+        && entry.payload?.name === backupName), 'the cancellation is recorded in the log')
     } finally {
       db.close()
     }
@@ -439,6 +459,10 @@ test('a store that is not a database still loads the plugin, and only recovery a
       assert.equal(backups.status, 200)
       assert.deepEqual(backups.body.value.map((backup) => backup.name), [backupName])
 
+      const statusBefore = await apiJson(api.base, '/queries/restore')
+      assert.equal(statusBefore.status, 200)
+      assert.equal(statusBefore.body.value.staged, null)
+
       const write = await apiJson(api.base, '/commands/transition', {
         method: 'POST', body: { id: 'wi_missing', to: 'ready' },
       })
@@ -454,6 +478,35 @@ test('a store that is not a database still loads the plugin, and only recovery a
       })
       assert.equal(staged.status, 200)
       assert.equal(staged.body.value.staged, true)
+
+      const statusStaged = await apiJson(api.base, '/queries/restore')
+      assert.equal(statusStaged.status, 200)
+      assert.equal(statusStaged.body.value.staged.name, backupName)
+
+      const cancelRefused = await apiJson(api.base, '/commands/cancel-restore', {
+        method: 'POST', body: {}, headers: { 'x-workbench-actor': 'agent:one' },
+      })
+      assert.equal(cancelRefused.status, 403)
+      const canceled = await apiJson(api.base, '/commands/cancel-restore', {
+        method: 'POST', body: {},
+      })
+      assert.equal(canceled.status, 200)
+      assert.equal(canceled.body.value.canceled, true)
+      assert.equal(canceled.body.value.name, backupName)
+      const statusCanceled = await apiJson(api.base, '/queries/restore')
+      assert.equal(statusCanceled.status, 200)
+      assert.equal(statusCanceled.body.value.staged, null)
+      const cancelNothing = await apiJson(api.base, '/commands/cancel-restore', {
+        method: 'POST', body: {},
+      })
+      assert.equal(cancelNothing.status, 409)
+
+      // Stage again so the restart below still applies the backup.
+      const stagedAgain = await apiJson(api.base, '/commands/restore', {
+        method: 'POST', body: { name: backupName },
+      })
+      assert.equal(stagedAgain.status, 200)
+      assert.equal(stagedAgain.body.value.staged, true)
     } finally {
       await api.close()
     }

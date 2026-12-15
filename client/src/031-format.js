@@ -1068,6 +1068,10 @@
           return text('event_workspace_restore_staged',
             `restore staged from ${payload.name ?? ''}`,
             { name: payload.name ?? '' }, t)
+        case 'workspace.restore_canceled':
+          return text('event_workspace_restore_canceled',
+            `scheduled restore canceled: ${payload.name ?? ''}`,
+            { name: payload.name ?? '' }, t)
         case 'work_item.reopened':
           return text('event_work_item_reopened', 'completion undone; back to review', {}, t)
         case 'work_item.review_overdue':

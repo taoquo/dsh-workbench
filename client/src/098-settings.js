@@ -47,6 +47,11 @@
       const [restoreBusy, setRestoreBusy] = React.useState(false)
       const [restoreResult, setRestoreResult] = React.useState(null)
       const [restoreError, setRestoreError] = React.useState(null)
+      const [restorePending, setRestorePending] = React.useState(null)
+      const [cancelRestoreTarget, setCancelRestoreTarget] = React.useState(false)
+      const [cancelRestoreBusy, setCancelRestoreBusy] = React.useState(false)
+      const [cancelRestoreError, setCancelRestoreError] = React.useState(null)
+      const [restoreCanceled, setRestoreCanceled] = React.useState(false)
       // What is on disk: the newest backups with what each one carries, so a
       // person can see that the deliverable files are in them.
       const [backups, setBackups] = React.useState(null)
@@ -56,6 +61,9 @@
         queries.backups()
           .then((list) => { if (alive) setBackups(Array.isArray(list) ? list : []) })
           .catch(() => { if (alive) setBackups([]) })
+        queries.restoreStatus()
+          .then((answer) => { if (alive) setRestorePending(answer?.staged ?? null) })
+          .catch(() => {})
         return () => { alive = false }
       }, [backupsTick])
       const [integrityBusy, setIntegrityBusy] = React.useState(false)
@@ -90,6 +98,7 @@
       const [setupScript, setSetupScript] = React.useState(storedScripts.setup ?? '')
       const [cleanupScript, setCleanupScript] = React.useState(storedScripts.cleanup ?? '')
       const [envPassthrough, setEnvPassthrough] = React.useState((storedScripts.envPassthrough ?? []).join('\n'))
+      const [policyTools, setPolicyTools] = React.useState((storedPolicy.tools ?? []).join('\n'))
       const [policyNetwork, setPolicyNetwork] = React.useState(
         storedPolicy.network === false || storedPolicy.network === 'none' ? 'none'
           : storedPolicy.network === 'web-full' ? 'web-full' : 'web-read',
@@ -120,6 +129,7 @@
         setSetupScript(policy.scripts?.setup ?? '')
         setCleanupScript(policy.scripts?.cleanup ?? '')
         setEnvPassthrough((policy.scripts?.envPassthrough ?? []).join('\n'))
+        setPolicyTools((policy.tools ?? []).join('\n'))
         setPolicyNetwork(policy.network === false || policy.network === 'none' ? 'none'
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
@@ -190,9 +200,15 @@
         setRestoreBusy(true)
         setRestoreError(null)
         setRestoreResult(null)
+        setCancelRestoreError(null)
+        setRestoreCanceled(false)
         try {
           const result = await commands.restore({ name: entry.name })
           setRestoreResult({ name: entry.name, result })
+          setRestorePending({
+            name: result?.name ?? entry.name,
+            stagedAt: result?.stagedAt ?? null,
+          })
           setBackupsTick((value) => value + 1)
           await refresh()
         } catch (cause) {
@@ -200,6 +216,24 @@
         } finally {
           setRestoreBusy(false)
           setRestoreTarget(null)
+        }
+      }
+
+      const runCancelRestore = async () => {
+        setCancelRestoreBusy(true)
+        setCancelRestoreError(null)
+        setRestoreError(null)
+        try {
+          await commands.cancelRestore({})
+          setRestorePending(null)
+          setRestoreResult(null)
+          setRestoreCanceled(true)
+          setBackupsTick((value) => value + 1)
+        } catch (cause) {
+          setCancelRestoreError(cause)
+        } finally {
+          setCancelRestoreBusy(false)
+          setCancelRestoreTarget(false)
         }
       }
 
@@ -741,6 +775,19 @@
               }),
             ]),
           ]),
+          h('div', { key: 'tools', className: 'wb-settings-fields' }, [
+            h('label', { key: 'field', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyToolsTitle')),
+              h('textarea', {
+                key: 'input',
+                className: 'wb-input wb-textarea', rows: 3,
+                'data-testid': 'policy-tools',
+                value: policyTools,
+                onChange: (event) => setPolicyTools(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('policyToolsHint')),
+            ]),
+          ]),
           h('h3', { key: 'scripts-heading', className: 'wb-section-heading' }, t('scriptsTitle')),
           h('p', { key: 'scripts-hint', className: 'wb-muted wb-small' }, t('scriptsHint')),
           h('div', { key: 'scripts', className: 'wb-settings-fields' }, [
@@ -833,11 +880,13 @@
                 // The root is the toggle's business; the textarea never
                 // carries it, so one directory has exactly one control.
                 const others = lines(policyWriteRoots).filter((line) => line !== workspaceRoot)
+                const toolNames = [...new Set(lines(policyTools))]
                 try {
                   await commands.updateWorkspacePolicy({
                     policy: {
                       readRoots: lines(policyRoots),
                       writeRoots: policyWritable && workspaceRoot !== '' ? [workspaceRoot, ...others] : others,
+                      tools: toolNames.length === 0 ? null : toolNames,
                       network: policyNetwork,
                       defaultAutonomy: policyDefault,
                       maxAutonomy: policyCeiling === '' ? null : policyCeiling,
@@ -928,6 +977,36 @@
             key: 'restore-result', className: 'wb-result wb-muted', 'data-testid': 'restore-result', role: 'status',
             title: restoreResult.name,
           }, restoreStagedText(restoreResult.result, t)),
+          restorePending === null ? null : h('div', {
+            key: 'restore-pending', className: 'wb-restore-pending', 'data-testid': 'restore-pending', role: 'status',
+          }, [
+            h('p', { key: 'title', className: 'wb-small wb-muted' }, t('restorePendingTitle')),
+            h('p', {
+              key: 'text', 'data-testid': 'restore-pending-text', title: restorePending.name ?? undefined,
+            }, fmt(t('restorePendingText'), {
+              name: restorePending.name ?? '—',
+              time: restorePending.stagedAt ? shortTime(restorePending.stagedAt) : '—',
+            })),
+            h('button', {
+              key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'restore-cancel',
+              disabled: busy || restoreBusy || cancelRestoreBusy,
+              onClick: () => {
+                setCancelRestoreError(null)
+                setRestoreCanceled(false)
+                setCancelRestoreTarget(true)
+              },
+            }, t('restoreCancelButton')),
+          ]),
+          restoreCanceled ? h('p', {
+            key: 'restore-cancel-result', className: 'wb-result wb-muted',
+            'data-testid': 'restore-cancel-result', role: 'status',
+          }, t('restoreCanceled')) : null,
+          cancelRestoreError === null ? null : h('p', {
+            key: 'restore-cancel-error', className: 'wb-result wb-error-text',
+            'data-testid': 'restore-cancel-error', role: 'alert',
+            title: String(cancelRestoreError?.message ?? cancelRestoreError),
+          }, fmt(t('restoreCancelFailed'), { message: causeText(cancelRestoreError, t) })),
           integrityResult === null ? null : h('p', {
             key: 'integrity-result',
             className: `wb-result ${integrityResult.ok ? 'wb-muted' : 'wb-error-text'}`,
@@ -1179,13 +1258,26 @@
             title: t('restoreConfirmTitle'),
             body: fmt(t('restoreConfirmBody'), {
               name: restoreTarget.name, time: shortTime(restoreTarget.createdAt),
-            }),
+            }) + (restorePending === null
+              ? ''
+              : ` ${fmt(t('restoreReplacePending'), { name: restorePending.name ?? '—' })}`),
             confirmLabel: t('restoreConfirmAction'),
             busy: restoreBusy,
             testid: 'restore-confirm',
             onCancel: () => { if (!restoreBusy) setRestoreTarget(null) },
             onConfirm: () => { runRestore(restoreTarget) },
           }),
+          cancelRestoreTarget ? h(ConfirmDialog, {
+            key: 'restore-cancel-confirm-dialog',
+            t,
+            title: t('restoreCancelConfirmTitle'),
+            body: fmt(t('restoreCancelConfirmBody'), { name: restorePending?.name ?? '—' }),
+            confirmLabel: t('restoreCancelConfirmAction'),
+            busy: cancelRestoreBusy,
+            testid: 'restore-cancel-confirm',
+            onCancel: () => { if (!cancelRestoreBusy) setCancelRestoreTarget(false) },
+            onConfirm: () => { runCancelRestore() },
+          }) : null,
           rootConfirm === null ? null : h(ConfirmDialog, {
             key: 'workspace-root-confirm-dialog',
             t,

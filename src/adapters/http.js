@@ -18,10 +18,13 @@ const STATUS_BY_CODE = {
 
 /**
  * The routes that still answer when the store could not be opened: what is
- * wrong with it, what can be restored, and the restore itself. Everything
+ * wrong with it, what can be restored, and the restore commands. Everything
  * else answers 503 — there is no store to answer from.
  */
-const RECOVERY_PATHS = new Set(['/health', '/queries/integrity', '/queries/backups', '/commands/restore'])
+const RECOVERY_PATHS = new Set([
+  '/health', '/queries/integrity', '/queries/backups', '/queries/restore',
+  '/commands/restore', '/commands/cancel-restore',
+])
 
 /** The header a webhook caller presents a trigger's secret in. */
 const TRIGGER_SECRET_HEADER = 'x-workbench-trigger-secret'
@@ -468,6 +471,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service === null ? recovery.integrity() : service.integrity()
       case '/queries/backups':
         return service === null ? recovery.listBackups() : service.listBackups()
+      case '/queries/restore':
+        return service === null ? recovery.restoreStatus() : service.restoreStatus()
       // Live introspection: proves what DSH actually registered, rather than
       // what the bundle intended to register.
       case '/queries/skills': {
@@ -637,6 +642,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service.backup(actor)
       case '/commands/restore':
         return service === null ? recovery.restore(body, actor) : service.restore(body, actor)
+      case '/commands/cancel-restore':
+        return service === null ? recovery.cancelRestore(body, actor) : service.cancelRestore(body, actor)
       default:
         throw new WorkbenchError('NOT_FOUND', `unknown command route: ${path}`)
     }

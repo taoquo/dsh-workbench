@@ -16,7 +16,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { openDatabase, storeHealth } from './src/persistence/db.js'
-import { listBackups, stageRestore } from './src/persistence/store-recovery.js'
+import { cancelStagedRestore, listBackups, stageRestore, stagedRestoreInfo } from './src/persistence/store-recovery.js'
 import { createWorkbenchService } from './src/application/service.js'
 import { requireOperator } from './src/application/actors.js'
 import { registerSkills } from './src/adapters/skills.js'
@@ -285,6 +285,11 @@ export function apply(ctx, config = {}) {
       restore: (input, actor) => {
         const stagedBy = requireOperator(actor, 'restoring a backup')
         return stageRestore({ rootPath: cfg.rootPath, dbPath: cfg.dbPath }, input?.name, stagedBy)
+      },
+      restoreStatus: () => ({ staged: stagedRestoreInfo({ dbPath: cfg.dbPath }) }),
+      cancelRestore: (input, actor) => {
+        requireOperator(actor, 'canceling a staged restore')
+        return cancelStagedRestore({ dbPath: cfg.dbPath })
       },
     }
     registerApi()

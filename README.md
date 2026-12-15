@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.4, pre-1.0.** The store schema (v15) and the HTTP API are
+> **Status: 0.2.5, pre-1.0.** The store schema (v15) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -55,7 +55,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 701 tests, `node --test`, no install step |
+| Tests | 705 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -282,7 +282,11 @@ hidden write).
 
 Permissions live on the workspace. 设置 → 工作区与权限 stores `readRoots`,
 `writeRoots`, `network` (`web-read` / `web-full` / `none`), an optional tool
-list, `defaultAutonomy` and `maxAutonomy`. A new task starts at
+list, `defaultAutonomy` and `maxAutonomy`. The tool list names the tools a
+stage may use, one per line (trimmed and deduplicated on save; empty sends
+`tools: null` and keeps the deployment allowlist). It can only narrow tools —
+it cannot grant a tool the deployment does not offer; see Runtime for what the
+deployment offers. A new task starts at
 `defaultAutonomy` (unless the brief picks a level), and `maxAutonomy` is the
 ceiling no task can exceed — the two are separate, so setting a default does
 not widen what the workspace allows. The same policy accepts
@@ -452,7 +456,10 @@ A task opens into a room with five tabs: **Brief** (objective, scope, criteria),
 **进展** (runs, stages, activity, run control), **交付物** (the primary
 deliverable and the process material), **证据** (criterion verdicts,
 verifications, review recommendations) and **计划** (plan revisions, child
-nodes, dependencies). Keyboard: **⌘K** command palette, **⌘J** new task,
+nodes, dependencies). In **Brief**, an open task's 必需/可选 chip on each
+criterion is a button: click it to switch that criterion between required and
+optional without touching its wording or verdict; the 证据 tab stays
+read-only. Keyboard: **⌘K** command palette, **⌘J** new task,
 **⌘Enter** submit.
 
 ## Configuration
@@ -539,6 +546,7 @@ fails when the two disagree.
 | `GET /queries/runtime` | selected runtime adapter and every registered adapter's availability |
 | `GET /queries/integrity` | `PRAGMA integrity_check` result |
 | `GET /queries/backups` | the backups a restore can name, newest first, each with what it carries (database only, or its files too) |
+| `GET /queries/restore` | the restore waiting for the next start (`staged`: backup name, time, whether an interrupted boot left it applying), or `null` |
 | `GET /queries/skills` | skills registered by this plugin, read back from DSH |
 | `GET /queries/tools` | tools registered by this plugin, read back from DSH |
 | `GET /queries/services` | which host services this plugin can actually reach |
@@ -609,6 +617,7 @@ fails when the two disagree.
 | `POST /commands/record-verification` | record a verification run for a stage |
 | `POST /commands/backup` | `VACUUM INTO` a timestamped copy under `~/.dsh/workbench/backups/`, with the deliverable and attachment files beside it; the newest ten are kept. The same backup is taken at start when the newest one is more than a day old |
 | `POST /commands/restore` | check a backup from that directory and stage it as the store; it becomes the store at the next start of the host |
+| `POST /commands/cancel-restore` | cancel a staged restore (a person's decision); the marker is removed at once, the next start keeps the current store, and `409 CONFLICT` is returned when nothing is staged |
 
 ### Webhook
 
@@ -706,7 +715,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 701 tests, node --test; there is nothing to install
+npm test               # 705 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```
@@ -781,7 +790,10 @@ docs/                 design, verification and operations documents
 - Restoring a backup is staged, never immediate (§ Restore): 设置 → 备份 has
   恢复此备份 on each listed backup, and a page whose store cannot be opened
   becomes a recovery panel with the same list and restore action. Both ask
-  first and need a restart of the host to take effect. `pruneOutbox` rows
+  first and need a restart of the host to take effect. A pending restore is
+  shown in both places (backup name and time) with 取消恢复; canceling asks
+  first, removes the marker immediately and needs no restart, and staging
+  another backup warns that it replaces the pending one. `pruneOutbox` rows
   (delivered and skipped) are pruned by the dispatcher tick every hour once
   they are 30 days old; the service-only `pruneOutbox` command (custom
   `retentionDays`) has no HTTP route.

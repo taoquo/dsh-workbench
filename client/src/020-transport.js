@@ -181,6 +181,7 @@
       workItem: (id) => call(`/queries/work-item?id=${encodeURIComponent(id)}`),
       settings: () => call('/queries/settings'),
       backups: () => call('/queries/backups'),
+      restoreStatus: () => call('/queries/restore'),
       run: (id) => call(`/queries/run?id=${encodeURIComponent(id)}`),
       activity: (runId, after = 0, limit = 200) => call(
         `/queries/activity?runId=${encodeURIComponent(runId)}&after=${after}&limit=${limit}`,
@@ -220,6 +221,7 @@
       decideApproval: (body) => call('/commands/decide-approval', body),
       backup: () => call('/commands/backup', {}),
       restore: (body) => call('/commands/restore', body),
+      cancelRestore: (body) => call('/commands/cancel-restore', body),
       dispatch: (body) => call('/commands/dispatch', body),
       retryOutbox: (body) => call('/commands/retry-outbox', body),
       updateProject: (body) => call('/commands/update-project', body),

@@ -1,10 +1,11 @@
     /**
      * The store could not be opened, so the page has nothing to draw but this
-     * panel. The host stays up in recovery mode for exactly three reads and one
-     * command (health, integrity, backups, restore), so the panel asks what is
-     * wrong, lists the backups on disk and lets a person stage one for the
-     * next start of the host. A restore is never immediate: the answer says so
-     * and the page asks for a restart instead of pretending to recover itself.
+     * panel. The host stays up in recovery mode for exactly four reads and two
+     * commands (health, integrity, backups, restore status; restore and cancel
+     * restore), so the panel asks what is wrong, lists the backups on disk and
+     * lets a person stage one for the next start of the host or cancel a
+     * staged restore. A restore is never immediate: the answer says so and the
+     * page asks for a restart instead of pretending to recover itself.
      */
     function StoreRecovery({ error, t, onRetry }) {
       const [backups, setBackups] = React.useState(null)
@@ -14,6 +15,11 @@
       const [busy, setBusy] = React.useState(false)
       const [result, setResult] = React.useState(null)
       const [restoreError, setRestoreError] = React.useState(null)
+      const [pending, setPending] = React.useState(null)
+      const [cancelTarget, setCancelTarget] = React.useState(false)
+      const [cancelBusy, setCancelBusy] = React.useState(false)
+      const [cancelError, setCancelError] = React.useState(null)
+      const [canceled, setCanceled] = React.useState(false)
 
       React.useEffect(() => {
         let alive = true
@@ -25,6 +31,9 @@
             setBackups([])
             setLoadError(cause)
           })
+        queries.restoreStatus()
+          .then((answer) => { if (alive) setPending(answer?.staged ?? null) })
+          .catch(() => {})
         return () => { alive = false }
       }, [tick])
 
@@ -32,15 +41,39 @@
         setBusy(true)
         setRestoreError(null)
         setResult(null)
+        setCancelError(null)
+        setCanceled(false)
         try {
           const answer = await commands.restore({ name: entry.name })
           setResult({ name: entry.name, answer })
+          setPending({
+            name: answer?.name ?? entry.name,
+            stagedAt: answer?.stagedAt ?? null,
+          })
           setTick((value) => value + 1)
         } catch (cause) {
           setRestoreError(cause)
         } finally {
           setBusy(false)
           setTarget(null)
+        }
+      }
+
+      const runCancelRestore = async () => {
+        setCancelBusy(true)
+        setCancelError(null)
+        setRestoreError(null)
+        try {
+          await commands.cancelRestore({})
+          setPending(null)
+          setResult(null)
+          setCanceled(true)
+          setTick((value) => value + 1)
+        } catch (cause) {
+          setCancelError(cause)
+        } finally {
+          setCancelBusy(false)
+          setCancelTarget(false)
         }
       }
 
@@ -62,6 +95,36 @@
           key: 'restore-error', className: 'wb-result wb-error-text', 'data-testid': 'recovery-error', role: 'alert',
           title: String(restoreError?.message ?? restoreError),
         }, fmt(t('restoreFailed'), { message: causeText(restoreError, t) })),
+        pending === null ? null : h('div', {
+          key: 'pending', className: 'wb-restore-pending', 'data-testid': 'recovery-restore-pending', role: 'status',
+        }, [
+          h('p', { key: 'title', className: 'wb-small wb-muted' }, t('restorePendingTitle')),
+          h('p', {
+            key: 'text', 'data-testid': 'recovery-restore-pending-text', title: pending.name ?? undefined,
+          }, fmt(t('restorePendingText'), {
+            name: pending.name ?? '—',
+            time: pending.stagedAt ? shortTime(pending.stagedAt, t) : '—',
+          })),
+          h('button', {
+            key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'recovery-restore-cancel',
+            disabled: busy || cancelBusy,
+            onClick: () => {
+              setCancelError(null)
+              setCanceled(false)
+              setCancelTarget(true)
+            },
+          }, t('restoreCancelButton')),
+        ]),
+        canceled ? h('p', {
+          key: 'cancel-result', className: 'wb-result wb-muted',
+          'data-testid': 'recovery-cancel-result', role: 'status',
+        }, t('restoreCanceled')) : null,
+        cancelError === null ? null : h('p', {
+          key: 'cancel-error', className: 'wb-result wb-error-text',
+          'data-testid': 'recovery-cancel-error', role: 'alert',
+          title: String(cancelError?.message ?? cancelError),
+        }, fmt(t('restoreCancelFailed'), { message: causeText(cancelError, t) })),
         h('div', { key: 'backups', className: 'wb-backups', 'data-testid': 'recovery-backups' }, [
           h('h3', { key: 'title', className: 'wb-small wb-muted' }, t('recoveryBackupsTitle')),
           backups === null
@@ -104,12 +167,25 @@
           title: t('restoreConfirmTitle'),
           body: fmt(t('restoreConfirmBody'), {
             name: target.name, time: shortTime(target.createdAt, t),
-          }),
+          }) + (pending === null
+            ? ''
+            : ` ${fmt(t('restoreReplacePending'), { name: pending.name ?? '—' })}`),
           confirmLabel: t('restoreConfirmAction'),
           busy,
           testid: 'recovery-restore-confirm',
           onCancel: () => { if (!busy) setTarget(null) },
           onConfirm: () => { runRestore(target) },
         }),
+        cancelTarget ? h(ConfirmDialog, {
+          key: 'restore-cancel-confirm-dialog',
+          t,
+          title: t('restoreCancelConfirmTitle'),
+          body: fmt(t('restoreCancelConfirmBody'), { name: pending?.name ?? '—' }),
+          confirmLabel: t('restoreCancelConfirmAction'),
+          busy: cancelBusy,
+          testid: 'recovery-cancel-restore-confirm',
+          onCancel: () => { if (!cancelBusy) setCancelTarget(false) },
+          onConfirm: () => { runCancelRestore() },
+        }) : null,
       ])
     }

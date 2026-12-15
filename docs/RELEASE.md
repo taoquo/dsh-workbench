@@ -1,13 +1,43 @@
 # Release Notes and Operations
 
-Version **0.2.4**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.5**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2, 0.2.3 and 0.2.4 probes are described in §1.
+0.2.2, 0.2.3, 0.2.4 and 0.2.5 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.4
+## 1. What changed in 0.2.5
+
+| Area | Before (0.2.4) | Now |
+|---|---|---|
+| Optional criteria | Brief showed each criterion's 必需/可选 flag as static text; only the multi-line editor could keep an optional flag on an unchanged line | in Brief, an open task's 必需/可选 chip is a button. Clicking it flips the flag through `update-work-item` with the expected revision, sending the whole list with criterion ids and verifier types so wording and verdicts stay; closed tasks show plain text, the 证据 tab stays read-only, and the new-task multi-line syntax is unchanged |
+| Workspace policy tools | `tools` was accepted by `update-workspace-policy` and used to narrow a stage's allowlist, and README described it, but Settings had no field | 设置 → 工作区与权限 has 工具清单: one tool name per line, trimmed and deduplicated on save; empty sends `tools: null` (the deployment default). The hint says the list can only narrow tools, and the Runtime section lists what the deployment offers |
+| Staged restore visibility and cancel | staging wrote `workbench.sqlite.restore` and returned `restartRequired`; after a reload neither page showed the pending restore, and canceling it meant removing the file by hand | `GET /queries/restore` reports the pending restore (backup name, time, applying flag) and `POST /commands/cancel-restore` (a person's decision, also available in recovery mode) removes the marker immediately without a restart and records `workspace.restore_canceled`. 设置 → 备份 and the recovery panel show 已安排恢复 with 取消恢复 behind a confirmation; staging a backup while another is pending warns that it replaces it, and staging again drops a half-applied marker |
+| Docs | README and the API tables stopped at the restore command | the new query and command and the tools field are documented in README, README.zh-CN and §5/§7/§8 |
+| Tests | 701 | 705 |
+| Schema | v15 | v15 (unchanged; no migration) |
+
+The real-host probe for 0.2.5: the plugin was started in the DSH host named
+above on scratch paths, so the real store was never opened. Over HTTP it
+verified plugin version 0.2.5, schema v15 and seven workflows. In the panel it
+opened a scratch task's Brief room and clicked one criterion from required to
+optional and another from optional to required; the item read back with the
+same ids, wording and pending verdicts, and the Evidence tab had no toggles.
+In 设置 → 工作区与权限 it saved a tool list with blank lines and duplicates and
+read back the trimmed, deduplicated array, then cleared the field and read back
+`tools: null`. It took a backup, staged a restore, reloaded and reopened the
+panel to see the pending restore without the staging notice, checked the
+replace-pending warning in the restore dialog, and canceled the pending restore
+behind its confirmation; `GET /queries/restore` returned `staged: null` and the
+marker was gone from disk. After stopping the host and corrupting only the
+scratch store, the host came up in recovery mode: the recovery panel listed
+backups, staged a restore, showed the pending restore and the replace warning,
+and canceled it the same way; staging once more and restarting applied the
+backup, passed integrity, cleared the marker and brought the scratch task back
+with its toggled criteria.
+
+### What changed in 0.2.4 (previous release)
 
 | Area | Before (0.2.3) | Now |
 |---|---|---|
@@ -26,7 +56,7 @@ and saved setup, cleanup and envPassthrough in 设置 → 工作区与权限, th
 them back over HTTP. An unknown fragment fell back to 焦点, and the host path
 and query were left alone.
 
-### What changed in 0.2.3 (previous release)
+### What changed in 0.2.3
 
 | Area | Before (0.2.2) | Now |
 |---|---|---|
@@ -155,7 +185,23 @@ start of the host carries it out.
    first. The service command also writes a `before-restore` backup and names
    it in the answer (`safetyBackup`); recovery mode cannot write one and the
    answer has no `safetyBackup` field. On a host with a `connection` service
-   the `curl` form answers `401 UNAUTHORIZED` like the backup command.
+   the `curl` form answers `401 UNAUTHORIZED` like the backup command. While a
+   restore is staged, `GET /queries/restore` reports it (`{ "staged": { "name",
+   "stagedAt", "applying", … } }`, or `{"staged":null}` when none is waiting).
+   Cancel it without touching the running store:
+
+   ```bash
+   curl -s -X POST -H 'content-type: application/json' -d '{}' \
+     http://127.0.0.1:3080/workbench/api/commands/cancel-restore
+   ```
+
+   The command takes a person, removes the marker immediately (no restart
+   needed, the next start keeps the current store), records
+   `workspace.restore_canceled`, and answers `409 CONFLICT` when nothing is
+   staged. Staging a new restore drops any earlier pending one, including a
+   half-applied marker left by an interrupted start. 设置 → 备份 and the
+   recovery panel both show 已安排恢复 with 取消恢复, confirm before canceling,
+   and warn in the restore confirmation when a restore is already scheduled.
 2. Restart the host. Before the store is opened, the marker is honoured: the
    current file is moved aside to `workbench.sqlite.replaced-<stamp>` together
    with its `-wal` and `-shm` files, and the backup takes its place. A backup
@@ -166,9 +212,11 @@ start of the host carries it out.
 
 A store that cannot be opened at all — it is not a database, or its integrity
 check fails — still loads the plugin: only `/health`, `/queries/integrity`,
-`/queries/backups` and `/commands/restore` answer, so the same restore is the
-way out. `tests/release.test.js` performs the equivalent in-process: it writes a
-backup, stages it, reopens the store and compares rows.
+`/queries/backups`, `/queries/restore`, `/commands/restore` and
+`/commands/cancel-restore` answer, so the same restore (or canceling a pending
+one) is the way out. `tests/release.test.js` performs the equivalent
+in-process: it writes a backup, stages it, reads and cancels it, stages it
+again, reopens the store and compares rows.
 
 ## 6. Upgrade and rollback
 
@@ -277,6 +325,11 @@ worktree runs around its stages; 设置 → 工作区与权限 edits all three a
 them in the same `update-workspace-policy` payload. `envPassthrough` takes one
 variable name per line (trimmed and deduplicated on save); reserved names
 (`PATH`, `HOME`, `LANG`, `TERM`, `WORKBENCH_*`) are ignored when a script runs.
+The policy's optional `tools` list is edited in the same place as 工具清单, one
+tool name per line (trimmed and deduplicated on save; empty sends `tools: null`
+to keep the deployment allowlist). It only narrows the tools the deployment
+offers and never grants one the runtime does not list; the Runtime section of
+设置 shows what the deployment offers.
 
 There is no environment switch to disable the dispatcher; `POST
 /commands/dispatch` drains it synchronously, which is what the tests use.
@@ -330,6 +383,8 @@ service; the other two need the owner's browser session, so read them in 设置.
    view named by the URL fragment (`#wb/...`).
 9. **A restore is staged and takes a host restart.** 设置 → 备份 and the
    store-unavailable recovery panel both stage a backup (§5) after asking;
-   neither can replace the running store. The recovery panel can only list and
-   restore backups that already exist, and moving the workspace root is refused
-   while work is in flight or a worktree is dirty.
+   neither can replace the running store, and both can show a pending restore
+   and cancel it without a restart. The recovery panel can only list backups
+   that already exist, read the pending restore, stage one, and cancel a
+   pending one; moving the workspace root is refused while work is in flight
+   or a worktree is dirty.

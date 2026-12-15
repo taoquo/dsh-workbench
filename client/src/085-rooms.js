@@ -95,14 +95,46 @@
                 h('span', {
                   key: 'status', className: 'wb-pill', 'data-status': criterion.status,
                 }, criterionStatusText(criterion.status, t)),
-                h('span', { key: 'required', className: 'wb-criterion-required' },
-                  criterion.required ? t('criteriaRequired') : t('criteriaOptional')),
+                canAddCriteria ? h('button', {
+                  key: 'required',
+                  type: 'button',
+                  className: 'wb-criterion-required wb-criterion-toggle',
+                  'data-testid': `criterion-toggle-${criterion.id}`,
+                  title: fmt(t('criterionToggleAria'), {
+                    description: criterion.description,
+                    state: criterion.required ? t('criteriaRequired') : t('criteriaOptional'),
+                  }),
+                  'aria-label': fmt(t('criterionToggleAria'), {
+                    description: criterion.description,
+                    state: criterion.required ? t('criteriaRequired') : t('criteriaOptional'),
+                  }),
+                  disabled: busy,
+                  onClick: () => toggleCriterion(criterion),
+                }, criterion.required ? t('criteriaRequired') : t('criteriaOptional'))
+                  : h('span', { key: 'required', className: 'wb-criterion-required' },
+                    criterion.required ? t('criteriaRequired') : t('criteriaOptional')),
               ]))),
         editingCriteria || item.acceptanceCriteria.length === 0 || bannerOffersVerdicts
           ? null : h('p', {
             key: 'hint', className: 'wb-muted wb-small',
           }, t('briefCriteriaHint')),
       ])
+      // The editor can add and remove criteria, but it cannot say which are
+      // optional. The row itself is the shortest place to flip that flag, and
+      // sending the whole list back unchanged keeps ids and verdicts.
+      const toggleCriterion = (criterion) => {
+        const nextRequired = !criterion.required
+        return act(() => commands.updateTask({
+          id: item.id,
+          expectedRevision: item.revision,
+          acceptanceCriteria: item.acceptanceCriteria.map((entry) => ({
+            id: entry.id,
+            description: entry.description,
+            required: entry.id === criterion.id ? nextRequired : entry.required,
+            ...(entry.verifierType === undefined ? {} : { verifierType: entry.verifierType }),
+          })),
+        }), nextRequired ? t('criterionNowRequired') : t('criterionNowOptional'))
+      }
       const sendGuidance = (event) => {
         event.preventDefault()
         const text = guidance.trim()

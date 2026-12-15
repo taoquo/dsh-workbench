@@ -693,7 +693,7 @@ test('a task list runs the same number of queries however many rows it has', () 
  * routes the HTTP adapter answers.
  */
 const PUBLIC_METHODS = [
-  'acceptDeliverable', 'addDependency', 'addProjectKnowledge', 'addReviewComment', 'applyAutoReview', 'applyPlan', 'artifactContent', 'attachFile', 'autoBackup', 'autoReview', 'backup', 'cancelRun', 'cleanupWorkspace',
+  'acceptDeliverable', 'addDependency', 'addProjectKnowledge', 'addReviewComment', 'applyAutoReview', 'applyPlan', 'artifactContent', 'attachFile', 'autoBackup', 'autoReview', 'backup', 'cancelRestore', 'cancelRun', 'cleanupWorkspace',
   'createProject', 'createSavedView', 'createTrigger', 'createWorkItem', 'createWorkItemDrafting',
   'decideApproval', 'deleteProject', 'deleteProjectKnowledge', 'deleteSavedView', 'deleteTrigger',
   'dependencyGraph', 'dispatch', 'dispatchAsync', 'dispatcherStatus', 'executeApprovedAction', 'fireTrigger',
@@ -705,7 +705,7 @@ const PUBLIC_METHODS = [
   'pruneOutbox',
   'reclaimOutboxLeases', 'recordProjectDecision', 'recordVerification', 'recover', 'removeAttachment',
   'removeDependency', 'reopenWorkItem', 'reorderWorkItem', 'requestApproval', 'requestChanges',
-  'resolveReviewComment', 'restore', 'restoreNotification', 'resumeRun', 'resumeTrigger', 'resumeWakeupRule',
+  'resolveReviewComment', 'restore', 'restoreNotification', 'restoreStatus', 'resumeRun', 'resumeTrigger', 'resumeWakeupRule',
   'retryOutbox', 'retryRun', 'retryWorkspaceCommit', 'routeWorkItem', 'runWorkspace', 'runtimeInfo',
   'saveArtifactToProject', 'savedViews', 'sendCommand', 'setWorkspaceRoot', 'settings', 'shutdown', 'snoozeNotification',
   'startDispatcher', 'startOwnership', 'startRun', 'stopDispatcher', 'stopOwnership', 'sweepAttachments',
@@ -718,7 +718,7 @@ const PUBLIC_METHODS = [
 const HTTP_ROUTES = [
   '/commands/accept-deliverable', '/commands/add-dependency', '/commands/add-project-knowledge',
   '/commands/add-review-comment', '/commands/apply-auto-review', '/commands/apply-plan',
-  '/commands/attach-file', '/commands/auto-review', '/commands/backup', '/commands/cancel-run',
+  '/commands/attach-file', '/commands/auto-review', '/commands/backup', '/commands/cancel-restore', '/commands/cancel-run',
   '/commands/cleanup-workspace', '/commands/create-project', '/commands/create-saved-view',
   '/commands/create-trigger', '/commands/create-work-item', '/commands/decide-approval',
   '/commands/delete-project', '/commands/delete-project-knowledge', '/commands/delete-saved-view',
@@ -738,7 +738,7 @@ const HTTP_ROUTES = [
   '/queries/activity', '/queries/approvals', '/queries/artifact', '/queries/backups', '/queries/commands',
   '/queries/dependencies', '/queries/events', '/queries/integrity', '/queries/notifications',
   '/queries/outbox', '/queries/overview', '/queries/plans', '/queries/playbooks', '/queries/principles',
-  '/queries/project', '/queries/projects', '/queries/review-comments', '/queries/route', '/queries/run',
+  '/queries/project', '/queries/projects', '/queries/restore', '/queries/review-comments', '/queries/route', '/queries/run',
   '/queries/run-workspace', '/queries/runs', '/queries/runtime', '/queries/saved-views',
   '/queries/services', '/queries/settings', '/queries/skills', '/queries/team', '/queries/tools',
   '/queries/trigger-runs', '/queries/triggers', '/queries/verifications', '/queries/wakeups',
