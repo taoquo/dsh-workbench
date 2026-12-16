@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { withWorkbench, readyItem } from './fixtures.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
+import { policyVersion } from '../src/application/policy.js'
 
 function pausedDocument(service, drain, overrides = {}) {
   const item = readyItem(service, {
@@ -216,7 +217,11 @@ test('grants carry the stage risk and die with the assignment', () => {
     const publishGrant = [...byStage.values()].find((grant) => grant.capabilities.includes('publish'))
     assert.equal(publishGrant.riskLevel, 'high')
     assert.deepEqual(publishGrant.capabilities, ['publish'])
-    assert.equal(publishGrant.policyVersion, 'v1')
+    assert.match(publishGrant.policyVersion, /^p_[0-9a-f]{12}$/)
+    assert.equal(publishGrant.policyVersion, policyVersion(publishGrant.policy))
+    assert.equal(publishGrant.policy.network, 'web-full')
+    assert.equal(publishGrant.policy.defaultAutonomy, 'assisted')
+    assert.equal(publishGrant.policy.tools, null)
     assert.ok(byStage.size >= 4)
     const outlineGrant = [...byStage.values()].find((grant) => grant.capabilities.includes('read'))
     assert.equal(outlineGrant.riskLevel, 'low')

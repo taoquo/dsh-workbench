@@ -129,6 +129,7 @@ const mapGrant = (row) => row === undefined ? null : {
   workItemId: row.work_item_id,
   assignmentId: row.assignment_id,
   policyVersion: row.policy_version,
+  policy: parseJson(row.policy_json, {}),
   scope: parseJson(row.scope_json, []),
   capabilities: parseJson(row.capabilities_json, []),
   budget: parseJson(row.budget_json, {}),
@@ -440,8 +441,8 @@ export function createRuntimeRepo(db) {
 
     insertGrant: db.prepare(
       `INSERT INTO execution_grant (id, work_item_id, assignment_id, policy_version, scope_json,
-         capabilities_json, budget_json, risk_level, revoked_at, revoked_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+         capabilities_json, budget_json, risk_level, policy_json, revoked_at, revoked_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
     ),
     revokeGrant: db.prepare(
       'UPDATE execution_grant SET revoked_at = ?, revoked_by = ? WHERE id = ?',
@@ -913,6 +914,7 @@ export function createRuntimeRepo(db) {
         JSON.stringify(input.capabilities ?? []),
         JSON.stringify(input.budget ?? {}),
         input.riskLevel ?? 'low',
+        JSON.stringify(input.policy ?? {}),
         nowIso(),
       )
       return mapGrant(q.getGrant.get(id));

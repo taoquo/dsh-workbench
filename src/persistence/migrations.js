@@ -654,6 +654,19 @@ const MIGRATIONS = [
       ALTER TABLE workspace ADD COLUMN root_changed_at TEXT;
     `,
   },
+  {
+    version: 16,
+    name: 'project policy and grant policy snapshots',
+    // A project may narrow the workspace policy for its own work, and every
+    // grant records the exact effective policy its stage ran under: the
+    // content hash in policy_version plus the full snapshot in policy_json.
+    // Existing projects inherit the workspace policy ({}), and existing
+    // grants keep their recorded v1 version with an empty snapshot.
+    sql: `
+      ALTER TABLE project ADD COLUMN policy_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE execution_grant ADD COLUMN policy_json TEXT NOT NULL DEFAULT '{}';
+    `,
+  },
 ]
 
 /**

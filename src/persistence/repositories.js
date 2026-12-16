@@ -14,6 +14,7 @@ function mapProject(row) {
     status: row.status,
     contextRef: row.context_ref,
     contextJson: parseJson(row.context_json, {}),
+    policy: parseJson(row.policy_json, {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -178,6 +179,9 @@ export function createRepositories(db) {
     updateProject: db.prepare(
       `UPDATE project SET title = ?, description = ?, status = ?, context_json = ?, updated_at = ?
         WHERE id = ?`,
+    ),
+    updateProjectPolicy: db.prepare(
+      'UPDATE project SET policy_json = ?, updated_at = ? WHERE id = ?',
     ),
     deleteProject: db.prepare('DELETE FROM project WHERE id = ?'),
     countWorkItemsInProject: db.prepare('SELECT COUNT(*) AS n FROM work_item WHERE project_id = ?'),
@@ -508,6 +512,10 @@ export function createRepositories(db) {
     listProjects: () => q.listProjects.all().map(mapProject),
     updateProject(id, { title, description, status, contextJson }) {
       q.updateProject.run(title, description ?? '', status, JSON.stringify(contextJson ?? {}), nowIso(), id)
+      return mapProject(q.getProject.get(id))
+    },
+    updateProjectPolicy(id, policy) {
+      q.updateProjectPolicy.run(JSON.stringify(policy ?? {}), nowIso(), id)
       return mapProject(q.getProject.get(id))
     },
     deleteProject(id) {

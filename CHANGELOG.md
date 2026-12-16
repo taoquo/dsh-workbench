@@ -3,6 +3,30 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.7 — 2026-12-16
+
+### Added
+
+- **Project policy narrowing.** Each project carries a policy (schema v16
+  `project.policy_json`), edited in the project room's 策略 tab or through
+  `POST /commands/update-project-policy` (a person's decision). It accepts
+  `tools`, `network`, `readRoots`, `writeRoots`, `defaultAutonomy` and
+  `maxAutonomy`; `null` removes a field so it inherits the workspace, `[]`
+  explicitly denies extra roots, `scripts` is refused, and no field can widen
+  what the workspace allows — tools and roots intersect, network and autonomy
+  take the stricter level, and the starting autonomy cannot be raised above
+  the workspace default. The effective policy is the workspace policy narrowed
+  by the task's project, applied to a new task's default autonomy and to the
+  stage execution context.
+- **Policy snapshots and versions.** Every execution grant records the exact
+  effective policy in `execution_grant.policy_json` and its content-hash
+  `policyVersion` (`p_` plus the first 12 hex digits of the SHA-256 of the
+  canonical JSON) in `execution_grant.policy_version`; `grant.created` carries
+  `policyVersion`. Later grants record a new version after a policy changes.
+- **Prune outbox history from Settings.** 设置 → 投递队列 has 清理已结束的历史,
+  which calls `POST /commands/prune-outbox` with the default 30-day retention,
+  reports how many rows were removed (or the error) and refreshes the counters.
+
 ## 0.2.6 — 2026-12-16
 
 ### Added

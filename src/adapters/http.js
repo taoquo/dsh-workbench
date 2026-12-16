@@ -540,6 +540,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
       // Projects
       case '/commands/update-project-context':
         return service.updateProjectContext(body, actor)
+      case '/commands/update-project-policy':
+        return service.updateProjectPolicy(body, actor)
       case '/commands/add-project-knowledge':
         return service.addProjectKnowledge(body, actor)
       case '/commands/delete-project-knowledge':

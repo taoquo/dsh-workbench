@@ -10,7 +10,8 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { transaction, databaseInfo } from '../../persistence/db.js'
 import { conflict, validation } from '../../domain/errors.js'
-import { AUTONOMY, bounded, oneOf, stringList } from '../validators.js'
+import { bounded, stringList } from '../validators.js'
+import { applyPolicyUpdate } from '../policy.js'
 import { integrityOf } from '../../persistence/integrity.js'
 import {
   cancelStagedRestore, listBackups as backupsIn, stageRestore, stagedRestoreInfo, takeBackup,
@@ -195,33 +196,7 @@ export function createOperationCommands(ctx) {
         validation('policy must be an object', { field: 'policy' })
       }
       const current = repo.workspaceInfo()?.policy ?? {}
-      const next = { ...current }
-      if (source.readRoots !== undefined) next.readRoots = stringList(source.readRoots, 'readRoots')
-      if (source.writeRoots !== undefined) next.writeRoots = stringList(source.writeRoots, 'writeRoots')
-      if (source.network !== undefined) {
-        if (source.network !== true && source.network !== false
-          && source.network !== 'web-read' && source.network !== 'web-full' && source.network !== 'none') {
-          validation('network must be true, false, web-read, web-full or none', { field: 'network' })
-        }
-        next.network = source.network
-      }
-      if (source.maxAutonomy !== undefined) {
-        next.maxAutonomy = oneOf(source.maxAutonomy, AUTONOMY, 'maxAutonomy', null)
-      }
-      // The default a new task starts with. It is still capped by maxAutonomy
-      // at run time, so setting it never widens what the workspace allows.
-      if (source.defaultAutonomy !== undefined) {
-        next.defaultAutonomy = oneOf(source.defaultAutonomy, AUTONOMY, 'defaultAutonomy', null)
-      }
-      if (source.tools !== undefined) {
-        if (source.tools !== null && !Array.isArray(source.tools)) {
-          validation('tools must be an array or null', { field: 'tools' })
-        }
-        next.tools = source.tools === null
-          ? null
-          : source.tools.filter((entry) => typeof entry === 'string' && entry.trim() !== '')
-            .map((entry) => entry.trim())
-      }
+      const next = applyPolicyUpdate(current, source)
       // The scripts a run's worktree runs around its stages. Each is a shell
       // command line; null or an empty string removes one. A merge, not a
       // replace: a caller that only changes `setup` keeps `cleanup`.

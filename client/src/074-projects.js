@@ -143,6 +143,23 @@
      * accepted deliverables live here beside the work, and every panel reads
      * from the same server read model that the project route returns.
      */
+    function policyDraftOf(project) {
+      const policy = project?.policy ?? {}
+      return {
+        toolsOn: Array.isArray(policy.tools),
+        tools: (policy.tools ?? []).join('\n'),
+        readOn: Array.isArray(policy.readRoots),
+        readRoots: (policy.readRoots ?? []).join('\n'),
+        writeOn: Array.isArray(policy.writeRoots),
+        writeRoots: (policy.writeRoots ?? []).join('\n'),
+        network: policy.network === undefined || policy.network === null
+          ? ''
+          : (policy.network === false ? 'none' : (policy.network === true ? 'web-full' : policy.network)),
+        defaultAutonomy: policy.defaultAutonomy ?? '',
+        maxAutonomy: policy.maxAutonomy ?? '',
+      }
+    }
+
     function ProjectHome({ project, items, t, act, busy, openTask, onNewWork, onBack, onManage }) {
       const [detail, setDetail] = React.useState(null)
       const [error, setError] = React.useState(null)
@@ -154,6 +171,7 @@
       const [decisionDraft, setDecisionDraft] = React.useState({ title: '', decision: '', rationale: '' })
       const [brief, setBrief] = React.useState('')
       const [teamContext, setTeamContext] = React.useState('')
+      const [policyDraft, setPolicyDraft] = React.useState(() => policyDraftOf(project))
       const [removing, setRemoving] = React.useState(null)
       // Closing the confirmation puts 移除 back where it was; focus follows it.
       const cancelKnowledgeRemove = (entry) => {
@@ -179,6 +197,7 @@
           setDetail(next)
           setBrief(next.project.contextJson?.brief ?? '')
           setTeamContext(next.project.contextJson?.teamContext ?? '')
+          setPolicyDraft(policyDraftOf(next.project))
           setError(null)
         } catch (cause) {
           setError(cause)
@@ -198,6 +217,8 @@
       // been saved, and the save button should rest when it has.
       const dirty = detail !== null && (brief !== (detail.project.contextJson?.brief ?? '')
         || teamContext !== (detail.project.contextJson?.teamContext ?? ''))
+      const policyDirty = detail !== null
+        && JSON.stringify(policyDraft) !== JSON.stringify(policyDraftOf(detail.project))
 
       const tabs = [
         ['work', t('projectWork')],
@@ -205,6 +226,7 @@
         ['deliverables', t('projectDeliverables')],
         ['decisions', t('projectDecisions')],
         ['context', t('projectContext')],
+        ['policy', t('projectPolicy')],
       ]
       // Five labels are wider than a phone row; the strip scrolls instead of
       // wrapping, and a restored tab has to be brought into view or the page
@@ -575,6 +597,114 @@
                 setDecisionDraft({ title: '', decision: '', rationale: '' })
               }, t('decisionRecorded')),
             }, t('addDecision'))),
+          ]),
+        ])
+      } else if (tab === 'policy') {
+        const linesOf = (value) => String(value ?? '').split('\n').map((line) => line.trim()).filter(Boolean)
+        const autonomyOptions = ['manual', 'assisted', 'bounded_auto']
+        const setPolicy = (patch) => setPolicyDraft((current) => ({ ...current, ...patch }))
+        const narrowingField = (key, onKey, labelKey, testid, hintKey, enabledKey, placeholder) => h('div', {
+          key, className: 'wb-field',
+        }, [
+          h('span', { key: 'label' }, t(labelKey)),
+          h('label', { key: 'toggle', className: 'wb-field-inline' }, [
+            h('input', {
+              key: 'checkbox',
+              type: 'checkbox',
+              'data-testid': `${testid}-enabled`,
+              checked: policyDraft[onKey],
+              onChange: (event) => setPolicy({ [onKey]: event.target.checked }),
+            }),
+            h('span', { key: 'text' }, t(enabledKey)),
+          ]),
+          h('textarea', {
+            key: 'input',
+            className: 'wb-input wb-textarea',
+            rows: 3,
+            'data-testid': testid,
+            placeholder,
+            disabled: !policyDraft[onKey],
+            value: policyDraft[key],
+            onChange: (event) => setPolicy({ [key]: event.target.value }),
+          }),
+          h('span', { key: 'hint', className: 'wb-muted wb-small' }, t(hintKey)),
+        ])
+        panel = h('section', {
+          key: 'policy', className: 'wb-section wb-context-panel', 'data-testid': 'project-policy',
+          'aria-label': t('projectPolicy'),
+        }, [
+          h('p', { key: 'lead', className: 'wb-muted wb-small wb-context-lead' }, t('projectPolicyLead')),
+          h('div', { key: 'form', className: 'wb-settings-fields' }, [
+            h('label', { key: 'network', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyNetwork')),
+              h('select', {
+                key: 'select',
+                className: 'wb-input wb-select',
+                'data-testid': 'project-policy-network',
+                value: policyDraft.network,
+                onChange: (event) => setPolicy({ network: event.target.value }),
+              }, [
+                h('option', { key: 'inherit', value: '' }, t('projectPolicyInherit')),
+                h('option', { key: 'read', value: 'web-read' }, t('policyNetworkRead')),
+                h('option', { key: 'full', value: 'web-full' }, t('policyNetworkFull')),
+                h('option', { key: 'none', value: 'none' }, t('policyNetworkNone')),
+              ]),
+            ]),
+            h('label', { key: 'max', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyCeiling')),
+              h('select', {
+                key: 'select',
+                className: 'wb-input wb-select',
+                'data-testid': 'project-policy-max-autonomy',
+                value: policyDraft.maxAutonomy,
+                onChange: (event) => setPolicy({ maxAutonomy: event.target.value }),
+              }, [
+                h('option', { key: 'inherit', value: '' }, t('projectPolicyInherit')),
+                ...autonomyOptions.map((autonomy) => h('option', { key: autonomy, value: autonomy },
+                  t(AUTONOMY_LABELS[autonomy]))),
+              ]),
+            ]),
+            h('label', { key: 'default', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyDefault')),
+              h('select', {
+                key: 'select',
+                className: 'wb-input wb-select',
+                'data-testid': 'project-policy-default-autonomy',
+                value: policyDraft.defaultAutonomy,
+                onChange: (event) => setPolicy({ defaultAutonomy: event.target.value }),
+              }, [
+                h('option', { key: 'inherit', value: '' }, t('projectPolicyInherit')),
+                ...autonomyOptions.map((autonomy) => h('option', { key: autonomy, value: autonomy },
+                  t(AUTONOMY_LABELS[autonomy]))),
+              ]),
+            ]),
+            narrowingField('tools', 'toolsOn', 'policyToolsTitle', 'project-policy-tools',
+              'projectPolicyToolsHint', 'projectPolicyToolsEnabled', 'read, write'),
+            narrowingField('readRoots', 'readOn', 'policyReadRoots', 'project-policy-read-roots',
+              'projectPolicyReadRootsHint', 'projectPolicyReadRootsEnabled', '/path/to/dir'),
+            narrowingField('writeRoots', 'writeOn', 'policyWriteRoots', 'project-policy-write-roots',
+              'projectPolicyWriteRootsHint', 'projectPolicyWriteRootsEnabled', '/path/to/dir'),
+          ]),
+          h('div', { key: 'actions', className: 'wb-context-actions' }, [
+            policyDirty ? h('span', { key: 'dirty', className: 'wb-hint' }, t('unsavedChanges')) : null,
+            h('button', {
+              key: 'save',
+              type: 'button',
+              className: 'wb-btn wb-btn-primary',
+              'data-testid': 'project-policy-save',
+              disabled: busy || !policyDirty,
+              onClick: () => run(() => commands.updateProjectPolicy({
+                id: project.id,
+                policy: {
+                  tools: policyDraft.toolsOn ? linesOf(policyDraft.tools) : null,
+                  readRoots: policyDraft.readOn ? linesOf(policyDraft.readRoots) : null,
+                  writeRoots: policyDraft.writeOn ? linesOf(policyDraft.writeRoots) : null,
+                  network: policyDraft.network === '' ? null : policyDraft.network,
+                  defaultAutonomy: policyDraft.defaultAutonomy === '' ? null : policyDraft.defaultAutonomy,
+                  maxAutonomy: policyDraft.maxAutonomy === '' ? null : policyDraft.maxAutonomy,
+                },
+              }), t('projectPolicySaved')),
+            }, t('projectPolicySave')),
           ]),
         ])
       } else {

@@ -18,6 +18,7 @@ import { inside } from '../paths.js'
 import { appendActivity, humanEntry } from '../activity.js'
 import { attachmentDir } from '../attachments.js'
 import { workspaceScope } from '../workspace-scope.js'
+import { resolvePolicy } from '../policy.js'
 import { createCommand } from '../command.js'
 import { stopAllScripts } from '../scripts.js'
 
@@ -51,9 +52,25 @@ export function createRunCommands(ctx) {
    * that asked for one and could not have it is read-only, and the reason
    * travels with the context instead of being guessed later.
    */
+  /**
+   * The effective policy a task runs under: the workspace policy narrowed by
+   * its project's policy. A project may only remove permissions, never add
+   * them. The snapshot is also what each stage grant records.
+   */
+  function executionPolicyFor(item) {
+    const workspace = repo.workspaceInfo()
+    const base = workspace?.rootPath ?? workspaceRoot ?? rootPath
+    const project = item?.projectId === undefined || item?.projectId === null
+      ? null
+      : repo.getProject(item.projectId)
+    return resolvePolicy(workspace?.policy ?? {}, project?.policy ?? {}, {
+      base,
+      defaultWritable: typeof workspaceRoot === 'string' && workspaceRoot !== '',
+    })
+  }
+
   function executionContext(item, run = null) {
     const workspace = repo.workspaceInfo()
-    const policy = workspace?.policy ?? {}
     // The stored root is the setting a person changes (set-workspace-root);
     // the configured `workspaceRoot` is only what seeded it.
     const base = workspace?.rootPath ?? workspaceRoot ?? rootPath
@@ -72,17 +89,13 @@ export function createRunCommands(ctx) {
       .map((mount) => (typeof mount === 'string' ? mount : mount?.path))
       .filter((entry) => typeof entry === 'string' && entry.trim() !== '')
       .filter((entry) => !inStore(entry))
-    const policyReadRoots = (Array.isArray(policy.readRoots) ? policy.readRoots : [])
-      .filter((entry) => !inStore(entry))
-    // A workspace nobody has written a write policy for is writable where it
-    // stands: the default is the workbench's own workspace, so a fresh install
-    // can run a workflow that changes files. A policy that was written is
-    // taken as written — an empty list denies, and that is what the settings
-    // switch writes when it is turned off. A caller with no workspace of its
-    // own (the store home) keeps the deny-by-default it always had.
-    const policyWriteRoots = Array.isArray(policy.writeRoots)
-      ? policy.writeRoots
-      : (typeof workspaceRoot === 'string' && workspaceRoot !== '' ? [base] : [])
+    // The workspace policy narrowed by the task's project. A workspace nobody
+    // has written a write policy for is writable where it stands (until a
+    // project narrows it); a caller with no workspace of its own keeps the
+    // deny-by-default it always had.
+    const effective = executionPolicyFor(item)
+    const policyReadRoots = effective.readRoots.filter((entry) => !inStore(entry))
+    const policyWriteRoots = effective.writeRoots
     const readRoots = [...new Set([
       base,
       ...policyReadRoots,
@@ -92,9 +105,9 @@ export function createRunCommands(ctx) {
       ...(existsSync(attachmentDirForItem) ? [attachmentDirForItem] : []),
     ])]
     const shared = {
-      network: policy.network !== false && policy.network !== 'none',
-      tools: Array.isArray(policy.tools) ? policy.tools : null,
-      maxAutonomy: policy.maxAutonomy ?? null,
+      network: effective.network !== 'none',
+      tools: effective.tools,
+      maxAutonomy: effective.maxAutonomy,
       offLimits: storeDirs,
     }
     if (run === null) {
@@ -251,6 +264,7 @@ export function createRunCommands(ctx) {
 
   // What the other modules and the composition root reach through `ctx`.
   ctx.executionContext = executionContext
+  ctx.executionPolicyFor = executionPolicyFor
   ctx.workspaceScopeFor = workspaceScopeFor
 
   return {

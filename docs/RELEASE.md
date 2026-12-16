@@ -1,13 +1,42 @@
 # Release Notes and Operations
 
-Version **0.2.6**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.7**, schema **v16**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2, 0.2.3, 0.2.4, 0.2.5 and 0.2.6 probes are described in §1.
+0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6 and 0.2.7 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.6
+## 1. What changed in 0.2.7
+
+| Area | Before (0.2.6) | Now |
+|---|---|---|
+| Project policy | permissions existed only at the workspace level; a project had no policy of its own | each project carries a policy (schema v16 adds `project.policy_json`), edited in the project room's 策略 tab or with `POST /commands/update-project-policy` (a person's decision). It accepts `tools`, `network`, `readRoots`, `writeRoots`, `defaultAutonomy` and `maxAutonomy`; `null` removes a field so it inherits the workspace, `[]` explicitly denies extra roots, `scripts` is refused, and no field widens the workspace: tools and roots intersect, network and autonomy take the stricter level, and a project cannot raise the starting autonomy above the workspace default. The effective policy is the workspace policy narrowed by the project, applied to a new task's default autonomy and to the execution context a stage receives |
+| Policy snapshots and versions | every grant stored `policyVersion: 'v1'` and no snapshot; an audit could not tell what permissions a stage ran under | each grant stores the canonical effective policy in `execution_grant.policy_json` and its content-hash version (`p_` plus the first 12 hex digits of the SHA-256 of the canonical JSON) in `execution_grant.policy_version`; `grant.created` carries `policyVersion`, and changing a policy changes the version recorded by later grants |
+| Outbox prune in Settings | the prune route existed but the panel had no button for it | 设置 → 投递队列 has 清理已结束的历史, which calls `POST /commands/prune-outbox` with the default 30-day retention, reports how many rows it removed (or the error) and refreshes the counters |
+| Docs | README, README.zh-CN and the design status table called project policy and policy snapshots unimplemented | both READMEs document the project policy tab, the narrowing rules and grant snapshots; the API table lists the new route; the design status row is marked implemented |
+| Tests | 706 | 710 |
+| Schema | v15 | v16 (`project.policy_json`, `execution_grant.policy_json`, see §6) |
+
+The real-host probe for 0.2.7: the plugin was started in the DSH host named
+above on scratch paths, so the real store was never opened. The host reported
+plugin version 0.2.7 and schema 16, and `GET /queries/integrity` returned `ok`.
+Over the authenticated browser session, the workspace policy was set over HTTP
+with two read roots, a write root, three tools, `web-full` network and
+`bounded_auto` autonomy, and a project was created. In the project room's 策略
+tab the project policy was filled and saved — `read` and `web_search`, one read
+root, an explicitly empty write-root list, `web-read`, `assisted` default and
+ceiling — and `GET /queries/project` read back exactly those fields. A new task
+in that project started at `assisted` although the workspace default was
+`bounded_auto`; after queueing and dispatch, the stage's context receipt listed
+only the narrowed read root, and its grants stored the effective policy
+snapshot (`web-read`, the two tools, `defaultAutonomy: assisted`) with a
+`p_` content-hash `policyVersion`. In 设置 → 投递队列, 清理已结束的历史 ran the
+default prune: a dispatched outbox row aged past 30 days was deleted, the panel
+reported `Pruned 1 finished outbox row(s)`, and the remaining recent rows
+stayed.
+
+### What changed in 0.2.6 (previous release)
 
 | Area | Before (0.2.5) | Now |
 |---|---|---|
@@ -27,7 +56,7 @@ days old, and `retentionDays: 0` answered `400 VALIDATION`. After stopping the
 host and corrupting only the scratch store, recovery mode answered the same
 route with `503 STORE_UNAVAILABLE`.
 
-### What changed in 0.2.5 (previous release)
+### What changed in 0.2.5
 
 | Area | Before (0.2.4) | Now |
 |---|---|---|
@@ -261,6 +290,7 @@ the boot rather than leaving a half-migrated store.
 | v13 | the process lease table: one row that says which process owns the work of writing this store |
 | v14 | the review rounds table: one row per review decision — what was decided, by whom, when, and which run's work was judged |
 | v15 | `workspace.root_changed_at`: the workspace root becomes a stored setting, stamped when a person chooses it so no boot adopts the configured `workspaceRoot` over it again |
+| v16 | `project.policy_json` (a project's narrowing policy) and `execution_grant.policy_json` (the effective policy snapshot a stage grant ran under) |
 
 v12 is the one migration that removes anything: two columns that were written
 and never read. Everything else is added. An older plugin refuses a newer store
@@ -275,7 +305,7 @@ the newer columns, so it would read them as absent and write rows the newer
 plugin cannot read back. `openDatabase()` throws before it changes anything:
 
 ```
-Error: workbench store schema v16 is newer than this plugin supports (v15); upgrade the plugin or restore a backup
+Error: workbench store schema v17 is newer than this plugin supports (v16); upgrade the plugin or restore a backup
   code: 'ERR_WORKBENCH_STORE_TOO_NEW'
 ```
 
@@ -351,6 +381,20 @@ to keep the deployment allowlist). It only narrows the tools the deployment
 offers and never grants one the runtime does not list; the Runtime section of
 设置 shows what the deployment offers.
 
+Each project narrows that workspace policy in its room's 策略 tab (or
+`POST /commands/update-project-policy`, a person's decision): `tools`, `network`,
+`readRoots`, `writeRoots`, `defaultAutonomy` and `maxAutonomy`. A field left
+inherited (JSON `null`) follows the workspace; `[]` denies extra roots; and a
+project can only narrow — tools and roots intersect, network and autonomy take
+the stricter level, and the starting autonomy cannot be raised above the
+workspace default. `scripts` is a workspace field and is refused on a project.
+The effective policy is resolved when a stage's execution context is built and
+when a new task takes its default autonomy; each stage grant stores the exact
+effective policy snapshot and its content-hash `policyVersion` (`p_` plus the
+first 12 hex digits of the SHA-256 of the canonical JSON). Like the workspace
+policy, the narrow fields are a contract passed to the stage, not an OS-level
+sandbox.
+
 There is no environment switch to disable the dispatcher; `POST
 /commands/dispatch` drains it synchronously, which is what the tests use.
 
@@ -398,8 +442,9 @@ service; the other two need the owner's browser session, so read them in 设置.
    deletes delivered and skipped rows older than 30 days; pending and failed
    rows are kept. `POST /commands/prune-outbox` (a person's decision) runs the
    same prune immediately with an optional `retentionDays` (1–3650, default
-   30) and answers `{deleted, before}`. It is unavailable in recovery mode
-   (`503 STORE_UNAVAILABLE`).
+   30) and answers `{deleted, before}`. 设置 → 投递队列 has 清理已结束的历史
+   to run the default prune and show how many rows it removed. It is unavailable
+   in recovery mode (`503 STORE_UNAVAILABLE`).
 8. **The panel is not restored after a reload** — this is host behaviour, see
    [COMPATIBILITY.md](COMPATIBILITY.md) §3. Reopening the panel restores the
    view named by the URL fragment (`#wb/...`).

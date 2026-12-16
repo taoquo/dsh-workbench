@@ -318,7 +318,7 @@ v5 增加 `waiting_since`）。下表区分「已实现」与「仍是边界」�
 | 未挂载路径 → `awaiting_input` | 已实现（brief 预检） | `src/application/workspace-scope.js` 读取 title/objective/context/scope/exclusions/criteria 中存在的文件路径；不在 read roots 内的路径让任务在开跑前进入 `awaiting_input`，`waitingReason` 带 `workspace_scope::` 与路径；添加覆盖它们的只读挂载后同一条命令重新排队 |
 | OS 级沙箱 | **未实现**（设计也未要求） | 读工具仍可打开用户可读的任意路径；模型运行中第一次提到的路径不会被拦截。brief 预检是审计与最小权限提示，不是内核边界 |
 | `web-read` 与 `web-full` 分档 | **部分** | 两者都表示「web 工具可用」；工具内部没有单独的写入/动作层级 |
-| 项目层策略、policy 快照/版本 | **未实现** | 目前只有工作区一层；任务只能请求更低自主度，挂载只能加只读路径 |
+| 项目层策略、policy 快照/版本 | 已实现 | `project.policy_json` + 项目房间「策略」页签 / `POST /commands/update-project-policy`；`src/application/policy.js` 把工作区策略按项目收窄后解析出执行上下文；`execution_grant.policy_version` / `policy_json` 记录每阶段的生效策略快照与内容哈希版本 |
 
 其余取舍不变：没有新增顶层「编排」按钮；链在「计划」里编辑；权限在「设置」与
 「编辑任务」里；跨工作区靠显式只读挂载，不靠绝对路径碰运气。

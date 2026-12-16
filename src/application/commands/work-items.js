@@ -36,6 +36,7 @@ import {
 } from '../validators.js'
 import { isWorkspaceScopeReason } from '../workspace-scope.js'
 import { createCommand } from '../command.js'
+import { resolvePolicy } from '../policy.js'
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -425,15 +426,18 @@ export function createWorkItemCommands(ctx) {
     const resolved = resolveType(oneOf(input.type, TYPES, 'type', 'general'), { title, objective }, inference)
     const type = resolved.type
     const priority = oneOf(input.priority, PRIORITIES, 'priority', 'normal')
+    const status = oneOf(input.status, ['draft', 'ready'], 'status', 'draft')
+    const projectId = input.projectId ?? repo.defaultIds().projectId
+    const project = repo.getProject(projectId)
+    if (project === null) notFound('project', projectId)
+    // The project can narrow the workspace's starting autonomy, never raise it.
+    const workspacePolicy = repo.workspaceInfo()?.policy ?? {}
     const autonomy = oneOf(
-      input.autonomy ?? repo.workspaceInfo()?.policy?.defaultAutonomy,
+      input.autonomy ?? resolvePolicy(workspacePolicy, project.policy ?? {}).defaultAutonomy,
       AUTONOMY,
       'autonomy',
       'assisted',
     )
-    const status = oneOf(input.status, ['draft', 'ready'], 'status', 'draft')
-    const projectId = input.projectId ?? repo.defaultIds().projectId
-    if (repo.getProject(projectId) === null) notFound('project', projectId)
 
     const provided = normalizeCriteria(input.acceptanceCriteria ?? [], [])
     // The sync path has no model to ask, so it writes the deterministic draft

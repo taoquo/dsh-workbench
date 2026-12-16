@@ -7,6 +7,7 @@ import { nowIso } from '../../domain/ids.js'
 import { conflict, notFound, validation } from '../../domain/errors.js'
 import { oneOf, requireId, requireString } from '../validators.js'
 import { createCommand } from '../command.js'
+import { applyPolicyUpdate } from '../policy.js'
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -151,6 +152,30 @@ export function createProjectCommands(ctx) {
         aggregateId: knowledge.projectId,
       })
       return { id, deleted: true }
+    }),
+
+    /**
+     * A project's own policy. It has the same narrowing fields as the
+     * workspace policy (tools, network, read/write roots, autonomy) and can
+     * only make execution stricter; sending null for a field removes it so the
+     * project inherits the workspace again. A person's decision, never an
+     * agent's.
+     */
+    updateProjectPolicy: command({ tx: true, human: 'changing the project policy' }, (input = {}, actor, { event }) => {
+      const id = requireId(input.id, 'id')
+      const project = repo.getProject(id)
+      if (project === null) notFound('project', id)
+      const source = input.policy ?? input
+      if (source === null || typeof source !== 'object' || Array.isArray(source)) {
+        validation('policy must be an object', { field: 'policy' })
+      }
+      if (source.scripts !== undefined) {
+        validation('project policies cannot set scripts; scripts belong to the workspace', { field: 'scripts' })
+      }
+      const next = applyPolicyUpdate(project.policy ?? {}, source, { inheritNull: true })
+      const saved = repo.updateProjectPolicy(id, next)
+      event('project.policy_updated', { policy: next }, { aggregateType: 'project', aggregateId: id })
+      return saved
     }),
 
     recordProjectDecision: command({ tx: true }, (input = {}, actor, { event }) => {

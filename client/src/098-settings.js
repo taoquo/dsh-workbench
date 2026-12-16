@@ -70,6 +70,8 @@
       const [integrityResult, setIntegrityResult] = React.useState(null)
       const [dispatchBusy, setDispatchBusy] = React.useState(false)
       const [dispatchResult, setDispatchResult] = React.useState(null)
+      const [pruneBusy, setPruneBusy] = React.useState(false)
+      const [pruneResult, setPruneResult] = React.useState(null)
       const [projectBusy, setProjectBusy] = React.useState(false)
       const [projectError, setProjectError] = React.useState(null)
       const [projectNotice, setProjectNotice] = React.useState(null)
@@ -285,6 +287,20 @@
           setDispatchResult({ error: cause })
         } finally {
           setDispatchBusy(false)
+        }
+      }
+
+      const runPrune = async () => {
+        setPruneBusy(true)
+        setPruneResult(null)
+        try {
+          const result = await commands.pruneOutbox({})
+          setPruneResult({ deleted: result?.deleted ?? 0 })
+          await refresh()
+        } catch (cause) {
+          setPruneResult({ error: cause })
+        } finally {
+          setPruneBusy(false)
         }
       }
 
@@ -650,8 +666,23 @@
               'data-testid': 'dispatch', disabled: busy || dispatchBusy,
               onClick: runDispatch,
             }, t('dispatchNow')),
+            h('button', {
+              key: 'prune',
+              type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'outbox-prune', disabled: busy || pruneBusy,
+              onClick: runPrune,
+            }, pruneBusy ? t('outboxPruneBusy') : t('outboxPrune')),
             ...([failureBox, skippedBox].filter(Boolean)),
           ]),
+          pruneResult === null ? null : h('p', {
+            key: 'prune-result',
+            className: `wb-result ${pruneResult.error === undefined ? 'wb-muted' : 'wb-error-text'}`,
+            'data-testid': 'outbox-prune-result',
+            role: pruneResult.error === undefined ? 'status' : 'alert',
+            title: pruneResult.error === undefined ? undefined : String(pruneResult.error?.message ?? pruneResult.error),
+          }, pruneResult.error === undefined
+            ? fmt(t('outboxPruneOk'), { deleted: pruneResult.deleted })
+            : fmt(t('outboxPruneFailed'), { message: errorTitle(pruneResult.error, t) })),
           outboxNotice === null ? null : h('p', {
             key: 'outbox-notice',
             className: 'wb-result wb-muted',

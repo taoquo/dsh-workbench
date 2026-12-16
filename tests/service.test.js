@@ -710,7 +710,7 @@ const PUBLIC_METHODS = [
   'saveArtifactToProject', 'savedViews', 'sendCommand', 'setWorkspaceRoot', 'settings', 'shutdown', 'snoozeNotification',
   'startDispatcher', 'startOwnership', 'startRun', 'stopDispatcher', 'stopOwnership', 'sweepAttachments',
   'sweepWorkspaces', 'teamRoster',
-  'transition', 'triggerRuns', 'updateDependency', 'updateProject', 'updateProjectContext', 'updateTrigger',
+  'transition', 'triggerRuns', 'updateDependency', 'updateProject', 'updateProjectContext', 'updateProjectPolicy', 'updateTrigger',
   'updateWorkItem', 'updateWorkspacePolicy', 'verifyCriterion', 'wakeupRules', 'webhookSecretMatches',
   'workspaceInfo',
 ]
@@ -733,7 +733,7 @@ const HTTP_ROUTES = [
   '/commands/resume-trigger', '/commands/resume-wakeup', '/commands/retry-outbox', '/commands/retry-run',
   '/commands/retry-workspace-commit', '/commands/save-artifact-to-project', '/commands/send-command', '/commands/set-workspace-root',
   '/commands/start-run', '/commands/transition', '/commands/update-dependency', '/commands/update-project',
-  '/commands/update-project-context', '/commands/update-trigger', '/commands/update-work-item',
+  '/commands/update-project-context', '/commands/update-project-policy', '/commands/update-trigger', '/commands/update-work-item',
   '/commands/update-workspace-policy', '/commands/verify-criterion', '/health', '/hooks/trigger',
   '/queries/activity', '/queries/approvals', '/queries/artifact', '/queries/backups', '/queries/commands',
   '/queries/dependencies', '/queries/events', '/queries/integrity', '/queries/notifications',

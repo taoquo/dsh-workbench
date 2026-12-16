@@ -279,7 +279,10 @@ export function createWorkbenchService({
   const automationCommands = createAutomationCommands(ctx)
   const operationCommands = createOperationCommands(ctx)
 
-  const governance = createGovernance({ db, ro, appendEvent, transaction })
+  const governance = createGovernance({
+    db, ro, appendEvent, transaction,
+    executionPolicyFor: (item) => ctx.executionPolicyFor?.(item) ?? null,
+  })
 
   const runs = createRunService({
     db,

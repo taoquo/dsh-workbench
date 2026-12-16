@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { conflict, forbidden, notFound, validation } from '../domain/errors.js'
 import { nowIso } from '../domain/ids.js'
 import { riskLevelFor } from '../domain/workflow.js'
+import { canonicalPolicy, policyVersion as policyVersionOf } from './policy.js'
 
 const VERIFICATION_STATUSES = ['passed', 'failed', 'inconclusive', 'skipped']
 /**
@@ -35,7 +36,7 @@ const isHuman = (actor) => typeof actor === 'string' && actor.startsWith('human:
  * produce evidence, but only a human decision can authorise a protected action,
  * and only a human verdict can mark a criterion passed.
  */
-export function createGovernance({ db, ro, appendEvent, transaction }) {
+export function createGovernance({ db, ro, appendEvent, transaction, executionPolicyFor = () => null }) {
   function activeGrant(workItemId, capability) {
     const grants = ro.activeGrantsForItem(workItemId)
     return grants.find((grant) => grant.capabilities.includes(capability)) ?? null
@@ -45,11 +46,16 @@ export function createGovernance({ db, ro, appendEvent, transaction }) {
     canonicalJson,
     hashAction,
 
-    createGrant({ workItem, assignment, stage, actor }) {
+    createGrant({ workItem, assignment, stage, actor, policy }) {
+      // The grant carries the exact effective policy this stage runs under:
+      // a content hash for quick comparison and the full snapshot for audit.
+      const effective = policy ?? executionPolicyFor(workItem) ?? null
+      const version = effective === null ? 'v1' : policyVersionOf(effective)
       const grant = ro.createGrant({
         workItemId: workItem.id,
         assignmentId: assignment.id,
-        policyVersion: 'v1',
+        policyVersion: version,
+        policy: effective === null ? {} : canonicalPolicy(effective),
         scope: [...(workItem.scope ?? [])],
         capabilities: [...(stage.capabilities ?? [])],
         budget: { maxAttempts: 3, maxToolCalls: 50 },
@@ -64,6 +70,7 @@ export function createGovernance({ db, ro, appendEvent, transaction }) {
           assignmentId: assignment.id,
           capabilities: grant.capabilities,
           riskLevel: grant.riskLevel,
+          policyVersion: grant.policyVersion,
         },
         actor: actor ?? 'system:runs',
       })

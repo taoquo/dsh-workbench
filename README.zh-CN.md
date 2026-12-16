@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.6，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.7，1.0 之前。** 库结构（schema v16）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -29,7 +29,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 
 | 面 | 做什么 |
 |---|---|
-| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v15），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区策略、领域事件、outbox、运行/阶段、分配、授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
+| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v16），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区与项目策略、领域事件、outbox、运行/阶段、分配、带策略快照的授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
 | 领域 | 10 状态的任务状态机、修订号 CAS、无环依赖、完成必须同时满足「必填标准已验证」**和「主交付物已接受」」、每次状态变化写一条事件 |
 | 编排 | 7 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`review`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
 | 执行 | 运行时端口有两个适配器：`dsh` 为每个阶段创建一个真实 agent，`local` 是确定性模拟器；按 profile 的模型路由（`stageModels`）、跨模型的独立审核（`reviewModel`）、阶段级扇出（2–4 个并行切片，文本合并）；每次运行一条有序活动流；阶段的工具在阶段开始时一次性确定，取自部署清单、工作区策略、清单能力、运行的隔离方式和网络开关；事务性 outbox + 调度器（带退避和启动恢复）；配置好的运行时不可用时，运行会被拒绝，而不是悄悄换到另一个适配器上执行 |
@@ -38,7 +38,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 唤醒与触发器 | 唤醒规则表覆盖依赖释放、交付待审、输入已答和 48 小时审查清扫；外部触发器（`manual` / `webhook` / `interval`）按 brief 模板创建普通任务，带按触发器去重和 `/hooks/trigger` 入口 |
 | 自动开始 | 一段 brief 就够了：验收标准由它起草（先用模型，失败则用确定性起草器），到达 `ready` 的任务不需要手动拖动就会入队 |
 | 执行链 | 依赖边带解锁条件（`completed` / `accepted` / `artifact`）和可选的 `inputs`；排队中的任务在所有条件满足前被挂起（`dispatch_held`），满足后释放；`patch.chain` 在一次计划修订里创建子节点和边，`inputs: ["primary"]` 把上游主交付物交给下游 brief |
-| 策略与工作区 | 工作区策略（`readRoots`、`writeRoots`、`network`、`tools`、`defaultAutonomy`、`maxAutonomy`）在「设置」里配置；`defaultAutonomy` 是新任务的起点，`maxAutonomy` 是所有任务的上限；一个任务最多加 10 个只读挂载；运行时拿到的是解析后的 cwd、读根和网络 |
+| 策略与工作区 | 工作区策略（`readRoots`、`writeRoots`、`network`、`tools`、`defaultAutonomy`、`maxAutonomy`）在「设置」里配置，项目策略只能在它之内收窄；`defaultAutonomy` 是新任务的起点，`maxAutonomy` 是所有任务的上限；一个任务最多加 10 个只读挂载；运行时拿到的是解析后的 cwd、读根和网络，每个阶段授权都存下生效策略快照和它的 `policyVersion` |
 | 治理 | 每个阶段的执行授权、绑定到 `sha256(规范化动作)` 的审批、只能由人决定、单次使用、可过期；agent 的 `passed` 判定存为 `inconclusive`；已关闭的任务（完成、归档、取消）在重新打开前拒绝新的判定 |
 | 等待与下一步 | 每个读模型（`overview`、`listWorkItems`、`notifications`、`getWorkItem`）都推导出一个 `waiting` 答案（`kind`、带类型的 `code`、操作者、起始时间、时长、48 小时逾期）和一个由服务端给出的 `nextStep` 及其动作；任务房间显示等待标签，「焦点」里的行用同一段文字，所以列表和房间不会各说各话 |
 | HTTP API | `/workbench/api`——JSON 信封、带类型的错误、来源校验、POST 只收 JSON、请求体上限 1 MB；除 `/health` 和 `/hooks/trigger` 外，每条路由都需要宿主所有者的浏览器会话 |
@@ -46,7 +46,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 706 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 710 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -230,9 +230,18 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 「设置 → 工作区与权限」可以一起编辑这三项：setup 和 cleanup 命令，以及要透传的环境变量名（每行一个，
 保存时去掉空行、去重；`PATH`、`HOME`、`LANG`、`TERM`、`WORKBENCH_*` 等保留名在脚本运行时会被忽略）。
 
+每个项目可以在项目房间的「策略」页签里（或通过 `POST /commands/update-project-policy`，只有人能
+操作）收窄这份策略：`tools`、`network`、`readRoots`、`writeRoots`、`defaultAutonomy`、
+`maxAutonomy`。留在「沿用工作区」（JSON `null`）的字段继承工作区值，`[]` 表示显式拒绝更多读或写，
+任何字段都不能放宽工作区允许的范围：工具和根取交集，网络与自主度取更严的一档，项目也不能把新任务
+的起始自主度抬得比工作区默认值更高。`scripts` 属于工作区，项目策略会拒绝它。生效策略是工作区策略
+经任务所属项目收窄后的结果：新任务的默认自主度来自它，运行时拿到的是这份解析结果，每个阶段授权
+都会存下确切的策略快照和 `policyVersion`（`p_` 加规范化快照 SHA-256 的前 12 位十六进制），审计时
+能看出一个阶段当时在什么权限下运行、权限何时发生了变化。
+
 工作区之外的任务可以显式加只读挂载（编辑任务 → 只读挂载，最多 10 个）；挂载是叠加的，永远不能放宽
-部署时的工具清单。运行时从工作区加挂载解析出实际的 cwd 和读根，并在应用阶段允许清单之前，按策略和
-网络过滤配置好的工具。
+部署时的工具清单。运行时从经项目收窄的工作区策略加挂载解析出实际的 cwd 和读根，并在应用阶段允许
+清单之前，按策略和网络过滤配置好的工具。
 
 运行开始之前，服务会扫描 brief（标题、目标、背景、范围、排除项和标准）里已有的文件路径。可读根
 之外的路径会让任务停在 `awaiting_input`，并给出机器可读的 `workspace_scope` 原因，房间的下一步会
@@ -326,7 +335,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 |---|---|
 | 焦点 | 现在需要人处理的事：等待中的行，每一行都带着和任务房间一样的下一步 |
 | 工作 | 所有任务，三种视图：看板、列表、计划图（带依赖的解锁条件） |
-| 项目 | 项目及其背景、知识、决策和已接受的交付物 |
+| 项目 | 项目及其背景、知识、决策、已接受的交付物，以及在工作区策略之内收窄的项目策略 |
 | 团队 | 运行过的阶段 profile：在线情况、负载、近 7 天活动 |
 | 能力库 | 方法库：按流水线顺序排列的 playbook、引用它们的工作流和阶段，以及原则 |
 | 设置 | 库与 schema、运行时适配器、outbox 计数、备份、工作区策略 |
@@ -341,6 +350,10 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 修订、子节点、依赖）。在 **Brief** 里，未关闭任务的每条标准旁的「必需 / 可选」标签是一个按钮：
 点击即可在不改措辞和判定的情况下切换这条标准的必填性；「证据」页保持只读。快捷键：**⌘K**
 命令面板，**⌘J** 新建任务，**⌘Enter** 提交。
+
+项目打开后是一个房间，页签包括任务、知识、交付物、决策、项目 Brief 与上下文，以及「策略」：
+项目策略表单，工具、读写根、网络和自主度每项都可以沿用工作区或收窄，通过
+`update-project-policy` 保存。
 
 ## 配置
 
@@ -390,7 +403,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `GET /health` | 插件版本和存活状态 |
 | `GET /queries/overview` | 计数和需要关注的任务 |
 | `GET /queries/projects` | 项目列表 |
-| `GET /queries/project?id=` | 项目详情：它的任务、状态计数、知识、决策和已接受的交付物 |
+| `GET /queries/project?id=` | 项目详情：它的任务、状态计数、知识、决策、已接受的交付物、背景和策略 |
 | `GET /queries/work-items?status=&projectId=&q=&limit=` | 任务列表；`q` 搜索标题、id、目标、标准、范围和排除项 |
 | `GET /queries/work-item?id=` | 任务详情：任务本身、项目、依赖、被依赖、可迁移到的状态、事件 |
 | `GET /queries/dependencies` | 每个未关闭的任务及其依赖边、解锁条件和输入 |
@@ -434,6 +447,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `POST /commands/update-project` | 修改项目的标题、描述或状态 |
 | `POST /commands/delete-project` | 删除项目；它的任务先移到 Inbox |
 | `POST /commands/update-project-context` | 把键合并进项目的背景（`brief` 等） |
+| `POST /commands/update-project-policy` | 在工作区策略之内收窄项目策略（`tools`、`network`、`readRoots`、`writeRoots`、`defaultAutonomy`、`maxAutonomy`；传 `null` 表示沿用工作区；只有人能操作） |
 | `POST /commands/add-project-knowledge` | 添加一条知识（`note` / `link` / `deliverable` / `reference`） |
 | `POST /commands/delete-project-knowledge` | 删除一条知识 |
 | `POST /commands/record-project-decision` | 记录项目上的一个决策 |
@@ -572,7 +586,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 706 个测试，node --test；没有任何东西需要安装
+npm test               # 710 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -629,6 +643,7 @@ docs/                 设计、验证和运维文档
   再次暂存其他备份时会提示会替换当前已安排的恢复。已送达和已跳过的 outbox 行会在超过 30 天后由调度器
   每小时一次的 tick 清理；`POST /commands/prune-outbox`（只有人能操作）可以按需执行同样的清理，可选传
   `retentionDays`（1–3650，默认 30），待投递和失败的行会保留，返回 `{deleted, before}`。
+  「设置 → 投递队列」里的「清理已结束的历史」会按默认 30 天执行同样的清理并显示清掉了多少条。
 - 工作区根是一个存下来的设置（`workspace.root_path`；schema v15 增加了
   `workspace.root_changed_at`）。库第一次创建时它取自 `workspaceRoot`（或 `rootPath`），之后人可以
   在「设置」里或通过 `POST /commands/set-workspace-root` 把它指向另一个目录。目标必须是至少有一个

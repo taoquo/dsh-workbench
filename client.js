@@ -698,6 +698,10 @@ window.__ModuleLoader__.load({
       outboxRetry: '重试',
       outboxRetryOk: '已重新排队，调度器会再试一次',
       outboxRetryFailed: '重试失败：{message}',
+      outboxPrune: '清理已结束的历史',
+      outboxPruneBusy: '正在清理…',
+      outboxPruneOk: '已清理 {deleted} 条已结束的 outbox 记录',
+      outboxPruneFailed: '清理失败：{message}',
       outboxSkippedRows: '查看跳过（{count}）',
       outboxSkippedHint: '被跳过的消息不会再重试：通常任务已不在排队状态，或运行已结束。',
       outboxNoError: '没有记录原因',
@@ -1140,6 +1144,17 @@ window.__ModuleLoader__.load({
       policySaved: '工作区权限已保存',
       policySave: '保存权限',
       policySaving: '保存中…',
+      projectPolicy: '项目策略',
+      projectPolicyLead: '项目策略只能在工作区允许的范围内收窄，不能放宽工作区权限；每项不启用或选择沿用工作区时继承工作区的设置。',
+      projectPolicyInherit: '沿用工作区',
+      projectPolicyToolsEnabled: '在本项目收窄工具清单',
+      projectPolicyToolsHint: '启用后只允许列出的工具；留空表示本项目不允许任何工具。',
+      projectPolicyReadRootsEnabled: '在本项目收窄可读目录',
+      projectPolicyReadRootsHint: '启用后只保留落在下列目录内的额外可读根；留空表示不附加可读目录。任务工作目录与显式只读挂载不受影响。',
+      projectPolicyWriteRootsEnabled: '在本项目收窄可写目录',
+      projectPolicyWriteRootsHint: '启用后只保留落在下列目录内的可写根；留空表示本项目不允许可写执行。',
+      projectPolicySave: '保存项目策略',
+      projectPolicySaved: '项目策略已保存',
       advanced: '高级',
       // ── Board ──
       density: '密度',
@@ -2096,6 +2111,10 @@ window.__ModuleLoader__.load({
       outboxRetry: 'Retry',
       outboxRetryOk: 'Requeued; the dispatcher will try again',
       outboxRetryFailed: 'Retry failed: {message}',
+      outboxPrune: 'Prune finished history',
+      outboxPruneBusy: 'Pruning…',
+      outboxPruneOk: 'Pruned {deleted} finished outbox row(s)',
+      outboxPruneFailed: 'Prune failed: {message}',
       outboxSkippedRows: 'Show skipped ({count})',
       outboxSkippedHint: 'Skipped messages are never retried: the task is no longer queued, or its run has ended.',
       outboxNoError: 'No reason recorded',
@@ -2539,6 +2558,17 @@ window.__ModuleLoader__.load({
       policySaved: 'Workspace policy saved',
       policySave: 'Save policy',
       policySaving: 'Saving…',
+      projectPolicy: 'Project policy',
+      projectPolicyLead: 'A project policy can only narrow what the workspace allows, never widen it; leave a field inheriting to use the workspace setting.',
+      projectPolicyInherit: 'Inherit from workspace',
+      projectPolicyToolsEnabled: 'Narrow the tool list for this project',
+      projectPolicyToolsHint: 'When enabled, only the listed tools are allowed; leave empty to allow no tools in this project.',
+      projectPolicyReadRootsEnabled: 'Narrow readable directories for this project',
+      projectPolicyReadRootsHint: 'When enabled, only extra readable roots inside the listed directories remain; leave empty to add no readable roots. The task workspace and explicit read-only mounts still apply.',
+      projectPolicyWriteRootsEnabled: 'Narrow writable directories for this project',
+      projectPolicyWriteRootsHint: 'When enabled, only writable roots inside the listed directories remain; leave empty to disable writable runs in this project.',
+      projectPolicySave: 'Save project policy',
+      projectPolicySaved: 'Project policy saved',
       advanced: 'Advanced',
       // ── Board ──
       density: 'Density',
@@ -3059,6 +3089,7 @@ window.__ModuleLoader__.load({
       cancelRestore: (body) => call('/commands/cancel-restore', body),
       dispatch: (body) => call('/commands/dispatch', body),
       retryOutbox: (body) => call('/commands/retry-outbox', body),
+      pruneOutbox: (body) => call('/commands/prune-outbox', body),
       updateProject: (body) => call('/commands/update-project', body),
       deleteProject: (body) => call('/commands/delete-project', body),
       removeDependency: (body) => call('/commands/remove-dependency', body),
@@ -3089,6 +3120,7 @@ window.__ModuleLoader__.load({
       createSavedView: (body) => call('/commands/create-saved-view', body),
       deleteSavedView: (body) => call('/commands/delete-saved-view', body),
       updateProjectContext: (body) => call('/commands/update-project-context', body),
+      updateProjectPolicy: (body) => call('/commands/update-project-policy', body),
       addProjectKnowledge: (body) => call('/commands/add-project-knowledge', body),
       deleteProjectKnowledge: (body) => call('/commands/delete-project-knowledge', body),
       recordProjectDecision: (body) => call('/commands/record-project-decision', body),
@@ -8529,6 +8561,23 @@ window.__ModuleLoader__.load({
      * accepted deliverables live here beside the work, and every panel reads
      * from the same server read model that the project route returns.
      */
+    function policyDraftOf(project) {
+      const policy = project?.policy ?? {}
+      return {
+        toolsOn: Array.isArray(policy.tools),
+        tools: (policy.tools ?? []).join('\n'),
+        readOn: Array.isArray(policy.readRoots),
+        readRoots: (policy.readRoots ?? []).join('\n'),
+        writeOn: Array.isArray(policy.writeRoots),
+        writeRoots: (policy.writeRoots ?? []).join('\n'),
+        network: policy.network === undefined || policy.network === null
+          ? ''
+          : (policy.network === false ? 'none' : (policy.network === true ? 'web-full' : policy.network)),
+        defaultAutonomy: policy.defaultAutonomy ?? '',
+        maxAutonomy: policy.maxAutonomy ?? '',
+      }
+    }
+
     function ProjectHome({ project, items, t, act, busy, openTask, onNewWork, onBack, onManage }) {
       const [detail, setDetail] = React.useState(null)
       const [error, setError] = React.useState(null)
@@ -8540,6 +8589,7 @@ window.__ModuleLoader__.load({
       const [decisionDraft, setDecisionDraft] = React.useState({ title: '', decision: '', rationale: '' })
       const [brief, setBrief] = React.useState('')
       const [teamContext, setTeamContext] = React.useState('')
+      const [policyDraft, setPolicyDraft] = React.useState(() => policyDraftOf(project))
       const [removing, setRemoving] = React.useState(null)
       // Closing the confirmation puts 移除 back where it was; focus follows it.
       const cancelKnowledgeRemove = (entry) => {
@@ -8565,6 +8615,7 @@ window.__ModuleLoader__.load({
           setDetail(next)
           setBrief(next.project.contextJson?.brief ?? '')
           setTeamContext(next.project.contextJson?.teamContext ?? '')
+          setPolicyDraft(policyDraftOf(next.project))
           setError(null)
         } catch (cause) {
           setError(cause)
@@ -8584,6 +8635,8 @@ window.__ModuleLoader__.load({
       // been saved, and the save button should rest when it has.
       const dirty = detail !== null && (brief !== (detail.project.contextJson?.brief ?? '')
         || teamContext !== (detail.project.contextJson?.teamContext ?? ''))
+      const policyDirty = detail !== null
+        && JSON.stringify(policyDraft) !== JSON.stringify(policyDraftOf(detail.project))
 
       const tabs = [
         ['work', t('projectWork')],
@@ -8591,6 +8644,7 @@ window.__ModuleLoader__.load({
         ['deliverables', t('projectDeliverables')],
         ['decisions', t('projectDecisions')],
         ['context', t('projectContext')],
+        ['policy', t('projectPolicy')],
       ]
       // Five labels are wider than a phone row; the strip scrolls instead of
       // wrapping, and a restored tab has to be brought into view or the page
@@ -8961,6 +9015,114 @@ window.__ModuleLoader__.load({
                 setDecisionDraft({ title: '', decision: '', rationale: '' })
               }, t('decisionRecorded')),
             }, t('addDecision'))),
+          ]),
+        ])
+      } else if (tab === 'policy') {
+        const linesOf = (value) => String(value ?? '').split('\n').map((line) => line.trim()).filter(Boolean)
+        const autonomyOptions = ['manual', 'assisted', 'bounded_auto']
+        const setPolicy = (patch) => setPolicyDraft((current) => ({ ...current, ...patch }))
+        const narrowingField = (key, onKey, labelKey, testid, hintKey, enabledKey, placeholder) => h('div', {
+          key, className: 'wb-field',
+        }, [
+          h('span', { key: 'label' }, t(labelKey)),
+          h('label', { key: 'toggle', className: 'wb-field-inline' }, [
+            h('input', {
+              key: 'checkbox',
+              type: 'checkbox',
+              'data-testid': `${testid}-enabled`,
+              checked: policyDraft[onKey],
+              onChange: (event) => setPolicy({ [onKey]: event.target.checked }),
+            }),
+            h('span', { key: 'text' }, t(enabledKey)),
+          ]),
+          h('textarea', {
+            key: 'input',
+            className: 'wb-input wb-textarea',
+            rows: 3,
+            'data-testid': testid,
+            placeholder,
+            disabled: !policyDraft[onKey],
+            value: policyDraft[key],
+            onChange: (event) => setPolicy({ [key]: event.target.value }),
+          }),
+          h('span', { key: 'hint', className: 'wb-muted wb-small' }, t(hintKey)),
+        ])
+        panel = h('section', {
+          key: 'policy', className: 'wb-section wb-context-panel', 'data-testid': 'project-policy',
+          'aria-label': t('projectPolicy'),
+        }, [
+          h('p', { key: 'lead', className: 'wb-muted wb-small wb-context-lead' }, t('projectPolicyLead')),
+          h('div', { key: 'form', className: 'wb-settings-fields' }, [
+            h('label', { key: 'network', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyNetwork')),
+              h('select', {
+                key: 'select',
+                className: 'wb-input wb-select',
+                'data-testid': 'project-policy-network',
+                value: policyDraft.network,
+                onChange: (event) => setPolicy({ network: event.target.value }),
+              }, [
+                h('option', { key: 'inherit', value: '' }, t('projectPolicyInherit')),
+                h('option', { key: 'read', value: 'web-read' }, t('policyNetworkRead')),
+                h('option', { key: 'full', value: 'web-full' }, t('policyNetworkFull')),
+                h('option', { key: 'none', value: 'none' }, t('policyNetworkNone')),
+              ]),
+            ]),
+            h('label', { key: 'max', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyCeiling')),
+              h('select', {
+                key: 'select',
+                className: 'wb-input wb-select',
+                'data-testid': 'project-policy-max-autonomy',
+                value: policyDraft.maxAutonomy,
+                onChange: (event) => setPolicy({ maxAutonomy: event.target.value }),
+              }, [
+                h('option', { key: 'inherit', value: '' }, t('projectPolicyInherit')),
+                ...autonomyOptions.map((autonomy) => h('option', { key: autonomy, value: autonomy },
+                  t(AUTONOMY_LABELS[autonomy]))),
+              ]),
+            ]),
+            h('label', { key: 'default', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyDefault')),
+              h('select', {
+                key: 'select',
+                className: 'wb-input wb-select',
+                'data-testid': 'project-policy-default-autonomy',
+                value: policyDraft.defaultAutonomy,
+                onChange: (event) => setPolicy({ defaultAutonomy: event.target.value }),
+              }, [
+                h('option', { key: 'inherit', value: '' }, t('projectPolicyInherit')),
+                ...autonomyOptions.map((autonomy) => h('option', { key: autonomy, value: autonomy },
+                  t(AUTONOMY_LABELS[autonomy]))),
+              ]),
+            ]),
+            narrowingField('tools', 'toolsOn', 'policyToolsTitle', 'project-policy-tools',
+              'projectPolicyToolsHint', 'projectPolicyToolsEnabled', 'read, write'),
+            narrowingField('readRoots', 'readOn', 'policyReadRoots', 'project-policy-read-roots',
+              'projectPolicyReadRootsHint', 'projectPolicyReadRootsEnabled', '/path/to/dir'),
+            narrowingField('writeRoots', 'writeOn', 'policyWriteRoots', 'project-policy-write-roots',
+              'projectPolicyWriteRootsHint', 'projectPolicyWriteRootsEnabled', '/path/to/dir'),
+          ]),
+          h('div', { key: 'actions', className: 'wb-context-actions' }, [
+            policyDirty ? h('span', { key: 'dirty', className: 'wb-hint' }, t('unsavedChanges')) : null,
+            h('button', {
+              key: 'save',
+              type: 'button',
+              className: 'wb-btn wb-btn-primary',
+              'data-testid': 'project-policy-save',
+              disabled: busy || !policyDirty,
+              onClick: () => run(() => commands.updateProjectPolicy({
+                id: project.id,
+                policy: {
+                  tools: policyDraft.toolsOn ? linesOf(policyDraft.tools) : null,
+                  readRoots: policyDraft.readOn ? linesOf(policyDraft.readRoots) : null,
+                  writeRoots: policyDraft.writeOn ? linesOf(policyDraft.writeRoots) : null,
+                  network: policyDraft.network === '' ? null : policyDraft.network,
+                  defaultAutonomy: policyDraft.defaultAutonomy === '' ? null : policyDraft.defaultAutonomy,
+                  maxAutonomy: policyDraft.maxAutonomy === '' ? null : policyDraft.maxAutonomy,
+                },
+              }), t('projectPolicySaved')),
+            }, t('projectPolicySave')),
           ]),
         ])
       } else {
@@ -15887,6 +16049,8 @@ window.__ModuleLoader__.load({
       const [integrityResult, setIntegrityResult] = React.useState(null)
       const [dispatchBusy, setDispatchBusy] = React.useState(false)
       const [dispatchResult, setDispatchResult] = React.useState(null)
+      const [pruneBusy, setPruneBusy] = React.useState(false)
+      const [pruneResult, setPruneResult] = React.useState(null)
       const [projectBusy, setProjectBusy] = React.useState(false)
       const [projectError, setProjectError] = React.useState(null)
       const [projectNotice, setProjectNotice] = React.useState(null)
@@ -16102,6 +16266,20 @@ window.__ModuleLoader__.load({
           setDispatchResult({ error: cause })
         } finally {
           setDispatchBusy(false)
+        }
+      }
+
+      const runPrune = async () => {
+        setPruneBusy(true)
+        setPruneResult(null)
+        try {
+          const result = await commands.pruneOutbox({})
+          setPruneResult({ deleted: result?.deleted ?? 0 })
+          await refresh()
+        } catch (cause) {
+          setPruneResult({ error: cause })
+        } finally {
+          setPruneBusy(false)
         }
       }
 
@@ -16467,8 +16645,23 @@ window.__ModuleLoader__.load({
               'data-testid': 'dispatch', disabled: busy || dispatchBusy,
               onClick: runDispatch,
             }, t('dispatchNow')),
+            h('button', {
+              key: 'prune',
+              type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'outbox-prune', disabled: busy || pruneBusy,
+              onClick: runPrune,
+            }, pruneBusy ? t('outboxPruneBusy') : t('outboxPrune')),
             ...([failureBox, skippedBox].filter(Boolean)),
           ]),
+          pruneResult === null ? null : h('p', {
+            key: 'prune-result',
+            className: `wb-result ${pruneResult.error === undefined ? 'wb-muted' : 'wb-error-text'}`,
+            'data-testid': 'outbox-prune-result',
+            role: pruneResult.error === undefined ? 'status' : 'alert',
+            title: pruneResult.error === undefined ? undefined : String(pruneResult.error?.message ?? pruneResult.error),
+          }, pruneResult.error === undefined
+            ? fmt(t('outboxPruneOk'), { deleted: pruneResult.deleted })
+            : fmt(t('outboxPruneFailed'), { message: errorTitle(pruneResult.error, t) })),
           outboxNotice === null ? null : h('p', {
             key: 'outbox-notice',
             className: 'wb-result wb-muted',

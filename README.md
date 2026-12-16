@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.6, pre-1.0.** The store schema (v15) and the HTTP API are
+> **Status: 0.2.7, pre-1.0.** The store schema (v16) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -38,7 +38,7 @@ can review. The workbench adds the parts around it:
 
 | Surface | What it does |
 |---|---|
-| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v15) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace policy, domain events, outbox, workflow runs/stages, assignments, grants, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
+| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v16) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items, dependencies (gate + inputs), artifact roles, task mounts, workspace and project policy, domain events, outbox, workflow runs/stages, assignments, grants with their policy snapshot, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
 | Domain | 10-state work-item machine, revision CAS, acyclic dependencies, completion gated on verified required criteria **and acceptance of the run's primary deliverable**, one event per state change |
 | Orchestration | 7 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `review`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
 | Execution | runtime port with two adapters: `dsh` creates one real agent per stage, `local` is a deterministic simulator; per-profile model routing (`stageModels`), a cross-model independent reviewer (`reviewModel`), and stage-level fan-out (2–4 parallel slices whose text is merged); one ordered activity stream per run; stage tools resolved once per stage from the deployment lists, the workspace policy, the manifest capabilities, the run's isolation and the network switch; transactional outbox + dispatcher with backoff and boot recovery of lost assignments; a run is refused when the configured runtime is unavailable rather than quietly started on another adapter |
@@ -47,7 +47,7 @@ can review. The workbench adds the parts around it:
 | Wakeups & triggers | a wakeup-rule table covers dependency release, delivery review, answered input and the 48-hour review sweep; external triggers (`manual` / `webhook` / `interval`) create ordinary tasks from a brief template, with per-trigger dedupe and a `/hooks/trigger` entry point |
 | Autostart | a brief is enough: acceptance criteria are drafted from it (model first, deterministic fallback), and a task that reaches `ready` is queued without a manual drag |
 | Execution chain | dependency edges carry a gate (`completed` / `accepted` / `artifact`) and optional `inputs`; a queued task is held (`dispatch_held`) until every gate is met, then released; `patch.chain` creates child nodes + edges in one plan revision, and `inputs: ["primary"]` hands the upstream primary deliverable to the downstream brief |
-| Policy & workspace | workspace policy (`readRoots`, `writeRoots`, `network`, `tools`, `defaultAutonomy`, `maxAutonomy`) is set in 设置; `defaultAutonomy` is where a new task starts, `maxAutonomy` caps every task; a task may add up to 10 read-only `mounts`; the runtime receives the resolved cwd, read roots and network |
+| Policy & workspace | workspace policy (`readRoots`, `writeRoots`, `network`, `tools`, `defaultAutonomy`, `maxAutonomy`) is set in 设置 and a project policy can only narrow it; `defaultAutonomy` is where a new task starts, `maxAutonomy` caps every task; a task may add up to 10 read-only `mounts`; the runtime receives the resolved cwd, read roots and network, and each stage grant stores the effective policy snapshot and its `policyVersion` |
 | Governance | execution grants per stage, approvals bound to `sha256(canonical action)`, human-only decisions, single use, expiry; agent `passed` verdicts are stored as `inconclusive`; a closed task (completed, archived, canceled) refuses new verdicts until it is reopened |
 | Waiting & next step | every read model (`overview`, `listWorkItems`, `notifications`, `getWorkItem`) derives one `waiting` answer (`kind`, typed `code`, actor, since, age, overdue at 48 h) and one server-owned `nextStep` with actions; the task room shows a waiting chip and the 焦点 rows use the same text, so the list and the room cannot disagree |
 | HTTP API | `/workbench/api` — JSON envelopes, typed errors, origin guard, JSON-only POST, 1 MB body cap; every route but `/health` and `/hooks/trigger` needs the host owner's browser session |
@@ -55,7 +55,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 706 tests, `node --test`, no install step |
+| Tests | 710 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -296,11 +296,25 @@ commands, and environment variable names to pass through one per line (blank
 lines dropped, duplicates removed on save; reserved names such as `PATH`,
 `HOME`, `LANG`, `TERM` and `WORKBENCH_*` are ignored when the script runs).
 
+Each project can narrow that policy in its room's 策略 tab (or
+`POST /commands/update-project-policy`, a person's decision): `tools`,
+`network`, `readRoots`, `writeRoots`, `defaultAutonomy` and `maxAutonomy`. A
+field left on 沿用工作区 (JSON `null`) inherits the workspace value, `[]`
+denies extra reads or writes, and no field can widen what the workspace
+allows: tools and roots intersect, network and autonomy take the stricter
+level, and a project cannot raise the starting autonomy above the workspace
+default. `scripts` belongs to the workspace and is refused on a project. The
+effective policy is the workspace policy narrowed by the task's project; a new
+task takes its default autonomy from it, the runtime receives that resolution,
+and every stage grant stores the exact policy snapshot and its `policyVersion`
+(`p_` plus the first 12 hex digits of the canonical snapshot's SHA-256) so an
+audit can tell which permissions a stage ran under and when they changed.
+
 A task outside the current workspace adds explicit read-only `mounts` (edit
 task → 只读挂载, at most 10); mounts are additive and can never widen the
 deployment's tools. The runtime resolves the effective cwd and read roots from
-the workspace plus mounts, and filters configured tools by policy and network
-before applying the stage allowlist.
+the workspace narrowed by the project, plus mounts, and filters configured
+tools by policy and network before applying the stage allowlist.
 
 Before a run starts, the service reads the brief (title, objective, context,
 scope, exclusions and criteria) for existing file paths. A path outside the
@@ -439,7 +453,7 @@ The panel is a full page inside the host, with a sidebar entry of its own.
 |---|---|
 | 焦点 | what needs a person now: the waiting rows, each with the same next step the task room shows |
 | 工作 | every task, as 看板 (board), 列表 (list) or 计划图 (plan map with dependency gates) |
-| 项目 | projects, their context, knowledge, decisions and accepted deliverables |
+| 项目 | projects, their context, knowledge, decisions, accepted deliverables and a policy that narrows the workspace policy |
 | 团队 | the stage profiles that have run: presence, workload, 7-day activity |
 | 能力库 | the method library: playbooks in pipeline order, the workflows and stages that name them, and the principles |
 | 设置 | store and schema, runtime adapters, outbox counters, backup, workspace policy |
@@ -461,6 +475,11 @@ criterion is a button: click it to switch that criterion between required and
 optional without touching its wording or verdict; the 证据 tab stays
 read-only. Keyboard: **⌘K** command palette, **⌘J** new task,
 **⌘Enter** submit.
+
+A project opens into a room with tabs for its tasks, knowledge, deliverables,
+decisions, brief and context, and 策略: the project policy form, where tools,
+read and write roots, network and autonomy are each either inherited from the
+workspace (沿用工作区) or narrowed, saved through `update-project-policy`.
 
 ## Configuration
 
@@ -515,7 +534,7 @@ fails when the two disagree.
 | `GET /health` | plugin version and liveness |
 | `GET /queries/overview` | counts and the tasks needing attention |
 | `GET /queries/projects` | projects |
-| `GET /queries/project?id=` | project detail: its tasks, status counts, knowledge, decisions and accepted deliverables |
+| `GET /queries/project?id=` | project detail: its tasks, status counts, knowledge, decisions, accepted deliverables, context and policy |
 | `GET /queries/work-items?status=&projectId=&q=&limit=` | task list; `q` searches title, id, objective, criteria, scope and exclusions |
 | `GET /queries/work-item?id=` | task detail: item, project, dependencies, dependents, next statuses, events |
 | `GET /queries/dependencies` | every open task with its dependency edges, gates and inputs |
@@ -559,6 +578,7 @@ fails when the two disagree.
 | `POST /commands/update-project` | edit a project's title, description or status |
 | `POST /commands/delete-project` | delete a project; its tasks move to the Inbox first |
 | `POST /commands/update-project-context` | merge keys into a project's context (`brief` and friends) |
+| `POST /commands/update-project-policy` | narrow a project's policy inside the workspace policy (`tools`, `network`, `readRoots`, `writeRoots`, `defaultAutonomy`, `maxAutonomy`; `null` inherits; a person's decision) |
 | `POST /commands/add-project-knowledge` | add a knowledge entry (`note` / `link` / `deliverable` / `reference`) |
 | `POST /commands/delete-project-knowledge` | delete a knowledge entry |
 | `POST /commands/record-project-decision` | record a decision on a project |
@@ -716,7 +736,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 706 tests, node --test; there is nothing to install
+npm test               # 710 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```
@@ -799,6 +819,8 @@ docs/                 design, verification and operations documents
   they are 30 days old; `POST /commands/prune-outbox` (a person's decision)
   runs the same prune on demand with an optional `retentionDays` (1–3650,
   default 30), keeps pending and failed rows, and returns `{deleted, before}`.
+  设置 → 投递队列 has 清理已结束的历史 to run that default prune from the
+  panel and shows how many rows were removed.
 - The workspace root is a stored setting (`workspace.root_path`, schema v15
   adds `workspace.root_changed_at`). It is seeded from `workspaceRoot` (or
   `rootPath`) when the store is created, and a person can point it at another
