@@ -10,7 +10,7 @@ import { SCHEMA_VERSION } from '../src/persistence/migrations.js'
 import { createWorkbenchService } from '../src/application/service.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { apply } from '../index.js'
-import { tempDir,  startApi, apiJson, registryOf } from './helpers.js'
+import { tempDir,  makeWorkbench, startApi, apiJson, registryOf } from './helpers.js'
 import { readyItem } from './fixtures.js'
 
 /** The error code a call fails with, or null when it does not fail. */
@@ -468,6 +468,12 @@ test('a store that is not a database still loads the plugin, and only recovery a
       })
       assert.equal(write.status, 503)
 
+      const prune = await apiJson(api.base, '/commands/prune-outbox', {
+        method: 'POST', body: {},
+      })
+      assert.equal(prune.status, 503)
+      assert.equal(prune.body.error.code, 'STORE_UNAVAILABLE')
+
       const refused = await apiJson(api.base, '/commands/restore', {
         method: 'POST', body: { name: backupName }, headers: { 'x-workbench-actor': 'agent:one' },
       })
@@ -559,6 +565,8 @@ test('delivered and skipped outbox rows are forgotten after 30 days; pending and
 
     const remaining = () => service.listOutbox(100).map((message) => message.id).sort()
     assert.equal(remaining().length, 5)
+    assert.equal(codeOf(() => service.pruneOutbox({}, 'agent:one')), 'FORBIDDEN')
+    assert.equal(remaining().length, 5, 'a refused prune changes nothing')
 
     const pruned = service.pruneOutbox()
     assert.equal(pruned.deleted, 2)
@@ -578,5 +586,63 @@ test('delivered and skipped outbox rows are forgotten after 30 days; pending and
   } finally {
     try { db.close() } catch { /* noop */ }
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the prune-outbox route prunes finished rows for a person and refuses an agent', async () => {
+  const wb = makeWorkbench()
+  try {
+    const daysFromNow = (days) => new Date(Date.now() + days * 86_400_000).toISOString()
+    const insert = wb.db.prepare(`
+      INSERT INTO outbox_message
+        (id, event_id, kind, payload_json, status, attempts, next_attempt_at, idempotency_key, created_at, updated_at, completed_at)
+      VALUES (?, ?, 'run.dispatch', '{}', ?, 1, ?, ?, ?, ?, ?)
+    `)
+    const row = (id, status, finishedDaysAgo) => {
+      const finished = status === 'dispatched' || status === 'skipped' ? daysFromNow(-finishedDaysAgo) : null
+      insert.run(
+        id, `ev_${id}`, status, daysFromNow(1), `key_${id}`,
+        daysFromNow(-60), finished ?? daysFromNow(-60), finished,
+      )
+    }
+    row('ob_old_dispatched', 'dispatched', 40)
+    row('ob_recent_dispatched', 'dispatched', 2)
+    row('ob_pending', 'pending', 0)
+    const remaining = () => wb.service.listOutbox(100).map((message) => message.id).sort()
+
+    const api = await startApi(wb.service)
+    try {
+      const refused = await apiJson(api.base, '/commands/prune-outbox', {
+        method: 'POST', headers: { 'x-workbench-actor': 'agent:model' }, body: {},
+      })
+      assert.equal(refused.status, 403)
+      assert.equal(refused.body.error.code, 'FORBIDDEN')
+      assert.deepEqual(remaining(), ['ob_old_dispatched', 'ob_pending', 'ob_recent_dispatched'])
+
+      const invalid = await apiJson(api.base, '/commands/prune-outbox', {
+        method: 'POST', body: { retentionDays: 0 },
+      })
+      assert.equal(invalid.status, 400)
+      assert.equal(invalid.body.error.code, 'VALIDATION')
+
+      const pruned = await apiJson(api.base, '/commands/prune-outbox', {
+        method: 'POST', body: {},
+      })
+      assert.equal(pruned.status, 200)
+      assert.equal(pruned.body.value.deleted, 1)
+      assert.match(pruned.body.value.before, /^\d{4}-\d{2}-\d{2}T/)
+      assert.deepEqual(remaining(), ['ob_pending', 'ob_recent_dispatched'])
+
+      const shorter = await apiJson(api.base, '/commands/prune-outbox', {
+        method: 'POST', body: { retentionDays: 1 },
+      })
+      assert.equal(shorter.status, 200)
+      assert.equal(shorter.body.value.deleted, 1)
+      assert.deepEqual(remaining(), ['ob_pending'])
+    } finally {
+      await api.close()
+    }
+  } finally {
+    wb.close()
   }
 })

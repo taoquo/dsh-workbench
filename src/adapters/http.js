@@ -644,6 +644,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service === null ? recovery.restore(body, actor) : service.restore(body, actor)
       case '/commands/cancel-restore':
         return service === null ? recovery.cancelRestore(body, actor) : service.cancelRestore(body, actor)
+      case '/commands/prune-outbox':
+        return service.pruneOutbox(body, actor)
       default:
         throw new WorkbenchError('NOT_FOUND', `unknown command route: ${path}`)
     }

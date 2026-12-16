@@ -174,7 +174,7 @@ export function createOperationCommands(ctx) {
      * Forget the outbox rows that finished more than `retentionDays` ago.
      * Delivered and skipped rows are history; pending and failed rows are not.
      */
-    pruneOutbox: command({ tx: true }, ({ retentionDays } = {}) => {
+    pruneOutbox: command({ tx: true, operator: 'pruning the outbox' }, ({ retentionDays } = {}) => {
       const days = bounded(retentionDays, { field: 'retentionDays', fallback: 30, min: 1, max: 3650 })
       const before = new Date(Date.now() - days * 86_400_000).toISOString()
       return { deleted: ro.pruneFinishedOutbox(before), before }

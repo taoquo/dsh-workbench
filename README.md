@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.5, pre-1.0.** The store schema (v15) and the HTTP API are
+> **Status: 0.2.6, pre-1.0.** The store schema (v15) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -55,7 +55,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 705 tests, `node --test`, no install step |
+| Tests | 706 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -603,6 +603,7 @@ fails when the two disagree.
 | `POST /commands/dispatch-async` | drain the workspace half of the outbox (prepare, commit, cleanup) |
 | `POST /commands/recover` | run boot recovery on demand (lost assignments get attempt N+1) |
 | `POST /commands/retry-outbox` | put a failed or skipped outbox row back in the queue |
+| `POST /commands/prune-outbox` | delete delivered and skipped outbox rows older than `retentionDays` days (1–3650, default 30; a person's decision); pending and failed rows are kept |
 | `POST /commands/create-trigger` | create a trigger with its brief template |
 | `POST /commands/update-trigger` | edit a trigger |
 | `POST /commands/delete-trigger` | delete a trigger |
@@ -715,7 +716,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 705 tests, node --test; there is nothing to install
+npm test               # 706 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 ```
@@ -793,10 +794,11 @@ docs/                 design, verification and operations documents
   first and need a restart of the host to take effect. A pending restore is
   shown in both places (backup name and time) with 取消恢复; canceling asks
   first, removes the marker immediately and needs no restart, and staging
-  another backup warns that it replaces the pending one. `pruneOutbox` rows
+  another backup warns that it replaces the pending one. Outbox rows
   (delivered and skipped) are pruned by the dispatcher tick every hour once
-  they are 30 days old; the service-only `pruneOutbox` command (custom
-  `retentionDays`) has no HTTP route.
+  they are 30 days old; `POST /commands/prune-outbox` (a person's decision)
+  runs the same prune on demand with an optional `retentionDays` (1–3650,
+  default 30), keeps pending and failed rows, and returns `{deleted, before}`.
 - The workspace root is a stored setting (`workspace.root_path`, schema v15
   adds `workspace.root_changed_at`). It is seeded from `workspaceRoot` (or
   `rootPath`) when the store is created, and a person can point it at another

@@ -3,6 +3,17 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.6 — 2026-12-16
+
+### Added
+
+- **Outbox prune route.** `POST /commands/prune-outbox` deletes delivered and
+  skipped outbox rows older than `retentionDays` (1–3650, default 30), keeps
+  pending and failed rows, and answers `{deleted, before}`. It runs the same
+  command the hourly dispatcher tick uses and is an operations command, so a
+  named caller has to be a person (`human:*`). While the store cannot be
+  opened it is refused with `503 STORE_UNAVAILABLE`.
+
 ## 0.2.5 — 2026-12-16
 
 ### Added

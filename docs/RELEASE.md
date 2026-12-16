@@ -1,13 +1,33 @@
 # Release Notes and Operations
 
-Version **0.2.5**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.6**, schema **v15**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2, 0.2.3, 0.2.4 and 0.2.5 probes are described in §1.
+0.2.2, 0.2.3, 0.2.4, 0.2.5 and 0.2.6 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.5
+## 1. What changed in 0.2.6
+
+| Area | Before (0.2.5) | Now |
+|---|---|---|
+| Outbox prune route | `pruneOutbox` could delete finished outbox rows with a custom `retentionDays` only from the service layer; the dispatcher pruned after 30 days on its hourly tick and README said there was no HTTP route | `POST /commands/prune-outbox` runs the same command with an optional `retentionDays` (1–3650, default 30) and answers `{deleted, before}`. It is an operations command, so a named caller has to be a person (`human:*`); pending and failed rows are never deleted. While the store cannot be opened it answers `503 STORE_UNAVAILABLE` |
+| Docs | README and the known limits called the prune command service-only | README, README.zh-CN and §8 document the route; tests cover the service gate, validation, HTTP route and recovery-mode refusal |
+| Tests | 705 | 706 |
+| Schema | v15 | v15 (unchanged; no migration) |
+
+The real-host probe for 0.2.6: the plugin was started in the DSH host named
+above on scratch paths, so the real store was never opened. The host reported
+plugin version 0.2.6 and schema 15, and `GET /queries/integrity` returned `ok`
+with result `ok`. Over the authenticated browser session, seeding scratch
+outbox rows and calling `POST /commands/prune-outbox` with no body deleted the
+finished row older than 30 days and returned `{deleted: 1, before}`, keeping
+the pending and failed rows; `retentionDays: 1` deleted a finished row two
+days old, and `retentionDays: 0` answered `400 VALIDATION`. After stopping the
+host and corrupting only the scratch store, recovery mode answered the same
+route with `503 STORE_UNAVAILABLE`.
+
+### What changed in 0.2.5 (previous release)
 
 | Area | Before (0.2.4) | Now |
 |---|---|---|
@@ -37,7 +57,7 @@ and canceled it the same way; staging once more and restarting applied the
 backup, passed integrity, cleared the marker and brought the scratch task back
 with its toggled criteria.
 
-### What changed in 0.2.4 (previous release)
+### What changed in 0.2.4
 
 | Area | Before (0.2.3) | Now |
 |---|---|---|
@@ -374,10 +394,12 @@ service; the other two need the owner's browser session, so read them in 设置.
 5. **One local user.** No per-user authorization, quotas or rate limits.
 6. **No task deletion.** Tasks are canceled/archived so the event log stays
    complete; archived rows still appear under 全部状态.
-7. **Outbox history is pruned hourly.** The dispatcher tick deletes delivered
-   and skipped rows older than 30 days; failed rows are kept. The service-only
-   `pruneOutbox` command accepts a custom `retentionDays` (1–3650) but has no
-   HTTP route.
+7. **Outbox history is pruned hourly and on demand.** The dispatcher tick
+   deletes delivered and skipped rows older than 30 days; pending and failed
+   rows are kept. `POST /commands/prune-outbox` (a person's decision) runs the
+   same prune immediately with an optional `retentionDays` (1–3650, default
+   30) and answers `{deleted, before}`. It is unavailable in recovery mode
+   (`503 STORE_UNAVAILABLE`).
 8. **The panel is not restored after a reload** — this is host behaviour, see
    [COMPATIBILITY.md](COMPATIBILITY.md) §3. Reopening the panel restores the
    view named by the URL fragment (`#wb/...`).

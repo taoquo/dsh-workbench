@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.5，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.6，1.0 之前。** 库结构（schema v15）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -46,7 +46,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 705 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 706 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -478,6 +478,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `POST /commands/dispatch-async` | 排空 outbox 的工作区那一半（准备、提交、清理） |
 | `POST /commands/recover` | 按需执行启动恢复（丢失的分配得到第 N+1 次尝试） |
 | `POST /commands/retry-outbox` | 把一条失败或被跳过的 outbox 行放回队列 |
+| `POST /commands/prune-outbox` | 删除超过 `retentionDays` 天的已送达和已跳过 outbox 行（1–3650，默认 30；只有人能操作）；待投递和失败的行会保留 |
 | `POST /commands/create-trigger` | 创建一个触发器及其 brief 模板 |
 | `POST /commands/update-trigger` | 修改一个触发器 |
 | `POST /commands/delete-trigger` | 删除一个触发器 |
@@ -571,7 +572,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 705 个测试，node --test；没有任何东西需要安装
+npm test               # 706 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 ```
@@ -625,9 +626,9 @@ docs/                 设计、验证和运维文档
 - 恢复备份永远是暂存的，不会立刻生效（见「恢复」）：「设置 → 备份」里每份备份都有「恢复此备份」，
   库打不开时整页会变成恢复面板，列出同样的备份并提供恢复。两处都会先确认，并且要重启宿主才生效。
   两处都会显示已安排的恢复（备份名和时间）并提供「取消恢复」；取消先确认，立即移除标记且无需重启；
-  再次暂存其他备份时会提示会替换当前已安排的恢复。`pruneOutbox` 里的已送达和已跳过行会在超过 30 天后
-  由调度器每小时一次的 tick 清理；只有服务层才有的 `pruneOutbox` 命令（可传自定义 `retentionDays`）
-  没有 HTTP 路由。
+  再次暂存其他备份时会提示会替换当前已安排的恢复。已送达和已跳过的 outbox 行会在超过 30 天后由调度器
+  每小时一次的 tick 清理；`POST /commands/prune-outbox`（只有人能操作）可以按需执行同样的清理，可选传
+  `retentionDays`（1–3650，默认 30），待投递和失败的行会保留，返回 `{deleted, before}`。
 - 工作区根是一个存下来的设置（`workspace.root_path`；schema v15 增加了
   `workspace.root_changed_at`）。库第一次创建时它取自 `workspaceRoot`（或 `rootPath`），之后人可以
   在「设置」里或通过 `POST /commands/set-workspace-root` 把它指向另一个目录。目标必须是至少有一个

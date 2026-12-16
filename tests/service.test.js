@@ -726,7 +726,7 @@ const HTTP_ROUTES = [
   '/commands/execute-approved', '/commands/fire-trigger', '/commands/merge-run', '/commands/notification-read',
   '/commands/notification-restore', '/commands/notification-snooze', '/commands/pause-run',
   '/commands/pause-trigger', '/commands/pause-wakeup', '/commands/preview-plan',
-  '/commands/preview-transition', '/commands/record-project-decision', '/commands/record-verification',
+  '/commands/preview-transition', '/commands/prune-outbox', '/commands/record-project-decision', '/commands/record-verification',
   '/commands/recover', '/commands/remove-attachment', '/commands/remove-dependency',
   '/commands/reopen-work-item', '/commands/reorder-work', '/commands/request-approval',
   '/commands/request-changes', '/commands/resolve-review-comment', '/commands/restore', '/commands/resume-run',
