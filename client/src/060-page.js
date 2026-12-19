@@ -1091,6 +1091,10 @@
             stale: libraryError === null ? null : errorTitle(libraryError, t),
             onRetry: () => setLibraryReload((n) => n + 1),
           })
+      } else if (tab === 'activity') {
+        body = h(ActivityPage, { t, openTask })
+      } else if (tab === 'analytics') {
+        body = h(AnalyticsPage, { t })
       } else if (tab === 'settings') {
         // Settings reads six runtime objects directly; one absent object threw
         // and the panel went blank. A failed read now says so in place, and a
@@ -1289,11 +1293,32 @@
                     failed.push(file.name)
                   }
                 }
-                if (failed.length > 0) {
+                const failedSources = []
+                for (const source of draft.sources ?? []) {
+                  try {
+                    await commands.addTaskSource({
+                      workItemId: created.id,
+                      connector: source.connector,
+                      uri: source.uri,
+                      title: source.title === '' ? undefined : source.title,
+                      note: source.note === '' ? undefined : source.note,
+                    })
+                  } catch (cause) {
+                    failedSources.push(source.title || source.uri)
+                  }
+                }
+                if (failed.length > 0 || failedSources.length > 0) {
                   setCreating(false)
                   setSelectedId(created.id)
                   setTab('work')
-                  showNotice(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }), 10000, null, {
+                  const reasons = []
+                  if (failed.length > 0) {
+                    reasons.push(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }))
+                  }
+                  if (failedSources.length > 0) {
+                    reasons.push(fmt(t('sourceAttachFailed'), { names: failedSources.join(t('listJoin')) }))
+                  }
+                  showNotice(reasons.join(' '), 10000, null, {
                     tone: 'error',
                   })
                   return false

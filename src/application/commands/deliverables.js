@@ -27,6 +27,8 @@ import {
   writeAttachmentFile,
 } from '../attachments.js'
 import { createCommand } from '../command.js'
+import { PREVIEW_LIMITS, officeFormat, previewForArtifact } from '../office-preview.js'
+import { SOURCE_LIMITS, normalizeSource } from '../sources.js'
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -306,6 +308,7 @@ export function createDeliverableCommands(ctx) {
 
   // What the other modules and the composition root reach through `ctx`.
   ctx.listAttachments = listAttachments
+  ctx.listSources = (itemId) => ro.listTaskSources(itemId)
   ctx.scheduleFinishReview = scheduleFinishReview
 
   return {
@@ -551,15 +554,24 @@ export function createDeliverableCommands(ctx) {
       if (artifact === null) notFound('artifact', id)
       const body = artifacts.read(artifact.contentPath)
       if (body === null) {
-        return { artifact, available: false, encoding: null, content: null, truncated: false }
+        return { artifact, available: false, encoding: null, content: null, truncated: false, preview: null }
       }
-      const textual = /^text\/|json|xml|javascript|yaml|x-sh|diff|patch|csv|markdown/i.test(artifact.mime)
+      // An Office package is binary to the text path; its preview is parsed
+      // from the whole body below, so the base64 content may stay capped.
+      // Checked before the textual MIME test: every Office MIME type contains
+      // "openxmlformats", which would otherwise look like an XML text file.
+      const isOffice = officeFormat(artifact) !== null
+      const textual = !isOffice
+        && /^text\/|json|xml|javascript|yaml|x-sh|diff|patch|csv|markdown/i.test(artifact.mime)
       // A run's diff document is what the review reads, and it is routinely
       // larger than a report: it gets its own ceiling instead of being cut at
-      // the size a markdown deliverable needs.
+      // the size a markdown deliverable needs. A PDF is shown by the browser's
+      // viewer from the same field, so it gets the larger inline ceiling.
       const isDiff = /\/diff\.json$/.test(artifact.uri)
-      const limit = isDiff ? 8 * 1024 * 1024 : 512 * 1024
+      const isPdf = artifact.mime === 'application/pdf' || /\.pdf$/i.test(artifact.uri)
+      const limit = isDiff ? 8 * 1024 * 1024 : isPdf ? PREVIEW_LIMITS.pdfBytes : 512 * 1024
       const slice = body.subarray(0, limit)
+      const preview = isOffice || isPdf ? previewForArtifact(artifact, body) : null
       return {
         artifact,
         available: true,
@@ -567,8 +579,59 @@ export function createDeliverableCommands(ctx) {
         content: slice.toString(textual ? 'utf8' : 'base64'),
         truncated: body.length > limit,
         bytes: body.length,
+        preview,
       }
     },
+
+    /**
+     * Point a task at an external place through a connector. The source is a
+     * reference carried in the stage brief; nothing is fetched here, so the
+     * workspace's network policy still decides whether a stage may open it.
+     */
+    addTaskSource: command({ tx: true }, (input = {}, actor, { event }) => {
+      const workItemId = requireId(input.workItemId, 'workItemId')
+      const item = load(workItemId)
+      if (item.status === 'archived' || item.status === 'canceled') {
+        conflict(`work item ${workItemId} is ${item.status}; its sources cannot change`, { status: item.status })
+      }
+      const checked = normalizeSource(input)
+      const existing = ro.listTaskSources(workItemId)
+      const same = existing.find((source) => source.connector === checked.connector && source.uri === checked.uri)
+      if (same !== undefined) return { source: same, created: false }
+      if (existing.length >= SOURCE_LIMITS.maxSources) {
+        validation(`a task takes at most ${SOURCE_LIMITS.maxSources} sources`, {
+          field: 'uri', max: SOURCE_LIMITS.maxSources,
+        })
+      }
+      const source = ro.createTaskSource({
+        workItemId,
+        connector: checked.connector,
+        title: checked.title,
+        uri: checked.uri,
+        note: checked.note,
+        createdBy: actorOf(actor),
+      })
+      event('work_item.source_added', {
+        sourceId: source.id, connector: source.connector, title: source.title, uri: source.uri,
+      }, { aggregateId: workItemId })
+      return { source, created: true }
+    }),
+
+    /** Detach one source from a task. The reference is removed, nothing remote is touched. */
+    removeTaskSource: command({ tx: true }, (input = {}, actor, { event }) => {
+      const id = requireId(input.id, 'id')
+      const source = ro.getTaskSource(id)
+      if (source === null) notFound('task source', id)
+      const item = load(source.workItemId)
+      if (item.status === 'archived' || item.status === 'canceled') {
+        conflict(`work item ${item.id} is ${item.status}; its sources cannot change`, { status: item.status })
+      }
+      ro.deleteTaskSource(id)
+      event('work_item.source_removed', {
+        sourceId: id, connector: source.connector, title: source.title, uri: source.uri,
+      }, { aggregateId: item.id })
+      return { removed: true, id }
+    }),
 
     /**
      * Hand a file to a task. It is stored as an `input` artifact and copied

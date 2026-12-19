@@ -1,13 +1,57 @@
 # Release Notes and Operations
 
-Version **0.2.7**, schema **v16**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.8**, schema **v18**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6 and 0.2.7 probes are described in §1.
+0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7 and 0.2.8 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.7
+## 1. What changed in 0.2.8
+
+| Area | Before (0.2.7) | Now |
+|---|---|---|
+| Network tiers and budgets | `web-read` and `web-full` both only meant "web tools are available"; a stage's `maxToolCalls` budget was recorded on the grant but not enforced live, and attempt budgets were not checked on resume/retry/recovery | `web-read` grants only network read tools (search, fetch and other read-shaped tools); `web-full` also grants network action tools (page interaction and remote state changes) and is required for any unknown network tool; `none` removes every network tool. A stage's `maxToolCalls` limit is enforced the moment the next call would exceed it, the turn is stopped, and completion re-checks the count; `maxAttempts` is checked before resume, retry and recovery create an assignment |
+| Global activity explorer | the unified activity stream was readable only inside one run | the 活动 tab lists activity across every task and run, filters by kind, task/run id or free text, pages with a cursor, links entries to their task, and opens an Advanced Inspector with identifiers and the raw JSON payload |
+| Deliverable previews and versions | text reports and diffs were readable; PDF/Office files fell back to download and versions could not be compared | PDF artifacts render in the browser's native viewer (20 MB cap); DOCX, PPTX and XLSX packages are parsed in-process without dependencies into paragraphs/headings, slide text and sheet rows (with explicit size limits and unreadable/too-large states); `GET /queries/artifact-versions?id=` groups same-named artifacts on a task, and the Deliverable dialog compares the current file with an older version — a line diff for text or Office previews, byte sizes and timestamps for binary files |
+| Task connector sources | tasks had attachments but no way to record external sources | schema v17 adds `task_source`; `web`, `feed` and `repo` connector sources (validated http/https, RSS/Atom or git addresses without credentials, up to 20 per task, deduplicated) can be added or removed in New Work step 2 and the Brief room, travel into the stage brief as untrusted data, and are recorded in the `assignment.context` receipt. The plugin stores references only and never fetches them |
+| Board Agent and project lanes | swimlanes were Project/Priority only and a card could not be dragged to a role or another project | schema v18 adds nullable `work_item.agent_profile`. The board's new Agent grouping shows every workflow role as a lane (plus Unassigned); dropping a card calls `POST /commands/reassign-workstream` (revision CAS, role validated against loaded workflows, event `work_item.reassigned`) and the chosen profile overrides the stage profile for the task's next assignment attempts in new runs, resume, retry and recovery. Project lanes now include empty projects; dropping on one asks for confirmation and moves the task via `update-work-item`; both kinds of move are one-step undoable, and cards show their chosen role |
+| Analytics overview | no trend view | the 分析 tab and `GET /queries/analytics?days=` return daily task creation/completion, run outcomes and assignment outcomes by role over 7, 14 or 30 days (UTC day buckets), plus summary tiles (open tasks, completed, average cycle time, run success rate, assignment attempts) and a role table; two line charts carry legends, hover tooltips and a data-table fallback |
+| Tooling | no lint or typecheck script | `npm run lint` checks syntax across the plugin, client fragments and scripts and flags style violations; `npm run typecheck` verifies relative module imports/exports resolve; both run without dependencies |
+| Docs | README, design status tables and known limits lagged behind | README, README.zh-CN, the redesign status tables, the execution-chain status and known limits describe the implemented features and the remaining intentional boundaries |
+| Tests | 710 | 730 (new coverage for network tiers, sources, previews, versions, reassignment, global activity, analytics and board lanes) |
+| Schema | v16 | v18 (`task_source`; `work_item.agent_profile`, see §6) |
+
+The real-host probe for 0.2.8: the plugin was started in the DSH host named
+above on scratch paths, so the real store was never opened. The host reported
+plugin version 0.2.8 and schema 18, and `GET /queries/integrity` returned `ok`.
+Over the authenticated browser session, a project and a research task were
+created, then a `web` source and a `repo` source (`git@github.com:org/tool.git`)
+were attached: they received the default titles `example.com/docs/report` and
+`github.com/org/tool`, a duplicate add returned `created: false`, a
+`javascript:` address was rejected with `400 VALIDATION`, and removing the repo
+source left the web source and recorded `work_item.source_removed`. Reassigning
+the task to `analyst` moved its revision by one and the read-back task carried
+`agentProfile: analyst`. With the workspace policy at `web-read`, queueing the
+task started the research workflow on the local runtime and its four stages
+completed with `agentProfile: analyst` on every assignment; the
+`assignment.context` receipt reported `network: web-read` and the source list.
+`GET /queries/artifact-versions` on the first `report.json` artifact returned
+four versions in sequence with the fourth marked current, and a missing id
+answered `404 NOT_FOUND`. Attaching a minimal DOCX and PDF and reading
+`GET /queries/artifact` returned a DOCX preview with the paragraph `Probe Docx`
+and base64 content matching the upload, a `pdf` preview, and an `unreadable`
+preview for a malformed PDF. `GET /queries/analytics?days=7` returned seven
+buckets and a summary of one created task, one open task, one completed run and
+four completed assignments, while `days=6` and `activity-global?limit=0` were
+rejected with `400 VALIDATION`. In the panel, the Activity tab rendered the
+stream and opened the Advanced Inspector with raw JSON; the Analytics tab
+rendered its tiles, two line charts, tables and the analyst role row; and the
+Work board grouped by project (including the empty Inbox lane and the probe
+project lane) and by agent (five role lanes plus Unassigned) with the task's
+`Analyst` chip.
+
+### What changed in 0.2.7 (previous release)
 
 | Area | Before (0.2.6) | Now |
 |---|---|---|
@@ -291,6 +335,8 @@ the boot rather than leaving a half-migrated store.
 | v14 | the review rounds table: one row per review decision — what was decided, by whom, when, and which run's work was judged |
 | v15 | `workspace.root_changed_at`: the workspace root becomes a stored setting, stamped when a person chooses it so no boot adopts the configured `workspaceRoot` over it again |
 | v16 | `project.policy_json` (a project's narrowing policy) and `execution_grant.policy_json` (the effective policy snapshot a stage grant ran under) |
+| v17 | `task_source`: external connector references attached to a task (connector, title, uri, note, creator, time) |
+| v18 | `work_item.agent_profile`: the task-level preferred agent profile for future assignment attempts (null keeps each stage's own profile) |
 
 v12 is the one migration that removes anything: two columns that were written
 and never read. Everything else is added. An older plugin refuses a newer store
@@ -305,7 +351,7 @@ the newer columns, so it would read them as absent and write rows the newer
 plugin cannot read back. `openDatabase()` throws before it changes anything:
 
 ```
-Error: workbench store schema v17 is newer than this plugin supports (v16); upgrade the plugin or restore a backup
+Error: workbench store schema v19 is newer than this plugin supports (v18); upgrade the plugin or restore a backup
   code: 'ERR_WORKBENCH_STORE_TOO_NEW'
 ```
 

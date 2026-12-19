@@ -3,7 +3,7 @@
     // is the workbench's. It survives a reload and a bookmark, and makes the
     // browser's back and forward buttons walk the views the reader visited.
     // Filters, sort and scroll stay out: they are working state, not a place.
-    const VIEW_TABS = Object.freeze(['focus', 'work', 'projects', 'team', 'library', 'settings'])
+    const VIEW_TABS = Object.freeze(['focus', 'work', 'projects', 'team', 'library', 'activity', 'analytics', 'settings'])
     const VIEW_WORK_MODES = Object.freeze(['board', 'list', 'map'])
 
     function encodeViewState({ tab, selectedId = null, openProjectId = null, workView = 'board' } = {}) {

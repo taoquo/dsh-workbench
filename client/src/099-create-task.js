@@ -35,6 +35,13 @@
       // Files the stages will be given. They are chosen in step two, beside the
       // brief they belong to, and are uploaded once the task exists.
       const [files, setFiles] = React.useState([])
+      // External sources attached through a connector: a reference in the
+      // stage brief, not a downloaded copy. Added after the task exists.
+      const [sources, setSources] = React.useState([])
+      const [sourceDraft, setSourceDraft] = React.useState({
+        connector: 'web', uri: '', title: '', note: '',
+      })
+      const [sourceInvalid, setSourceInvalid] = React.useState(false)
       const fileInputRef = React.useRef(null)
       const modalRef = React.useRef(null)
       const titleRef = React.useRef(null)
@@ -81,7 +88,8 @@
       const valid = stepOneValid
       const pristine = draft.title === '' && draft.objective === ''
         && draft.acceptance === '' && draft.scope === '' && draft.exclusions === ''
-        && files.length === 0
+        && files.length === 0 && sources.length === 0
+        && sourceDraft.uri === '' && sourceDraft.title === '' && sourceDraft.note === ''
       // Closing a half-written brief is destructive, so a dirty dialog asks
       // first; a pristine one closes immediately, as Esc should.
       const requestClose = () => {
@@ -126,7 +134,26 @@
             : `${workflow.title}: ${(workflow.stages ?? []).map((stage) => stage.title).join(' → ')}`,
           start,
           files: [...files],
+          sources: [...sources],
         })
+      }
+
+      const addSourceFromDraft = () => {
+        const uri = sourceDraft.uri.trim()
+        if (uri === '') { setSourceInvalid(true); return }
+        setSourceInvalid(false)
+        setSources((previous) => {
+          if (previous.some((entry) => entry.connector === sourceDraft.connector && entry.uri === uri)) {
+            return previous
+          }
+          return [...previous, {
+            connector: sourceDraft.connector,
+            uri,
+            title: sourceDraft.title.trim(),
+            note: sourceDraft.note.trim(),
+          }]
+        })
+        setSourceDraft({ connector: sourceDraft.connector, uri: '', title: '', note: '' })
       }
 
       // Keep the latest close handler without re-binding the listener on every
@@ -471,6 +498,80 @@
                     'data-testid': `create-attach-remove-${index}`,
                     onClick: () => setFiles((previous) => previous.filter((_, position) => position !== index)),
                   }, t('nwRemoveFile')),
+                ]))),
+            ]),
+            h('div', { key: 'sources', className: 'wb-field-stack', 'data-testid': 'create-sources' }, [
+              h('div', { key: 'f', className: 'wb-field' }, h('span', { key: 'label' }, t('nwSources'))),
+              h('div', { key: 'form', className: 'wb-source-form' }, [
+                h('select', {
+                  key: 'connector', className: 'wb-input wb-source-connector',
+                  'data-testid': 'create-source-connector',
+                  'aria-label': t('nwSourceConnector'),
+                  value: sourceDraft.connector,
+                  onChange: (event) => setSourceDraft({ ...sourceDraft, connector: event.target.value }),
+                }, ['web', 'feed', 'repo'].map((connector) => h('option', {
+                  key: connector, value: connector,
+                }, t(`sourceConnector_${connector}`)))),
+                h('input', {
+                  key: 'uri', className: 'wb-input wb-source-uri',
+                  'data-testid': 'create-source-uri',
+                  'aria-label': t('nwSourceUri'),
+                  placeholder: t('nwSourceUriPlaceholder'),
+                  value: sourceDraft.uri,
+                  onChange: (event) => {
+                    setSourceInvalid(false)
+                    setSourceDraft({ ...sourceDraft, uri: event.target.value })
+                  },
+                }),
+                h('input', {
+                  key: 'title', className: 'wb-input wb-source-title',
+                  'data-testid': 'create-source-title',
+                  'aria-label': t('sourceTitleLabel'),
+                  placeholder: t('nwSourceTitle'),
+                  value: sourceDraft.title,
+                  onChange: (event) => setSourceDraft({ ...sourceDraft, title: event.target.value }),
+                }),
+                h('input', {
+                  key: 'note', className: 'wb-input wb-source-note',
+                  'data-testid': 'create-source-note',
+                  'aria-label': t('sourceNoteLabel'),
+                  placeholder: t('nwSourceNote'),
+                  value: sourceDraft.note,
+                  onChange: (event) => setSourceDraft({ ...sourceDraft, note: event.target.value }),
+                }),
+                h('button', {
+                  key: 'add', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'create-source-add', onClick: addSourceFromDraft,
+                }, t('nwSourceAdd')),
+              ]),
+              sourceInvalid ? h('p', {
+                key: 'invalid', className: 'wb-error-text', role: 'alert',
+                'data-testid': 'create-source-error',
+              }, t('nwSourceInvalid')) : null,
+              h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('nwSourcesHint')),
+              h('span', {
+                key: 'count', className: 'wb-muted wb-small', 'data-testid': 'create-source-count',
+              }, sources.length === 0
+                ? t('nwNoSources')
+                : fmt(t('nwSourcesChosen'), { count: sources.length })),
+              sources.length === 0 ? null : h('ul', { key: 'list', className: 'wb-source-list' },
+                sources.map((source, index) => h('li', {
+                  key: `${source.connector}:${source.uri}:${index}`, className: 'wb-source-item',
+                  'data-testid': `create-source-item-${index}`,
+                }, [
+                  h('span', { key: 'kind', className: 'wb-source-pill' },
+                    t(`sourceConnector_${source.connector}`)),
+                  h('span', { key: 'uri', className: 'wb-row-title', title: source.uri },
+                    source.title === '' ? source.uri : `${source.title} — ${source.uri}`),
+                  source.note === '' ? null : h('span', {
+                    key: 'note', className: 'wb-muted wb-small',
+                  }, source.note),
+                  h('button', {
+                    key: 'remove', type: 'button', className: 'wb-btn wb-btn-small',
+                    'data-testid': `create-source-remove-${index}`,
+                    'aria-label': `${t('nwSourceRemove')} ${source.title || source.uri}`,
+                    onClick: () => setSources((previous) => previous.filter((_, position) => position !== index)),
+                  }, t('nwSourceRemove')),
                 ]))),
             ]),
             askDiscard ? null : h('div', { key: 'actions', className: 'wb-modal-actions wb-modal-actions-note' },

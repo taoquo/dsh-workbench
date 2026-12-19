@@ -3,6 +3,48 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.8 — 2026-12-17
+
+### Added
+
+- **Network tiers and budget gates.** `web-read` now grants only read-shaped
+  network tools; `web-full` also grants network action tools and is required
+  for unknown network tools; `none` removes every network tool. A stage's
+  `maxToolCalls` budget is enforced live as calls arrive and re-checked at
+  completion; `maxAttempts` is checked before resume, retry and recovery
+  create an assignment.
+- **Global activity explorer and Advanced Inspector.** The 活动 tab shows the
+  store-wide activity stream with kind, run/task and text filters, cursor
+  paging, task links, and an inspector with identifiers and raw JSON payload
+  (`GET /queries/activity-global`).
+- **Deliverable previews and version comparison.** PDF files render in a
+  browser-native frame; DOCX paragraphs/headings, PPTX slide text and XLSX
+  sheet cells are extracted in-process with no dependencies and explicit size
+  limits; `GET /queries/artifact-versions?id=` lists same-named versions on a
+  task, and the Deliverable dialog compares the current file with an older one
+  (line diff for text/Office previews, size and timestamp notes for binary).
+- **Task connector sources.** Schema v17 adds `task_source`. `web`, `feed` and
+  `repo` sources can be added in New Work step 2 or the Brief room, are
+  deduplicated and capped at 20 per task, travel into the stage brief as
+  untrusted data and the context receipt, and can be removed. They are
+  references only; the plugin never fetches them.
+- **Board Agent and project swimlanes.** Schema v18 adds
+  `work_item.agent_profile`. Grouping by Agent shows every workflow role plus
+  Unassigned as lanes; dropping a card calls
+  `POST /commands/reassign-workstream` (CAS, event `work_item.reassigned`) and
+  the chosen profile overrides the stage profile for the task's next
+  assignment attempts. Project lanes include empty projects and dropping on
+  one confirms before moving the task via `update-work-item`. Both moves are
+  undoable and cards show their chosen role.
+- **Analytics overview.** The 分析 tab and `GET /queries/analytics?days=` show
+  daily task creation/completion, run outcomes and role outcomes for 7, 14 or
+  30 days, summary tiles (open tasks, completed, average cycle time, run
+  success rate, assignment attempts), two trend charts with legends, hover
+  tooltips and data tables, and a per-role execution table.
+- **Lint and typecheck scripts.** `npm run lint` and `npm run typecheck` run
+  without dependencies, checking syntax and style across the plugin, client
+  fragments and scripts, and relative import/export resolution.
+
 ## 0.2.7 — 2026-12-16
 
 ### Added

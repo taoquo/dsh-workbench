@@ -25,6 +25,28 @@
 
     function BriefRoom(props) {
       const { detail, t, act, busy, showNotice, item, roomClosed, openEvidence, editingCriteria, canAddCriteria, setRoomTab, guidance, setGuidance, openAttachment, setOpenAttachment, attachmentInputRef, scopeBlock, exclusionBlock, factsRail, openCriteriaEditor, criteriaEditor } = props
+      const [sourceDraft, setSourceDraft] = React.useState({
+        connector: 'web', uri: '', title: '', note: '',
+      })
+      const [sourceInvalid, setSourceInvalid] = React.useState(false)
+      React.useEffect(() => {
+        setSourceDraft({ connector: 'web', uri: '', title: '', note: '' })
+        setSourceInvalid(false)
+      }, [item.id])
+      const addSource = async (event) => {
+        event.preventDefault()
+        const uri = sourceDraft.uri.trim()
+        if (uri === '') { setSourceInvalid(true); return }
+        setSourceInvalid(false)
+        const added = await act(() => commands.addTaskSource({
+          workItemId: item.id,
+          connector: sourceDraft.connector,
+          uri,
+          title: sourceDraft.title.trim() === '' ? undefined : sourceDraft.title.trim(),
+          note: sourceDraft.note.trim() === '' ? undefined : sourceDraft.note.trim(),
+        }), t('sourceAdded'))
+        if (added) setSourceDraft({ connector: sourceDraft.connector, uri: '', title: '', note: '' })
+      }
       const summaryBlock = h('section', { key: 'objective' }, [
         h('h3', { key: 'objective-title' }, t('objective')),
         h('p', { key: 'objective-text', className: 'wb-pre' }, item.objective),
@@ -299,10 +321,98 @@
           ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('attachmentsEmpty'))
           : h('ul', { key: 'list', className: 'wb-attachments' }, attachments.map(attachmentRow)),
       ])
+      // External sources attached through a connector: references the brief
+      // carries to every stage. Nothing is fetched here; the network policy
+      // decides whether a stage may open them.
+      const sources = detail.sources ?? []
+      const sourcesBlock = h('section', {
+        key: 'sources', className: 'wb-section', 'data-testid': 'sources',
+      }, [
+        h('div', { key: 'head', className: 'wb-section-title' }, [
+          h('h3', { key: 'title' }, t('sourcesTitle')),
+          h('span', { key: 'count', className: 'wb-count' }, String(sources.length)),
+        ]),
+        h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('sourcesHint')),
+        sources.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('sourcesEmpty'))
+          : h('ul', { key: 'list', className: 'wb-sources' }, sources.map((source) => {
+            const openable = /^(https?|ssh|git):\/\//i.test(source.uri)
+            return h('li', {
+              key: source.id, className: 'wb-source-row', 'data-testid': `source-${source.id}`,
+            }, [
+              h('span', { key: 'kind', className: 'wb-source-pill' },
+                t(`sourceConnector_${source.connector}`)),
+              h('span', { key: 'body', className: 'wb-source-body' }, [
+                openable
+                  ? h('a', {
+                    key: 'title', className: 'wb-row-title wb-source-link', href: source.uri,
+                    target: '_blank', rel: 'noopener noreferrer', title: source.uri,
+                  }, source.title)
+                  : h('span', { key: 'title', className: 'wb-row-title', title: source.uri }, source.title),
+                h('span', { key: 'uri', className: 'wb-muted wb-small wb-source-uri' }, source.uri),
+                typeof source.note === 'string' && source.note !== '' ? h('span', {
+                  key: 'note', className: 'wb-muted wb-small',
+                }, source.note) : null,
+              ]),
+              openable ? h('a', {
+                key: 'open', className: 'wb-btn wb-btn-small', href: source.uri,
+                target: '_blank', rel: 'noopener noreferrer',
+                'data-testid': `source-open-${source.id}`,
+              }, t('sourceOpen')) : null,
+              roomClosed ? null : h('button', {
+                key: 'remove', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `source-remove-${source.id}`,
+                onClick: () => act(
+                  () => commands.removeTaskSource({ id: source.id }),
+                  t('sourceRemoved'),
+                ),
+              }, t('attachmentRemove')),
+            ])
+          })),
+        roomClosed ? null : h('form', { key: 'form', className: 'wb-source-form', onSubmit: addSource }, [
+          h('select', {
+            key: 'connector', className: 'wb-input wb-source-connector',
+            'data-testid': 'source-connector', 'aria-label': t('nwSourceConnector'),
+            value: sourceDraft.connector,
+            onChange: (event) => setSourceDraft({ ...sourceDraft, connector: event.target.value }),
+          }, ['web', 'feed', 'repo'].map((connector) => h('option', {
+            key: connector, value: connector,
+          }, t(`sourceConnector_${connector}`)))),
+          h('input', {
+            key: 'uri', className: 'wb-input wb-source-uri', 'data-testid': 'source-uri',
+            'aria-label': t('sourceUriLabel'), placeholder: t('nwSourceUriPlaceholder'),
+            value: sourceDraft.uri,
+            onChange: (event) => {
+              setSourceInvalid(false)
+              setSourceDraft({ ...sourceDraft, uri: event.target.value })
+            },
+          }),
+          h('input', {
+            key: 'title', className: 'wb-input wb-source-title', 'data-testid': 'source-title',
+            'aria-label': t('sourceTitleLabel'), placeholder: t('sourceTitlePlaceholder'),
+            value: sourceDraft.title,
+            onChange: (event) => setSourceDraft({ ...sourceDraft, title: event.target.value }),
+          }),
+          h('input', {
+            key: 'note', className: 'wb-input wb-source-note', 'data-testid': 'source-note',
+            'aria-label': t('sourceNoteLabel'), placeholder: t('sourceNotePlaceholder'),
+            value: sourceDraft.note,
+            onChange: (event) => setSourceDraft({ ...sourceDraft, note: event.target.value }),
+          }),
+          h('button', {
+            key: 'add', type: 'submit', className: 'wb-btn wb-btn-small',
+            'data-testid': 'source-add', disabled: busy,
+          }, t('nwSourceAdd')),
+        ]),
+        sourceInvalid ? h('p', {
+          key: 'invalid', className: 'wb-error-text', role: 'alert', 'data-testid': 'source-error',
+        }, t('nwSourceInvalid')) : null,
+      ])
       return roomLayout('brief', [
         h('section', { key: 'brief-card', className: 'wb-section wb-brief-card' },
           [summaryBlock, briefCriteriaBlock]),
         attachmentsBlock,
+        sourcesBlock,
         guidanceBlock,
       ], factsRail)
     }

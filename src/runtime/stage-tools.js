@@ -19,6 +19,25 @@
 export const NETWORK_TOOLS = Object.freeze(['web_search', 'web_fetch'])
 
 /**
+ * Network access has two levels. `web-read` lets a stage retrieve external
+ * facts (search and fetch); `web-full` additionally allows tools that act on a
+ * remote service (submit, post, click, log in). `none` denies both. A name
+ * registered by the host without matching either family still passes only
+ * when the level is `web-full` — an unknown network tool is not assumed to be
+ * read-only.
+ */
+const WEB_READ_PATTERN = /(^|_)web_(search|fetch)$/
+const WEB_ACTION_PATTERN = /(^|_)(web|browser)_(submit|post|click|type|fill|upload|write|action|interact|login|logout|navigate|browse|open|download)$/
+
+/** Normalize the policy value (boolean or level) to `none | web-read | web-full`. */
+export function networkLevel(value) {
+  if (value === false || value === 'none') return 'none'
+  if (value === 'web-read') return 'web-read'
+  if (value === true || value === 'web-full' || value === undefined || value === null) return 'web-full'
+  throw new TypeError(`network must be true, false, web-read, web-full or none; got ${JSON.stringify(value)}`)
+}
+
+/**
  * Names the host ecosystem gives to tools that change files or run commands.
  * A deployment that misfiles one of these in its read allowlist would hand it
  * to every stage, including read-only stages with no worktree of their own,
@@ -38,8 +57,17 @@ export const KNOWN_COMMAND_TOOLS = Object.freeze([
  * tools, so the network switch has to reach them by name rather than by a
  * fixed pair.
  */
+export function isNetworkReadTool(name) {
+  return typeof name === 'string' && (NETWORK_TOOLS.includes(name) || WEB_READ_PATTERN.test(name))
+}
+
+/** A network tool that changes remote state or interacts with a page. */
+export function isNetworkActionTool(name) {
+  return typeof name === 'string' && WEB_ACTION_PATTERN.test(name)
+}
+
 export function isNetworkTool(name) {
-  return NETWORK_TOOLS.includes(name) || /(^|_)web_(search|fetch)$/.test(name)
+  return isNetworkReadTool(name) || isNetworkActionTool(name)
 }
 
 /**
@@ -67,7 +95,7 @@ function names(list) {
  * @param {string[]} [input.shell]      deployment command-class names
  * @param {string[]} [input.capabilities] the stage's manifest capabilities
  * @param {{ kind: string } | null} [input.isolation]
- * @param {boolean} [input.network]
+ * @param {boolean|string} [input.network] false/true or none/web-read/web-full
  * @param {string[] | null} [input.policyTools] non-empty means "only these"
  * @param {string[] | null} [input.visible] names the host exposes; null = cannot enumerate
  * @returns {{ granted: string[], classes: { read: string[], edit: string[], shell: string[] },
@@ -96,6 +124,7 @@ export function resolveStageTools(input) {
     candidates.push(name)
   }
 
+  const level = networkLevel(input.network)
   const writeClass = new Set(writable)
   const commandClass = new Set(shell)
   const seenInConfigured = new Set(configured)
@@ -136,8 +165,12 @@ export function resolveStageTools(input) {
       if (!capabilities.includes(toolClass === 'edit' ? 'edit' : 'execute')) return 'capability'
       if (!inWorktree) return 'isolation'
     }
-    // Rule 5: no network means no web tools, whatever else allowed them.
-    if (input.network === false && isNetworkTool(name)) return 'network'
+    // Rule 5: network access has two levels. `none` removes every network
+    // tool; `web-read` keeps retrieval and removes tools that act remotely.
+    if (isNetworkTool(name)) {
+      if (level === 'none') return 'network'
+      if (level === 'web-read' && !isNetworkReadTool(name)) return 'network-action'
+    }
     // Rule 6: a host that can enumerate its tools decides what exists.
     if (visible !== null && !visible.has(name)) return 'host'
     return null

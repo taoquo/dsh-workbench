@@ -143,7 +143,7 @@ brief
 
 1. 所有 `depends_on` 的 gate 已满足；
 2. 策略允许该任务在当前工作区执行（见 3.3）；
-3. 预算足够（后续可加）。
+3. 预算足够（`maxAttempts` 约束恢复/重试/启动恢复；`maxToolCalls` 在阶段运行中实时执行并在完成时再校验）。
 
 不满足时写 `work_item.dispatch_held`，payload 带 `unmet`（依赖 id 与 gate）与
 `reason: dependency | policy | budget`；任务仍停在 `queued`，不进入 `in_progress`。
@@ -317,7 +317,7 @@ v5 增加 `waiting_since`）。下表区分「已实现」与「仍是边界」�
 | 运行时 cwd/readRoots | 已实现 | `executionContext(item)` 解析后传给 `runStage`，写入运行元数据与提示词 |
 | 未挂载路径 → `awaiting_input` | 已实现（brief 预检） | `src/application/workspace-scope.js` 读取 title/objective/context/scope/exclusions/criteria 中存在的文件路径；不在 read roots 内的路径让任务在开跑前进入 `awaiting_input`，`waitingReason` 带 `workspace_scope::` 与路径；添加覆盖它们的只读挂载后同一条命令重新排队 |
 | OS 级沙箱 | **未实现**（设计也未要求） | 读工具仍可打开用户可读的任意路径；模型运行中第一次提到的路径不会被拦截。brief 预检是审计与最小权限提示，不是内核边界 |
-| `web-read` 与 `web-full` 分档 | **部分** | 两者都表示「web 工具可用」；工具内部没有单独的写入/动作层级 |
+| `web-read` 与 `web-full` 分档 | 已实现（0.2.8） | `src/runtime/stage-tools.js` 按工具形状区分网络读工具与网络动作工具：`web-read` 只保留读工具，`web-full` 额外允许动作工具，未知网络工具需要 `web-full`，`none` 移除全部；阶段工具预算 `maxToolCalls` 在运行时超限立即停止回合（`TOOL_BUDGET_EXCEEDED`）并在完成路径复查，`maxAttempts` 在恢复、重试、启动恢复创建分配前检查 |
 | 项目层策略、policy 快照/版本 | 已实现 | `project.policy_json` + 项目房间「策略」页签 / `POST /commands/update-project-policy`；`src/application/policy.js` 把工作区策略按项目收窄后解析出执行上下文；`execution_grant.policy_version` / `policy_json` 记录每阶段的生效策略快照与内容哈希版本 |
 
 其余取舍不变：没有新增顶层「编排」按钮；链在「计划」里编辑；权限在「设置」与

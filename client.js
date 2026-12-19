@@ -220,8 +220,67 @@ window.__ModuleLoader__.load({
       exclusions: '不做事项',
       acceptance: '验收标准',
       activity: '活动',
+      analytics: '分析',
+      activityExplorerTitle: '全局活动',
+      activityExplorerLead: '跨任务、跨运行的所有活动记录；按任务、类型或关键词筛选，展开高级检查查看原始负载。',
+      activityKindFilter: '活动类型',
+      activityAllKinds: '全部类型',
+      activitySearchPlaceholder: '搜索任务标题或活动内容…',
+      activitySearch: '筛选',
+      activityInspector: '高级检查',
+      activityInspectorHide: '收起检查',
+      activityLoadMore: '加载更多',
+      activityEmpty: '没有符合条件的活动记录。',
+      activityError: '活动记录加载失败',
+      activityOpenTask: '打开任务',
+      activitySeq: '序号',
+      activityRun: '运行',
+      activityAssignment: '分配',
+      activityStage: '阶段',
+      activityPayload: '原始负载',
+      activityKind_system: '系统',
+      activityKind_brief: '简报',
+      activityKind_assistant: '助手',
+      activityKind_tool: '工具',
+      activityKind_script: '脚本',
+      activityKind_progress: '进度',
+      activityKind_error: '错误',
+      activityKind_human: '人工',
+      activityKind_diff: '变更',
       activityShowAll: '展开全部（{count}）',
       activityCollapse: '收起',
+      analyticsTitle: '分析概览',
+      analyticsLead: '任务、运行与角色执行的每日趋势；数据来自真实记录，按 UTC 自然日统计。',
+      analyticsRange: '时间范围',
+      analyticsDays: '{days} 天',
+      analyticsError: '分析数据加载失败',
+      analyticsOpenTasks: '进行中的任务',
+      analyticsCompletedTasks: '完成任务',
+      analyticsCreatedTasks: '新建 {count} 项',
+      analyticsAvgCycle: '平均交付周期',
+      analyticsHoursUnit: '小时',
+      analyticsRunSuccess: '运行成功率',
+      analyticsRunVerdicts: '完成 {completed} · 失败 {failed}',
+      analyticsAssignments: '执行尝试',
+      analyticsAssignmentVerdicts: '完成 {completed} · 失败 {failed}',
+      analyticsTasksTrend: '任务趋势',
+      analyticsTasksTrendLead: '每日新建与完成的任务数',
+      analyticsRunsTrend: '运行趋势',
+      analyticsRunsTrendLead: '每日完成与失败的运行数',
+      analyticsSeriesCreated: '新建',
+      analyticsSeriesCompleted: '完成',
+      analyticsSeriesFailed: '失败',
+      analyticsNoData: '这个时间范围内还没有数据。',
+      analyticsRoles: '按角色的执行情况',
+      analyticsRolesEmpty: '这个时间范围内没有已结束的执行尝试。',
+      analyticsRole: '角色',
+      analyticsRoleCompleted: '完成',
+      analyticsRoleFailed: '失败',
+      analyticsRoleSuccess: '成功率',
+      analyticsRoleAvg: '平均耗时',
+      analyticsMinutes: '{value} 分钟',
+      analyticsTableView: '查看数据表',
+      analyticsDate: '日期',
       runActivityShow: '查看活动记录',
       runActivityHide: '收起活动记录',
       runActivityLive: '实时',
@@ -1001,6 +1060,33 @@ window.__ModuleLoader__.load({
       attachmentRemove: '删除',
       attachmentRemoved: '附件已删除',
       attachmentPreviewFailed: '这个文件无法预览。',
+      nwSources: '来源连接器（可选）',
+      nwSourcesHint: '网页、RSS/Atom 或 Git 仓库地址会写入阶段简报；工作台不会代为抓取，阶段能否访问由联网策略决定。',
+      nwSourceConnector: '连接器类型',
+      nwSourceUri: '地址（URL）',
+      nwSourceUriPlaceholder: 'https://example.com/…',
+      nwSourceTitle: '标题（可选）',
+      nwSourceNote: '说明（可选）',
+      nwSourceAdd: '添加来源',
+      nwSourceRemove: '移除',
+      nwSourceInvalid: '请填写有效的来源地址。',
+      nwNoSources: '还没有接入外部来源',
+      nwSourcesChosen: '已接入 {count} 个来源',
+      sourceConnector_web: '网页',
+      sourceConnector_feed: 'RSS/Atom',
+      sourceConnector_repo: 'Git 仓库',
+      sourceAdded: '来源已接入',
+      sourceRemoved: '来源已移除',
+      sourceAttachFailed: '以下来源接入失败：{names}',
+      sourcesTitle: '来源连接器',
+      sourcesEmpty: '还没有接入外部来源。',
+      sourcesHint: '外部来源地址会随简报交给每个阶段；工作台不会代为抓取，能否访问由联网策略决定。',
+      sourceUriLabel: '来源地址',
+      sourceTitleLabel: '标题',
+      sourceNoteLabel: '说明',
+      sourceTitlePlaceholder: '显示名称（可选）',
+      sourceNotePlaceholder: '给阶段的说明（可选）',
+      sourceOpen: '打开',
       attachmentTruncated: '内容较长，只显示前面一部分。',
       attachmentUploadFailed: '这些附件没有上传成功：{names}',
       listJoin: '、',
@@ -1033,6 +1119,25 @@ window.__ModuleLoader__.load({
       docMetaSections: '{n} 节',
       deliverableReportTitle: '阶段报告',
       deliverableTruncated: '内容较大，仅显示前 512 KB。',
+      deliverablePdfFrame: 'PDF 预览',
+      deliverablePdfTooLarge: 'PDF 超过 20 MB，无法内嵌预览；请另存后打开。',
+      deliverablePdfUnreadable: '这份文件不是有效的 PDF，无法预览。',
+      deliverableOfficeTooLarge: 'Office 文件超过 12 MB，无法解析预览；请另存后打开。',
+      deliverableOfficeUnreadable: '无法解析这份 Office 文件的内部结构。',
+      deliverableOfficeEmpty: '文件里没有可显示的文本。',
+      deliverableOfficeSlide: '第 {n} 张幻灯片',
+      deliverableOfficeSheet: '工作表：{name}',
+      deliverableOfficeTruncated: '预览只包含文件的前一部分内容。',
+      deliverableVersionCompare: '版本对比',
+      deliverableVersionNone: '不与旧版本对比',
+      deliverableVersionOption: '第 {n} 版 · {time}',
+      deliverableVersionLoading: '正在加载旧版本…',
+      deliverableVersionUnavailable: '旧版本的内容不可用。',
+      deliverableVersionBinary: '二进制文件不做逐行对比：旧版本 {old} → 当前 {now}。',
+      deliverableVersionSame: '两个版本的文本内容相同。',
+      deliverableVersionDiffSummary: '对比第 {n} 版 → 当前版本（+{add} −{del}）',
+      deliverableVersionMore: '其余 {n} 行差异未显示。',
+      deliverableVersionClose: '退出对比',
       simulatedArtifactTitle: '模拟执行器的阶段回执',
       simulatedArtifactBody: '这不是任务成果：本地模拟执行器只回填阶段信息，没有调用模型。接受与存入项目已禁用；请要求修改，或在真实运行时可用后重新执行。',
       deliverablesSimulatedHint: '当前使用本地模拟执行器：以下交付物是阶段回执，不是真实成果。',
@@ -1165,6 +1270,7 @@ window.__ModuleLoader__.load({
       groupNone: '不分组',
       groupProject: '按项目',
       groupPriority: '按优先级',
+      groupAgent: '按 Agent',
       savedViews: '已保存视图',
       saveView: '保存当前视图',
       deleteView: '删除视图',
@@ -1182,6 +1288,13 @@ window.__ModuleLoader__.load({
       moveUp: '上移',
       moveDown: '下移',
       boardGroupEmpty: '这个分组没有卡片。',
+      boardUnassigned: '未分配',
+      boardReassigned: '已把这项工作的执行角色改为 {profile}',
+      boardMovedProject: '已移到项目「{project}」',
+      boardMoveProjectTitle: '移动到项目',
+      boardMoveProjectConfirm: '把「{title}」移到项目「{project}」？',
+      boardMoveProjectLabel: '移动',
+      boardLaneDropHint: '把卡片拖到这里',
       // ── Projects ──
       projectKnowledge: '知识',
       projectDeliverables: '交付物',
@@ -1630,8 +1743,67 @@ window.__ModuleLoader__.load({
       exclusions: 'Exclusions',
       acceptance: 'Acceptance criteria',
       activity: 'Activity',
+      analytics: 'Analytics',
+      activityExplorerTitle: 'Global activity',
+      activityExplorerLead: 'Every activity entry across tasks and runs. Filter by task, kind or keyword, and open the advanced inspector for the raw payload.',
+      activityKindFilter: 'Activity kind',
+      activityAllKinds: 'All kinds',
+      activitySearchPlaceholder: 'Search task title or activity text…',
+      activitySearch: 'Filter',
+      activityInspector: 'Advanced inspector',
+      activityInspectorHide: 'Hide inspector',
+      activityLoadMore: 'Load more',
+      activityEmpty: 'No activity matches these filters.',
+      activityError: 'Activity could not be loaded',
+      activityOpenTask: 'Open task',
+      activitySeq: 'Sequence',
+      activityRun: 'Run',
+      activityAssignment: 'Assignment',
+      activityStage: 'Stage',
+      activityPayload: 'Raw payload',
+      activityKind_system: 'System',
+      activityKind_brief: 'Brief',
+      activityKind_assistant: 'Assistant',
+      activityKind_tool: 'Tool',
+      activityKind_script: 'Script',
+      activityKind_progress: 'Progress',
+      activityKind_error: 'Error',
+      activityKind_human: 'Human',
+      activityKind_diff: 'Diff',
       activityShowAll: 'Show all ({count})',
       activityCollapse: 'Collapse',
+      analyticsTitle: 'Analytics overview',
+      analyticsLead: 'Daily trends for tasks, runs and role execution, read from the real records and bucketed by UTC day.',
+      analyticsRange: 'Range',
+      analyticsDays: '{days} days',
+      analyticsError: 'Analytics could not be loaded',
+      analyticsOpenTasks: 'Open tasks',
+      analyticsCompletedTasks: 'Completed tasks',
+      analyticsCreatedTasks: '{count} created',
+      analyticsAvgCycle: 'Average cycle time',
+      analyticsHoursUnit: 'h',
+      analyticsRunSuccess: 'Run success rate',
+      analyticsRunVerdicts: '{completed} completed · {failed} failed',
+      analyticsAssignments: 'Assignment attempts',
+      analyticsAssignmentVerdicts: '{completed} completed · {failed} failed',
+      analyticsTasksTrend: 'Task trend',
+      analyticsTasksTrendLead: 'Tasks created and completed per day',
+      analyticsRunsTrend: 'Run trend',
+      analyticsRunsTrendLead: 'Runs completed and failed per day',
+      analyticsSeriesCreated: 'Created',
+      analyticsSeriesCompleted: 'Completed',
+      analyticsSeriesFailed: 'Failed',
+      analyticsNoData: 'No data in this range yet.',
+      analyticsRoles: 'Execution by role',
+      analyticsRolesEmpty: 'No finished assignment attempts in this range.',
+      analyticsRole: 'Role',
+      analyticsRoleCompleted: 'Completed',
+      analyticsRoleFailed: 'Failed',
+      analyticsRoleSuccess: 'Success rate',
+      analyticsRoleAvg: 'Average time',
+      analyticsMinutes: '{value} min',
+      analyticsTableView: 'View data table',
+      analyticsDate: 'Date',
       runActivityShow: 'Show activity',
       runActivityHide: 'Hide activity',
       runActivityLive: 'Live',
@@ -2417,6 +2589,33 @@ window.__ModuleLoader__.load({
       attachmentRemove: 'Remove',
       attachmentRemoved: 'Attachment removed',
       attachmentPreviewFailed: 'This file cannot be previewed.',
+      nwSources: 'Source connectors (optional)',
+      nwSourcesHint: 'Web, RSS/Atom or Git repository addresses go into the stage brief; the workbench never fetches them itself, and the network policy decides whether a stage may open them.',
+      nwSourceConnector: 'Connector type',
+      nwSourceUri: 'Address (URL)',
+      nwSourceUriPlaceholder: 'https://example.com/…',
+      nwSourceTitle: 'Title (optional)',
+      nwSourceNote: 'Note (optional)',
+      nwSourceAdd: 'Add source',
+      nwSourceRemove: 'Remove',
+      nwSourceInvalid: 'Enter a valid source address.',
+      nwNoSources: 'No external sources connected',
+      nwSourcesChosen: '{count} sources connected',
+      sourceConnector_web: 'Web page',
+      sourceConnector_feed: 'RSS/Atom',
+      sourceConnector_repo: 'Git repository',
+      sourceAdded: 'Source connected',
+      sourceRemoved: 'Source removed',
+      sourceAttachFailed: 'These sources could not be connected: {names}',
+      sourcesTitle: 'Source connectors',
+      sourcesEmpty: 'No external sources connected yet.',
+      sourcesHint: 'External source addresses are given to every stage with its brief; the workbench never fetches them itself, and the network policy decides whether a stage may open them.',
+      sourceUriLabel: 'Source address',
+      sourceTitleLabel: 'Title',
+      sourceNoteLabel: 'Note',
+      sourceTitlePlaceholder: 'Display name (optional)',
+      sourceNotePlaceholder: 'Note for the stage (optional)',
+      sourceOpen: 'Open',
       attachmentTruncated: 'Long content: only the first part is shown.',
       attachmentUploadFailed: 'These attachments did not upload: {names}',
       listJoin: ', ',
@@ -2449,6 +2648,25 @@ window.__ModuleLoader__.load({
       docMetaSections: '{n} sections',
       deliverableReportTitle: 'Stage report',
       deliverableTruncated: 'Large content: only the first 512 KB is shown.',
+      deliverablePdfFrame: 'PDF preview',
+      deliverablePdfTooLarge: 'This PDF is larger than 20 MB and cannot be previewed inline; save it and open it separately.',
+      deliverablePdfUnreadable: 'This file is not a valid PDF and cannot be previewed.',
+      deliverableOfficeTooLarge: 'This Office file is larger than 12 MB and cannot be parsed for preview; save it and open it separately.',
+      deliverableOfficeUnreadable: 'The internal structure of this Office file could not be read.',
+      deliverableOfficeEmpty: 'The file contains no displayable text.',
+      deliverableOfficeSlide: 'Slide {n}',
+      deliverableOfficeSheet: 'Sheet: {name}',
+      deliverableOfficeTruncated: 'The preview shows only the first part of the file.',
+      deliverableVersionCompare: 'Compare versions',
+      deliverableVersionNone: 'Do not compare with an older version',
+      deliverableVersionOption: 'Version {n} · {time}',
+      deliverableVersionLoading: 'Loading the older version…',
+      deliverableVersionUnavailable: 'The older version has no available content.',
+      deliverableVersionBinary: 'Binary files are not diffed line by line: older {old} → current {now}.',
+      deliverableVersionSame: 'The text content of both versions is identical.',
+      deliverableVersionDiffSummary: 'Version {n} → current (+{add} −{del})',
+      deliverableVersionMore: '{n} more changed lines are not shown.',
+      deliverableVersionClose: 'Exit comparison',
       simulatedArtifactTitle: 'Simulator stage receipt',
       simulatedArtifactBody: 'This is not task output: the local simulator only restates the stage and never calls a model. Accept and save-to-project are disabled; request changes, or re-run once a real runtime is available.',
       deliverablesSimulatedHint: 'The local simulator is active: these deliverables are stage receipts, not real output.',
@@ -2579,6 +2797,7 @@ window.__ModuleLoader__.load({
       groupNone: 'Ungrouped',
       groupProject: 'By project',
       groupPriority: 'By priority',
+      groupAgent: 'By agent',
       savedViews: 'Saved views',
       saveView: 'Save current view',
       deleteView: 'Delete view',
@@ -2596,6 +2815,13 @@ window.__ModuleLoader__.load({
       moveUp: 'Move up',
       moveDown: 'Move down',
       boardGroupEmpty: 'No cards in this group.',
+      boardUnassigned: 'Unassigned',
+      boardReassigned: 'This work now runs as {profile}',
+      boardMovedProject: 'Moved to project "{project}"',
+      boardMoveProjectTitle: 'Move to project',
+      boardMoveProjectConfirm: 'Move "{title}" to project "{project}"?',
+      boardMoveProjectLabel: 'Move',
+      boardLaneDropHint: 'Drop a card here',
       // ── Projects ──
       projectKnowledge: 'Knowledge',
       projectDeliverables: 'Deliverables',
@@ -3051,6 +3277,17 @@ window.__ModuleLoader__.load({
       activity: (runId, after = 0, limit = 200) => call(
         `/queries/activity?runId=${encodeURIComponent(runId)}&after=${after}&limit=${limit}`,
       ),
+      activityGlobal: (params = {}) => {
+        const search = new URLSearchParams()
+        for (const key of ['runId', 'workItemId', 'kind', 'q', 'after', 'limit']) {
+          const value = params[key]
+          if (value === undefined || value === null || value === '') continue
+          search.set(key, String(value))
+        }
+        const query = search.toString()
+        return call(`/queries/activity-global${query === '' ? '' : `?${query}`}`)
+      },
+      analytics: (days) => call(`/queries/analytics${days === undefined || days === null ? '' : `?days=${encodeURIComponent(days)}`}`),
       workflows: () => call('/queries/workflows'),
       team: () => call('/queries/team'),
       skills: () => call('/queries/skills'),
@@ -3061,6 +3298,7 @@ window.__ModuleLoader__.load({
       notifications: () => call('/queries/notifications'),
       savedViews: () => call('/queries/saved-views'),
       artifact: (id) => call(`/queries/artifact?id=${encodeURIComponent(id)}`),
+      artifactVersions: (id) => call(`/queries/artifact-versions?id=${encodeURIComponent(id)}`),
       reviewComments: (artifactId) => call(
         `/queries/review-comments?artifactId=${encodeURIComponent(artifactId)}`,
       ),
@@ -3075,6 +3313,7 @@ window.__ModuleLoader__.load({
       createProject: (body) => call('/commands/create-project', body),
       createTask: (body) => call('/commands/create-work-item', body),
       updateTask: (body) => call('/commands/update-work-item', body),
+      reassignWorkstream: (body) => call('/commands/reassign-workstream', body),
       transition: (body) => call('/commands/transition', body),
       reopenWorkItem: (body) => call('/commands/reopen-work-item', body),
       verify: (body) => call('/commands/verify-criterion', body),
@@ -3110,6 +3349,8 @@ window.__ModuleLoader__.load({
       saveArtifact: (body) => call('/commands/save-artifact-to-project', body),
       attachFile: (body) => call('/commands/attach-file', body),
       removeAttachment: (body) => call('/commands/remove-attachment', body),
+      addTaskSource: (body) => call('/commands/add-task-source', body),
+      removeTaskSource: (body) => call('/commands/remove-task-source', body),
       cleanupWorkspace: (body) => call('/commands/cleanup-workspace', body),
       retryWorkspaceCommit: (body) => call('/commands/retry-workspace-commit', body),
       mergeRun: (body) => call('/commands/merge-run', body),
@@ -4314,7 +4555,7 @@ window.__ModuleLoader__.load({
     // Primary navigation follows the product IA: Focus / Work / Projects /
     // Team / Library. Settings stays a tab for keyboard reachability but is
     // rendered apart from the working entries.
-    const TAB_KEYS = ['focus', 'work', 'projects', 'team', 'library', 'settings']
+    const TAB_KEYS = ['focus', 'work', 'projects', 'team', 'library', 'activity', 'analytics', 'settings']
     const TAB_PANEL_ID = 'wb-tabpanel'
     // The team page's role record: the cards point at it with aria-controls,
     // and its heading is the focus target when the record opens.
@@ -6511,6 +6752,10 @@ window.__ModuleLoader__.load({
             stale: libraryError === null ? null : errorTitle(libraryError, t),
             onRetry: () => setLibraryReload((n) => n + 1),
           })
+      } else if (tab === 'activity') {
+        body = h(ActivityPage, { t, openTask })
+      } else if (tab === 'analytics') {
+        body = h(AnalyticsPage, { t })
       } else if (tab === 'settings') {
         // Settings reads six runtime objects directly; one absent object threw
         // and the panel went blank. A failed read now says so in place, and a
@@ -6709,11 +6954,32 @@ window.__ModuleLoader__.load({
                     failed.push(file.name)
                   }
                 }
-                if (failed.length > 0) {
+                const failedSources = []
+                for (const source of draft.sources ?? []) {
+                  try {
+                    await commands.addTaskSource({
+                      workItemId: created.id,
+                      connector: source.connector,
+                      uri: source.uri,
+                      title: source.title === '' ? undefined : source.title,
+                      note: source.note === '' ? undefined : source.note,
+                    })
+                  } catch (cause) {
+                    failedSources.push(source.title || source.uri)
+                  }
+                }
+                if (failed.length > 0 || failedSources.length > 0) {
                   setCreating(false)
                   setSelectedId(created.id)
                   setTab('work')
-                  showNotice(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }), 10000, null, {
+                  const reasons = []
+                  if (failed.length > 0) {
+                    reasons.push(fmt(t('attachFailed'), { names: failed.join(t('listJoin')) }))
+                  }
+                  if (failedSources.length > 0) {
+                    reasons.push(fmt(t('sourceAttachFailed'), { names: failedSources.join(t('listJoin')) }))
+                  }
+                  showNotice(reasons.join(' '), 10000, null, {
                     tone: 'error',
                   })
                   return false
@@ -6960,7 +7226,7 @@ window.__ModuleLoader__.load({
     // is the workbench's. It survives a reload and a bookmark, and makes the
     // browser's back and forward buttons walk the views the reader visited.
     // Filters, sort and scroll stay out: they are working state, not a place.
-    const VIEW_TABS = Object.freeze(['focus', 'work', 'projects', 'team', 'library', 'settings'])
+    const VIEW_TABS = Object.freeze(['focus', 'work', 'projects', 'team', 'library', 'activity', 'analytics', 'settings'])
     const VIEW_WORK_MODES = Object.freeze(['board', 'list', 'map'])
 
     function encodeViewState({ tab, selectedId = null, openProjectId = null, workView = 'board' } = {}) {
@@ -10796,6 +11062,7 @@ window.__ModuleLoader__.load({
       // one column currently accepting it (used only for the highlight).
       const [draggingId, setDraggingId] = React.useState(null)
       const [dropColumn, setDropColumn] = React.useState(null)
+      const [dropLane, setDropLane] = React.useState(null)
       // The product attention marker is orthogonal to status: the filter keeps
       // the board usable as an attention queue without inventing a column.
       // Its state is owned by the page so the list view shares it.
@@ -10894,7 +11161,7 @@ window.__ModuleLoader__.load({
       const draggedItem = () => (draggingId === null
         ? null
         : (allItems.find((item) => item.id === draggingId) ?? null))
-      const endDrag = () => { setDraggingId(null); setDropColumn(null) }
+      const endDrag = () => { setDraggingId(null); setDropColumn(null); setDropLane(null) }
       const commitMove = async (item, to) => {
         setLastMove(null)
         await act(async () => {
@@ -10902,7 +11169,7 @@ window.__ModuleLoader__.load({
           // not the drag, and a rejected drop leaves nothing to undo.
           const moved = await commands.transition({ id: item.id, to, expectedRevision: item.revision })
           if (moved !== null && moved !== undefined) {
-            setLastMove({ id: item.id, from: item.status, to })
+            setLastMove({ kind: 'status', id: item.id, from: item.status, to })
           }
         }, fmt(t('taskMoved'), { to: statusLabel(to, t) }))
       }
@@ -10962,8 +11229,12 @@ window.__ModuleLoader__.load({
       const undoCurrent = lastMove === null
         ? null
         : (allItems.find((item) => item.id === lastMove.id) ?? null)
-      const undoable = undoCurrent !== null && lastMove !== null
-        && canMove(undoCurrent.status, lastMove.from)
+      const undoable = undoCurrent !== null && lastMove !== null && (
+        lastMove.kind === 'project'
+          ? (undoCurrent.projectId ?? null) === lastMove.to
+          : lastMove.kind === 'agent'
+            ? (undoCurrent.agentProfile ?? null) === lastMove.to
+            : canMove(undoCurrent.status, lastMove.from))
       const undoMove = async () => {
         if (!undoable || lastMove === null || undoCurrent === null) return
         const target = lastMove
@@ -10972,7 +11243,31 @@ window.__ModuleLoader__.load({
           // The board does not poll, so `undoCurrent` can be older than the
           // server: a queued task may already be running. Read the live row
           // before writing and say so instead of surfacing a raw conflict.
-          const fresh = await queries.workItem(target.id)
+          const detail = await queries.workItem(target.id)
+          // /queries/work-item answers the whole task detail; the fields a
+          // move checks (status, revision, projectId, agentProfile) live on
+          // its workItem, not on the wrapper.
+          const fresh = detail?.workItem ?? null
+          if (target.kind === 'project') {
+            if (fresh === null || fresh === undefined || (fresh.projectId ?? null) !== target.to) {
+              showNotice(t('boardUndoExpired'), 4000)
+              return false
+            }
+            await commands.updateTask({
+              id: target.id, expectedRevision: fresh.revision, patch: { projectId: target.from },
+            })
+            return true
+          }
+          if (target.kind === 'agent') {
+            if (fresh === null || fresh === undefined || (fresh.agentProfile ?? null) !== target.to) {
+              showNotice(t('boardUndoExpired'), 4000)
+              return false
+            }
+            await commands.reassignWorkstream({
+              id: target.id, expectedRevision: fresh.revision, agentProfile: target.from,
+            })
+            return true
+          }
           if (fresh === null || fresh === undefined || !canMove(fresh.status, target.from)) {
             showNotice(t('boardUndoExpired'), 4000)
             return false
@@ -10997,6 +11292,26 @@ window.__ModuleLoader__.load({
         try { window.localStorage.setItem('wb-board-density', density) } catch { /* private mode */ }
       }, [density])
       const [groupBy, setGroupBy] = React.useState('none')
+      // The Agent swimlanes are the roster's roles, including the empty ones:
+      // an empty role lane is a drop target, not an absence.
+      const [agentProfiles, setAgentProfiles] = React.useState([])
+      React.useEffect(() => {
+        let live = true
+        queries.workflows()
+          .then((definitions) => {
+            if (!live) return
+            const profiles = []
+            for (const definition of definitions ?? []) {
+              for (const stage of definition.stages ?? []) {
+                if (typeof stage.agentProfile === 'string' && stage.agentProfile !== ''
+                  && !profiles.includes(stage.agentProfile)) profiles.push(stage.agentProfile)
+              }
+            }
+            setAgentProfiles(profiles)
+          })
+          .catch(() => {})
+        return () => { live = false }
+      }, [])
       const [savedViews, setSavedViews] = React.useState([])
       const [activeViewId, setActiveViewId] = React.useState('')
       const [namingView, setNamingView] = React.useState(false)
@@ -11109,21 +11424,60 @@ window.__ModuleLoader__.load({
       // is the group's id, not its label: two projects may share a title, and
       // keying on the title merged their lanes and handed React two children
       // with the same key.
+      const agentLane = (profile) => (profile === null || profile === undefined
+        ? { key: 'agent:none', label: t('boardUnassigned'), profile: null }
+        : { key: `agent:${profile}`, label: roleLabel(profile, t), profile })
       const laneOf = (item) => {
         if (groupBy === 'project') {
           const project = (projects ?? []).find((entry) => entry.id === item.projectId)
           return project === undefined
-            ? { key: 'project:none', label: t('projectAll') }
-            : { key: `project:${project.id}`, label: project.title }
+            ? { key: 'project:none', label: t('projectAll'), projectId: null }
+            : { key: `project:${project.id}`, label: projectTitle(project, t), projectId: project.id }
         }
         if (groupBy === 'priority') {
           return { key: `priority:${item.priority}`, label: localeRef(`priority_${item.priority}`) }
         }
+        if (groupBy === 'agent') return agentLane(item.agentProfile ?? null)
         return null
       }
       const lanes = []
       if (groupBy === 'none') {
         lanes.push({ key: 'all', label: null, items: scoped })
+      } else if (groupBy === 'agent') {
+        const profiles = [...agentProfiles]
+        for (const item of scoped) {
+          const profile = item.agentProfile ?? null
+          if (profile !== null && !profiles.includes(profile)) profiles.push(profile)
+        }
+        for (const profile of profiles) {
+          lanes.push({
+            ...agentLane(profile),
+            items: scoped.filter((item) => (item.agentProfile ?? null) === profile),
+          })
+        }
+        lanes.push({
+          ...agentLane(null),
+          items: scoped.filter((item) => (item.agentProfile ?? null) === null),
+        })
+      } else if (groupBy === 'project') {
+        // Every project is a lane even when it holds no cards: a lane is a drop
+        // target for moving work into that project.
+        for (const project of (projects ?? [])) {
+          if (projectFilter !== 'all' && project.id !== projectFilter) continue
+          lanes.push({
+            key: `project:${project.id}`, label: projectTitle(project, t),
+            projectId: project.id, items: [],
+          })
+        }
+        for (const item of scoped) {
+          const lane = laneOf(item)
+          let existing = lanes.find((entry) => entry.key === lane.key)
+          if (existing === undefined) {
+            existing = { ...lane, items: [] }
+            lanes.push(existing)
+          }
+          existing.items.push(item)
+        }
       } else {
         for (const item of scoped) {
           const lane = laneOf(item)
@@ -11133,6 +11487,76 @@ window.__ModuleLoader__.load({
             lanes.push(existing)
           }
           existing.items.push(item)
+        }
+      }
+      // Lane drops: a card dropped on a project lane moves to that project
+      // (confirmed, because project membership is shared state); a card
+      // dropped on an Agent lane records the role for its next assignment.
+      const laneAccepts = (lane) => {
+        const item = draggedItem()
+        if (busy || item === null) return false
+        if (groupBy === 'project') {
+          return lane.projectId !== null && lane.projectId !== undefined && item.projectId !== lane.projectId
+        }
+        if (groupBy === 'agent') {
+          return item.status !== 'archived' && item.status !== 'canceled'
+            && (item.agentProfile ?? null) !== (lane.profile ?? null)
+        }
+        return false
+      }
+      const onLaneDragOver = (event, lane) => {
+        if (!laneAccepts(lane)) return
+        event.preventDefault()
+        const data = event.dataTransfer
+        if (data !== null && data !== undefined) data.dropEffect = 'move'
+        if (dropLane !== lane.key) setDropLane(lane.key)
+      }
+      const onLaneDragLeave = (event, lane) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return
+        if (dropLane === lane.key) setDropLane(null)
+      }
+      const commitReassign = async (item, profile) => {
+        setLastMove(null)
+        await act(async () => {
+          const saved = await commands.reassignWorkstream({
+            id: item.id, expectedRevision: item.revision, agentProfile: profile,
+          })
+          if (saved !== null && saved !== undefined) {
+            setLastMove({ kind: 'agent', id: item.id, from: item.agentProfile ?? null, to: profile })
+          }
+        }, fmt(t('boardReassigned'), {
+          profile: profile === null ? t('boardUnassigned') : roleLabel(profile, t),
+        }))
+      }
+      const commitProjectMove = async (item, projectId, projectName) => {
+        setLastMove(null)
+        await act(async () => {
+          const saved = await commands.updateTask({
+            id: item.id, expectedRevision: item.revision, patch: { projectId },
+          })
+          if (saved !== null && saved !== undefined) {
+            setLastMove({ kind: 'project', id: item.id, from: item.projectId ?? null, to: projectId })
+          }
+        }, fmt(t('boardMovedProject'), { project: projectName }))
+      }
+      const onLaneDrop = (event, lane) => {
+        if (!laneAccepts(lane)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const data = event.dataTransfer
+        const transferred = data === null || data === undefined ? '' : data.getData('text/plain')
+        const id = transferred === '' ? draggingId : transferred
+        const item = allItems.find((entry) => entry.id === id) ?? null
+        endDrag()
+        setDropIndex(null)
+        if (item === null) return
+        if (groupBy === 'project') {
+          returnFocusRef.current = document.activeElement
+          setConfirmMove({
+            kind: 'project', item, projectId: lane.projectId, projectName: lane.label,
+          })
+        } else if (groupBy === 'agent') {
+          commitReassign(item, lane.profile ?? null)
         }
       }
 
@@ -11230,6 +11654,7 @@ window.__ModuleLoader__.load({
             h('option', { key: 'none', value: 'none' }, `${t('groupBy')}: ${t('groupNone')}`),
             h('option', { key: 'project', value: 'project' }, `${t('groupBy')}: ${t('groupProject')}`),
             h('option', { key: 'priority', value: 'priority' }, `${t('groupBy')}: ${t('groupPriority')}`),
+            h('option', { key: 'agent', value: 'agent' }, `${t('groupBy')}: ${t('groupAgent')}`),
           ]),
           h('select', {
             key: 'density',
@@ -11407,30 +11832,37 @@ window.__ModuleLoader__.load({
             'aria-labelledby': 'board-confirm-title',
             'data-testid': 'board-confirm',
           }, [
-            h('h2', { key: 'title', id: 'board-confirm-title' }, t('destructiveTitle')),
+            h('h2', { key: 'title', id: 'board-confirm-title' },
+              confirmMove.kind === 'project' ? t('boardMoveProjectTitle') : t('destructiveTitle')),
             h('p', { key: 'body', className: 'wb-muted' }, confirmMove.kind === 'batch'
               ? fmt(t('batchDestructiveBody'), {
                 count: confirmMove.count, to: statusLabel(confirmMove.target, t),
               })
-              : fmt(t('destructiveBody'), {
-                title: confirmMove.item.title, to: statusLabel(confirmMove.to, t),
-              })),
+              : confirmMove.kind === 'project'
+                ? fmt(t('boardMoveProjectConfirm'), {
+                  title: confirmMove.item.title, project: confirmMove.projectName,
+                })
+                : fmt(t('destructiveBody'), {
+                  title: confirmMove.item.title, to: statusLabel(confirmMove.to, t),
+                })),
             h('div', { key: 'actions', className: 'wb-modal-actions' }, [
               h('button', {
                 key: 'keep', type: 'button', className: 'wb-btn',
                 'data-testid': 'board-confirm-keep', autoFocus: true,
                 onClick: () => setConfirmMove(null),
-              }, t('destructiveKeep')),
+              }, confirmMove.kind === 'project' ? t('cancel') : t('destructiveKeep')),
               h('button', {
-                key: 'ok', type: 'button', className: 'wb-btn wb-btn-danger-solid',
+                key: 'ok', type: 'button',
+                className: `wb-btn ${confirmMove.kind === 'project' ? 'wb-btn-primary' : 'wb-btn-danger-solid'}`,
                 'data-testid': 'board-confirm-ok',
                 onClick: () => {
                   const pending = confirmMove
                   setConfirmMove(null)
                   if (pending.kind === 'batch') batchRun(pending.target)
+                  else if (pending.kind === 'project') commitProjectMove(pending.item, pending.projectId, pending.projectName)
                   else commitMove(pending.item, pending.to)
                 },
-              }, t('destructiveConfirm')),
+              }, confirmMove.kind === 'project' ? t('boardMoveProjectLabel') : t('destructiveConfirm')),
             ]),
           ])),
         scoped.length === 0
@@ -11452,12 +11884,30 @@ window.__ModuleLoader__.load({
           },
             lanes.map((lane) => {
               const suffix = groupBy === 'none' ? '' : `-${lane.key.replace(/[^\w-]+/g, '-')}`
+              const laneTarget = groupBy === 'project' || groupBy === 'agent'
               return h('section', {
-                key: lane.key, className: 'wb-lane', 'data-lane': lane.label ?? 'all',
+                key: lane.key,
+                className: `wb-lane${dropLane === lane.key && laneAccepts(lane) ? ' wb-lane-drop' : ''}`,
+                'data-lane': lane.label ?? 'all',
+                'data-lane-key': lane.key,
               }, [
-                lane.label === null ? null : h('h2', { key: 'label', className: 'wb-lane-title' }, lane.label),
+                lane.label === null ? null : h('div', {
+                  key: 'label-wrap',
+                  className: 'wb-lane-head',
+                  'data-testid': `board-lane-head-${lane.key.replace(/[^\w-]+/g, '-')}`,
+                  title: laneTarget ? t('boardLaneDropHint') : undefined,
+                  onDragOver: (event) => onLaneDragOver(event, lane),
+                  onDragLeave: (event) => onLaneDragLeave(event, lane),
+                  onDrop: (event) => onLaneDrop(event, lane),
+                }, h('h2', { key: 'label', className: 'wb-lane-title' }, lane.label)),
                 lane.items.length === 0
-                  ? h('p', { key: 'lane-empty', className: 'wb-muted wb-small wb-pad' }, t('boardGroupEmpty'))
+                  ? h('p', {
+                    key: 'lane-empty',
+                    className: `wb-muted wb-small wb-pad${laneTarget ? ' wb-lane-dropzone' : ''}`,
+                    onDragOver: laneTarget ? (event) => onLaneDragOver(event, lane) : undefined,
+                    onDragLeave: laneTarget ? (event) => onLaneDragLeave(event, lane) : undefined,
+                    onDrop: laneTarget ? (event) => onLaneDrop(event, lane) : undefined,
+                  }, t('boardGroupEmpty'))
                   : h('div', { key: 'board', className: 'wb-board', 'data-testid': `board${suffix}`,
                     ref: trackEdges },
                     visibleColumns.map((column) => {
@@ -11539,7 +11989,9 @@ window.__ModuleLoader__.load({
                                 className: `wb-board-card${dropIndex === index && draggingId !== item.id ? ' wb-card-drop-before' : ''}`
                                   + `${selectMode ? ' wb-board-card-select' : ''}`
                                   + `${selectMode && selected[item.id] === true ? ' wb-board-card-on' : ''}`,
-                                draggable: targets.length > 0 && !selectMode,
+                                draggable: !selectMode && (targets.length > 0
+                                  || ((groupBy === 'project' || groupBy === 'agent')
+                                    && item.status !== 'archived' && item.status !== 'canceled')),
                                 onDragStart: (event) => setDragging(event, item),
                                 onDragEnd: () => { endDrag(); setDropIndex(null) },
                                 onDragOver: (event) => {
@@ -11597,6 +12049,12 @@ window.__ModuleLoader__.load({
                                     title: `${metaParts.join(' · ')} · ${shortTime(item.updatedAt)}`,
                                   }, `${metaParts.join(' · ')} · ${elapsedAgo(item.updatedAt, t)}`),
                                   item.priority === 'normal' ? null : h(PriorityTag, { key: 'priority', priority: item.priority }),
+                                  item.agentProfile === null || item.agentProfile === undefined ? null : h('span', {
+                                    key: 'agent',
+                                    className: 'wb-agent-chip',
+                                    'data-testid': `board-agent-${item.id}`,
+                                    title: roleLabel(item.agentProfile, t),
+                                  }, roleLabel(item.agentProfile, t)),
                                   stage === null ? null : h('span', {
                                     key: 'stage', className: 'wb-board-stage',
                                     'data-testid': `board-run-${item.id}`,
@@ -11705,6 +12163,28 @@ window.__ModuleLoader__.load({
 
     function BriefRoom(props) {
       const { detail, t, act, busy, showNotice, item, roomClosed, openEvidence, editingCriteria, canAddCriteria, setRoomTab, guidance, setGuidance, openAttachment, setOpenAttachment, attachmentInputRef, scopeBlock, exclusionBlock, factsRail, openCriteriaEditor, criteriaEditor } = props
+      const [sourceDraft, setSourceDraft] = React.useState({
+        connector: 'web', uri: '', title: '', note: '',
+      })
+      const [sourceInvalid, setSourceInvalid] = React.useState(false)
+      React.useEffect(() => {
+        setSourceDraft({ connector: 'web', uri: '', title: '', note: '' })
+        setSourceInvalid(false)
+      }, [item.id])
+      const addSource = async (event) => {
+        event.preventDefault()
+        const uri = sourceDraft.uri.trim()
+        if (uri === '') { setSourceInvalid(true); return }
+        setSourceInvalid(false)
+        const added = await act(() => commands.addTaskSource({
+          workItemId: item.id,
+          connector: sourceDraft.connector,
+          uri,
+          title: sourceDraft.title.trim() === '' ? undefined : sourceDraft.title.trim(),
+          note: sourceDraft.note.trim() === '' ? undefined : sourceDraft.note.trim(),
+        }), t('sourceAdded'))
+        if (added) setSourceDraft({ connector: sourceDraft.connector, uri: '', title: '', note: '' })
+      }
       const summaryBlock = h('section', { key: 'objective' }, [
         h('h3', { key: 'objective-title' }, t('objective')),
         h('p', { key: 'objective-text', className: 'wb-pre' }, item.objective),
@@ -11979,10 +12459,98 @@ window.__ModuleLoader__.load({
           ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('attachmentsEmpty'))
           : h('ul', { key: 'list', className: 'wb-attachments' }, attachments.map(attachmentRow)),
       ])
+      // External sources attached through a connector: references the brief
+      // carries to every stage. Nothing is fetched here; the network policy
+      // decides whether a stage may open them.
+      const sources = detail.sources ?? []
+      const sourcesBlock = h('section', {
+        key: 'sources', className: 'wb-section', 'data-testid': 'sources',
+      }, [
+        h('div', { key: 'head', className: 'wb-section-title' }, [
+          h('h3', { key: 'title' }, t('sourcesTitle')),
+          h('span', { key: 'count', className: 'wb-count' }, String(sources.length)),
+        ]),
+        h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('sourcesHint')),
+        sources.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('sourcesEmpty'))
+          : h('ul', { key: 'list', className: 'wb-sources' }, sources.map((source) => {
+            const openable = /^(https?|ssh|git):\/\//i.test(source.uri)
+            return h('li', {
+              key: source.id, className: 'wb-source-row', 'data-testid': `source-${source.id}`,
+            }, [
+              h('span', { key: 'kind', className: 'wb-source-pill' },
+                t(`sourceConnector_${source.connector}`)),
+              h('span', { key: 'body', className: 'wb-source-body' }, [
+                openable
+                  ? h('a', {
+                    key: 'title', className: 'wb-row-title wb-source-link', href: source.uri,
+                    target: '_blank', rel: 'noopener noreferrer', title: source.uri,
+                  }, source.title)
+                  : h('span', { key: 'title', className: 'wb-row-title', title: source.uri }, source.title),
+                h('span', { key: 'uri', className: 'wb-muted wb-small wb-source-uri' }, source.uri),
+                typeof source.note === 'string' && source.note !== '' ? h('span', {
+                  key: 'note', className: 'wb-muted wb-small',
+                }, source.note) : null,
+              ]),
+              openable ? h('a', {
+                key: 'open', className: 'wb-btn wb-btn-small', href: source.uri,
+                target: '_blank', rel: 'noopener noreferrer',
+                'data-testid': `source-open-${source.id}`,
+              }, t('sourceOpen')) : null,
+              roomClosed ? null : h('button', {
+                key: 'remove', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `source-remove-${source.id}`,
+                onClick: () => act(
+                  () => commands.removeTaskSource({ id: source.id }),
+                  t('sourceRemoved'),
+                ),
+              }, t('attachmentRemove')),
+            ])
+          })),
+        roomClosed ? null : h('form', { key: 'form', className: 'wb-source-form', onSubmit: addSource }, [
+          h('select', {
+            key: 'connector', className: 'wb-input wb-source-connector',
+            'data-testid': 'source-connector', 'aria-label': t('nwSourceConnector'),
+            value: sourceDraft.connector,
+            onChange: (event) => setSourceDraft({ ...sourceDraft, connector: event.target.value }),
+          }, ['web', 'feed', 'repo'].map((connector) => h('option', {
+            key: connector, value: connector,
+          }, t(`sourceConnector_${connector}`)))),
+          h('input', {
+            key: 'uri', className: 'wb-input wb-source-uri', 'data-testid': 'source-uri',
+            'aria-label': t('sourceUriLabel'), placeholder: t('nwSourceUriPlaceholder'),
+            value: sourceDraft.uri,
+            onChange: (event) => {
+              setSourceInvalid(false)
+              setSourceDraft({ ...sourceDraft, uri: event.target.value })
+            },
+          }),
+          h('input', {
+            key: 'title', className: 'wb-input wb-source-title', 'data-testid': 'source-title',
+            'aria-label': t('sourceTitleLabel'), placeholder: t('sourceTitlePlaceholder'),
+            value: sourceDraft.title,
+            onChange: (event) => setSourceDraft({ ...sourceDraft, title: event.target.value }),
+          }),
+          h('input', {
+            key: 'note', className: 'wb-input wb-source-note', 'data-testid': 'source-note',
+            'aria-label': t('sourceNoteLabel'), placeholder: t('sourceNotePlaceholder'),
+            value: sourceDraft.note,
+            onChange: (event) => setSourceDraft({ ...sourceDraft, note: event.target.value }),
+          }),
+          h('button', {
+            key: 'add', type: 'submit', className: 'wb-btn wb-btn-small',
+            'data-testid': 'source-add', disabled: busy,
+          }, t('nwSourceAdd')),
+        ]),
+        sourceInvalid ? h('p', {
+          key: 'invalid', className: 'wb-error-text', role: 'alert', 'data-testid': 'source-error',
+        }, t('nwSourceInvalid')) : null,
+      ])
       return roomLayout('brief', [
         h('section', { key: 'brief-card', className: 'wb-section wb-brief-card' },
           [summaryBlock, briefCriteriaBlock]),
         attachmentsBlock,
+        sourcesBlock,
         guidanceBlock,
       ], factsRail)
     }
@@ -14323,6 +14891,593 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    // ── global activity explorer ───────────────────────────────────────────
+    // Every run's activity stream in one timeline. The run room shows one
+    // stream; this page answers the cross-task question ("what happened
+    // across the whole workspace?"). Advanced Inspector opens the raw entry
+    // beside the readable line, so an operator can see identifiers and payload
+    // without leaving the page.
+
+    const ACTIVITY_KINDS_UI = [
+      'system', 'brief', 'assistant', 'tool', 'script', 'progress', 'error', 'human', 'diff',
+    ]
+
+    function activityEntryText(entry, t) {
+      const payload = entry.payload ?? {}
+      if (entry.kind === 'system') return typeof streamEventText === 'function'
+        ? streamEventText(payload)
+        : String(payload.event ?? 'system')
+      if (entry.kind === 'brief') {
+        return fmt(t('streamBrief'), { chars: payload.chars ?? 0, hash: payload.hash ?? '—' })
+      }
+      if (entry.kind === 'assistant') return String(payload.text ?? '')
+      if (entry.kind === 'tool') {
+        const phase = payload.phase === 'call' ? t('streamToolCall')
+          : payload.phase === 'error' ? t('streamToolError') : t('streamToolResult')
+        const detail = payload.phase === 'call' ? payload.summary : payload.output
+        return `${payload.name ?? 'tool'} · ${phase}${detail ? ` · ${detail}` : ''}`
+      }
+      if (entry.kind === 'script') {
+        return `${fmt(t('streamScript'), { stream: payload.stream ?? 'stdout' })} · ${payload.text ?? ''}`
+      }
+      if (entry.kind === 'progress') {
+        return payload.percent === null || payload.percent === undefined
+          ? String(payload.message ?? '')
+          : `${payload.message ?? ''} · ${payload.percent}%`
+      }
+      if (entry.kind === 'error') return String(payload.message ?? '')
+      if (entry.kind === 'human') {
+        const mode = payload.mode === 'steer' ? t('streamHumanSteer')
+          : payload.mode === 'interrupt' ? t('streamHumanInterrupt') : t('streamHumanQueue')
+        return `${t('streamHuman')} · ${mode} · ${payload.body ?? ''}`
+      }
+      if (entry.kind === 'diff') {
+        return fmt(t('streamDiff'), {
+          files: payload.files ?? 0, additions: payload.additions ?? 0, deletions: payload.deletions ?? 0,
+        })
+      }
+      return JSON.stringify(payload)
+    }
+
+    function ActivityPage({ t, openTask }) {
+      const [kind, setKind] = React.useState('')
+      const [draft, setDraft] = React.useState('')
+      const [query, setQuery] = React.useState('')
+      const [state, setState] = React.useState({ entries: [], cursor: 0, hasMore: false, loaded: false, error: null })
+      const [loadingMore, setLoadingMore] = React.useState(false)
+      const [openSeq, setOpenSeq] = React.useState(null)
+      const ticketRef = React.useRef(0)
+
+      const load = React.useCallback(async (after = 0, append = false) => {
+        const ticket = ticketRef.current + 1
+        ticketRef.current = ticket
+        if (append) setLoadingMore(true)
+        else setState((prev) => ({ ...prev, loaded: false, error: null }))
+        try {
+          const value = await queries.activityGlobal({
+            kind: kind === '' ? undefined : kind,
+            q: query === '' ? undefined : query,
+            after,
+            limit: 100,
+          })
+          if (ticketRef.current !== ticket) return
+          setState((prev) => append
+            ? {
+                entries: [...prev.entries, ...(value?.entries ?? [])],
+                cursor: value?.cursor ?? prev.cursor,
+                hasMore: value?.hasMore === true,
+                loaded: true,
+                error: null,
+              }
+            : {
+                entries: value?.entries ?? [],
+                cursor: value?.cursor ?? 0,
+                hasMore: value?.hasMore === true,
+                loaded: true,
+                error: null,
+              })
+        } catch (cause) {
+          if (ticketRef.current === ticket) {
+            setState((prev) => ({ ...prev, loaded: true, error: cause }))
+          }
+        } finally {
+          if (append) setLoadingMore(false)
+        }
+      }, [kind, query])
+
+      React.useEffect(() => { load(0, false) }, [load])
+
+      const submitSearch = (event) => {
+        event.preventDefault()
+        const next = draft.trim()
+        if (next === query) load(0, false)
+        else setQuery(next)
+      }
+
+      const rows = state.entries.map((entry) => {
+        const inspectorOpen = openSeq === entry.seq
+        const title = entry.workItemTitle || entry.workItemId || ''
+        return h('li', {
+          key: entry.seq,
+          className: 'wb-activity-global-row',
+          'data-kind': entry.kind,
+          'data-testid': `activity-row-${entry.seq}`,
+          title: shortTime(entry.at, t),
+        }, [
+          h('div', { key: 'main', className: 'wb-activity-global-main' }, [
+            h('span', { key: 'dot', className: 'wb-dot' }),
+            h('span', { key: 'kind', className: 'wb-pill wb-activity-kind' },
+              t(`activityKind_${entry.kind}`)),
+            h('span', { key: 'body', className: 'wb-activity-global-body' }, [
+              entry.workItemId === null || entry.workItemId === undefined
+                ? null
+                : h('button', {
+                    key: 'task', type: 'button', className: 'wb-link wb-activity-task',
+                    'data-testid': `activity-task-${entry.seq}`,
+                    title: t('activityOpenTask'),
+                    onClick: () => openTask(entry.workItemId),
+                  }, title),
+              h('span', { key: 'text', className: 'wb-activity-global-text' },
+                activityEntryText(entry, t)),
+            ]),
+            h('span', { key: 'time', className: 'wb-muted wb-small' }, clockTime(entry.at)),
+            h('button', {
+              key: 'inspect',
+              type: 'button',
+              className: 'wb-btn wb-btn-small',
+              'aria-expanded': inspectorOpen ? 'true' : 'false',
+              'data-testid': `activity-inspect-${entry.seq}`,
+              onClick: () => setOpenSeq(inspectorOpen ? null : entry.seq),
+            }, inspectorOpen ? t('activityInspectorHide') : t('activityInspector')),
+          ]),
+          inspectorOpen ? h('div', {
+            key: 'inspector', className: 'wb-activity-inspector',
+            'data-testid': `activity-inspector-${entry.seq}`,
+          }, [
+            h('dl', { key: 'meta', className: 'wb-activity-meta' }, [
+              h('dt', { key: 'seq-t' }, t('activitySeq')), h('dd', { key: 'seq-v' }, String(entry.seq)),
+              h('dt', { key: 'run-t' }, t('activityRun')), h('dd', { key: 'run-v' }, entry.runId ?? '—'),
+              h('dt', { key: 'asg-t' }, t('activityAssignment')),
+              h('dd', { key: 'asg-v' }, entry.assignmentId ?? '—'),
+              h('dt', { key: 'stage-t' }, t('activityStage')),
+              h('dd', { key: 'stage-v' }, entry.stageId === null ? '—' : stageLabel(entry.stageId, t)),
+              h('dt', { key: 'status-t' }, 'status'), h('dd', { key: 'status-v' }, entry.runStatus ?? '—'),
+              h('dt', { key: 'at-t' }, t('updated')), h('dd', { key: 'at-v' }, String(entry.at ?? '—')),
+            ]),
+            h('p', { key: 'payload-title', className: 'wb-muted wb-small' }, t('activityPayload')),
+            h('pre', { key: 'payload', className: 'wb-pre wb-activity-json' },
+              JSON.stringify(entry.payload ?? {}, null, 2)),
+          ]) : null,
+        ])
+      })
+
+      return h('div', {
+        className: 'wb-page wb-activity-page', 'data-testid': 'activity-page',
+      }, [
+        h('h1', { key: 'title', className: 'wb-page-title' }, t('activityExplorerTitle')),
+        h('p', { key: 'lead', className: 'wb-muted' }, t('activityExplorerLead')),
+        h('form', { key: 'filters', className: 'wb-activity-filters', onSubmit: submitSearch }, [
+          h('label', { key: 'kind', className: 'wb-activity-filter' }, [
+            h('span', { key: 'label', className: 'wb-muted wb-small' }, t('activityKindFilter')),
+            h('select', {
+              key: 'select', className: 'wb-input wb-select', 'data-testid': 'activity-kind',
+              value: kind, onChange: (event) => setKind(event.target.value),
+            }, [
+              h('option', { key: 'all', value: '' }, t('activityAllKinds')),
+              ...ACTIVITY_KINDS_UI.map((name) => h('option', { key: name, value: name },
+                t(`activityKind_${name}`))),
+            ]),
+          ]),
+          h('label', { key: 'search', className: 'wb-activity-filter wb-activity-search' }, [
+            h('span', { key: 'label', className: 'wb-muted wb-small' }, t('activitySearch')),
+            h('input', {
+              key: 'input', type: 'search', className: 'wb-input', 'data-testid': 'activity-search',
+              placeholder: t('activitySearchPlaceholder'), value: draft,
+              onChange: (event) => setDraft(event.target.value),
+            }),
+          ]),
+          h('button', {
+            key: 'submit', type: 'submit', className: 'wb-btn wb-btn-small wb-btn-primary',
+            'data-testid': 'activity-filter',
+          }, t('activitySearch')),
+          h('button', {
+            key: 'refresh', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'activity-refresh',
+            onClick: (event) => { event.preventDefault(); load(0, false) },
+          }, t('refresh')),
+        ]),
+        state.error !== null
+          ? h('div', { key: 'error', className: 'wb-error-panel', 'data-testid': 'activity-error' }, [
+              h('h2', { key: 'title' }, t('activityError')),
+              h('p', { key: 'detail', className: 'wb-muted wb-small' },
+                String(state.error?.message ?? state.error)),
+              h('button', {
+                key: 'retry', type: 'button', className: 'wb-btn', onClick: () => load(0, false),
+              }, t('retry')),
+            ])
+          : !state.loaded
+            ? h('p', { key: 'loading', className: 'wb-muted', role: 'status' }, t('loading'))
+            : state.entries.length === 0
+              ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'activity-empty' },
+                t('activityEmpty'))
+              : h('ul', {
+                  key: 'list', className: 'wb-timeline wb-activity-feed wb-activity-global',
+                  'data-testid': 'activity-list',
+                }, rows),
+        state.loaded && state.hasMore
+          ? h('button', {
+              key: 'more', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'activity-more', disabled: loadingMore,
+              onClick: () => load(state.cursor, true),
+            }, loadingMore ? t('loading') : t('activityLoadMore'))
+          : null,
+      ])
+    }
+    // ── analytics overview ────────────────────────────────────────────────
+    // A small trend view over rows the store already keeps: task creation and
+    // completion, run outcomes and assignment outcomes by role. Two line
+    // charts share a fixed categorical order (blue then orange) and every
+    // chart also carries a data table, so identity never depends on color
+    // alone.
+
+    const ANALYTICS_RANGES = [7, 14, 30]
+
+    function analyticsScale(maxValue) {
+      const max = Math.max(1, Number(maxValue) || 0)
+      const rawStep = max / 4
+      const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)))
+      const normalized = rawStep / magnitude
+      const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
+      const step = Math.max(1, factor * magnitude)
+      const top = Math.max(1, Math.ceil(max / step) * step)
+      const ticks = []
+      for (let value = 0; value <= top; value += step) ticks.push(value)
+      return { top, ticks }
+    }
+
+    function analyticsPercent(rate) {
+      if (rate === null || rate === undefined) return '—'
+      return `${Math.round(rate * 100)}%`
+    }
+
+    function analyticsNumber(value, suffix = '') {
+      if (value === null || value === undefined) return '—'
+      return `${value}${suffix}`
+    }
+
+    function TrendChart({ testKey, title, lead, points, series, t }) {
+      const [hover, setHover] = React.useState(null)
+      const width = 640
+      const height = 200
+      const padLeft = 36
+      const padRight = 14
+      const padTop = 14
+      const padBottom = 26
+      const plotW = width - padLeft - padRight
+      const plotH = height - padTop - padBottom
+      const count = points.length
+      const maxValue = series.reduce((highest, entry) => {
+        for (const point of points) {
+          const value = Number(point[entry.key] ?? 0)
+          if (value > highest) highest = value
+        }
+        return highest
+      }, 0)
+      const scale = analyticsScale(maxValue)
+      const xAt = (index) => (count <= 1
+        ? padLeft + plotW / 2
+        : padLeft + (index / (count - 1)) * plotW)
+      const yAt = (value) => padTop + (1 - value / scale.top) * plotH
+      const onMove = (event) => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (rect.width <= 0 || count === 0) return
+        const relative = ((event.clientX - rect.left) / rect.width) * width
+        const index = count <= 1
+          ? 0
+          : Math.max(0, Math.min(count - 1, Math.round(((relative - padLeft) / plotW) * (count - 1))))
+        if (hover !== index) setHover(index)
+      }
+      const tickIndexes = count <= 1
+        ? [0]
+        : [...new Set([0, Math.floor((count - 1) / 2), count - 1])]
+      const empty = maxValue === 0
+      const hovered = hover === null || hover < 0 || hover >= count ? null : points[hover]
+      const tooltipLeft = hover === null ? 0 : Math.max(4, Math.min(72, (xAt(hover) / width) * 100))
+      return h('section', {
+        className: 'wb-section wb-analytics-card',
+        'data-testid': `analytics-card-${testKey}`,
+      }, [
+        h('header', { key: 'head', className: 'wb-analytics-card-head' }, [
+          h('div', { key: 'titles' }, [
+            h('h2', { key: 'title', className: 'wb-analytics-card-title' }, title),
+            h('p', { key: 'lead', className: 'wb-muted wb-small' }, lead),
+          ]),
+          h('div', { key: 'legend', className: 'wb-analytics-legend' },
+            series.map((entry, index) => h('span', {
+              key: entry.key, className: 'wb-analytics-legend-item',
+            }, [
+              h('span', {
+                key: 'swatch',
+                className: `wb-analytics-swatch wb-analytics-swatch-${index + 1}`,
+                'aria-hidden': 'true',
+              }),
+              entry.label,
+            ]))),
+        ]),
+        empty
+          ? h('p', { key: 'empty', className: 'wb-muted wb-analytics-empty', 'data-testid': `analytics-empty-${testKey}` },
+            t('analyticsNoData'))
+          : h('div', {
+            key: 'plot',
+            className: 'wb-analytics-plot',
+            onMouseMove: onMove,
+            onMouseLeave: () => setHover(null),
+          }, [
+            h('svg', {
+              key: 'svg',
+              viewBox: `0 0 ${width} ${height}`,
+              className: 'wb-analytics-svg',
+              role: 'img',
+              'aria-label': title,
+              preserveAspectRatio: 'none',
+            }, [
+              ...scale.ticks.map((value) => h('g', { key: `grid-${value}` }, [
+                h('line', {
+                  key: 'line',
+                  x1: padLeft, x2: width - padRight,
+                  y1: yAt(value), y2: yAt(value),
+                  className: 'wb-analytics-grid',
+                }),
+                h('text', {
+                  key: 'label',
+                  x: padLeft - 6, y: yAt(value) + 3.5,
+                  textAnchor: 'end',
+                  className: 'wb-analytics-tick',
+                }, String(value)),
+              ])),
+              ...tickIndexes.map((index) => h('text', {
+                key: `x-${index}`,
+                x: xAt(index),
+                y: height - 7,
+                textAnchor: index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle',
+                className: 'wb-analytics-tick',
+              }, String(points[index]?.date ?? '').slice(5))),
+              hover === null || hovered === null ? null : h('line', {
+                key: 'crosshair',
+                x1: xAt(hover), x2: xAt(hover),
+                y1: padTop, y2: padTop + plotH,
+                className: 'wb-analytics-crosshair',
+              }),
+              ...series.map((entry, index) => {
+                const d = points.map((point, pointIndex) =>
+                  `${pointIndex === 0 ? 'M' : 'L'}${xAt(pointIndex).toFixed(1)},${yAt(Number(point[entry.key] ?? 0)).toFixed(1)}`)
+                  .join(' ')
+                return h('path', {
+                  key: `line-${entry.key}`,
+                  d,
+                  fill: 'none',
+                  className: `wb-analytics-line wb-analytics-${index + 1}`,
+                  strokeWidth: 2,
+                  strokeLinecap: 'round',
+                  strokeLinejoin: 'round',
+                })
+              }),
+              hover === null || hovered === null ? null : series.map((entry, index) => h('circle', {
+                key: `hover-${entry.key}`,
+                cx: xAt(hover),
+                cy: yAt(Number(hovered[entry.key] ?? 0)),
+                r: 4,
+                className: `wb-analytics-dot wb-analytics-fill-${index + 1}`,
+              })),
+              ...(count === 0 ? [] : series.map((entry, index) => h('circle', {
+                key: `end-${entry.key}`,
+                cx: xAt(count - 1),
+                cy: yAt(Number(points[count - 1][entry.key] ?? 0)),
+                r: 4,
+                className: `wb-analytics-dot wb-analytics-fill-${index + 1}`,
+              }))),
+            ]),
+            hovered === null ? null : h('div', {
+              key: 'tooltip',
+              className: 'wb-analytics-tooltip',
+              'data-testid': `analytics-tooltip-${testKey}`,
+              style: { left: `${tooltipLeft}%` },
+              role: 'status',
+            }, [
+              h('div', { key: 'date', className: 'wb-analytics-tooltip-date' }, hovered.date),
+              ...series.map((entry, index) => h('div', { key: entry.key, className: 'wb-analytics-tooltip-row' }, [
+                h('span', {
+                  key: 'swatch',
+                  className: `wb-analytics-swatch wb-analytics-swatch-${index + 1}`,
+                  'aria-hidden': 'true',
+                }),
+                h('span', { key: 'label' }, entry.label),
+                h('strong', { key: 'value' }, String(hovered[entry.key] ?? 0)),
+              ])),
+            ]),
+          ]),
+        h('details', {
+          key: 'table',
+          className: 'wb-analytics-table-details',
+          'data-testid': `analytics-table-${testKey}`,
+        }, [
+          h('summary', { key: 'summary', className: 'wb-small' }, t('analyticsTableView')),
+          h('div', { key: 'wrap', className: 'wb-analytics-table-wrap' },
+            h('table', { key: 'table', className: 'wb-analytics-table' }, [
+              h('thead', { key: 'head' }, h('tr', { key: 'row' }, [
+                h('th', { key: 'date', scope: 'col' }, t('analyticsDate')),
+                ...series.map((entry) => h('th', { key: entry.key, scope: 'col' }, entry.label)),
+              ])),
+              h('tbody', { key: 'body' },
+                points.map((point) => h('tr', { key: point.date }, [
+                  h('td', { key: 'date' }, point.date),
+                  ...series.map((entry) => h('td', { key: entry.key }, String(point[entry.key] ?? 0))),
+                ]))),
+            ])),
+        ]),
+      ])
+    }
+
+    function AnalyticsPage({ t }) {
+      const [days, setDays] = React.useState(14)
+      const [state, setState] = React.useState({ data: null, error: null, loaded: false, refreshing: false })
+      const ticketRef = React.useRef(0)
+
+      const load = React.useCallback(async () => {
+        const ticket = ticketRef.current + 1
+        ticketRef.current = ticket
+        setState((previous) => ({ ...previous, error: null, refreshing: true }))
+        try {
+          const data = await queries.analytics(days)
+          if (ticketRef.current !== ticket) return
+          setState({ data, error: null, loaded: true, refreshing: false })
+        } catch (error) {
+          if (ticketRef.current !== ticket) return
+          setState((previous) => ({ ...previous, error, loaded: true, refreshing: false }))
+        }
+      }, [days])
+
+      React.useEffect(() => { load() }, [load])
+
+      const data = state.data
+      const summary = data?.summary ?? null
+      const tiles = summary === null ? [] : [
+        {
+          key: 'open', label: t('analyticsOpenTasks'), value: String(summary.openTasks), sub: '',
+        },
+        {
+          key: 'completed', label: t('analyticsCompletedTasks'), value: String(summary.completedTasks),
+          sub: fmt(t('analyticsCreatedTasks'), { count: summary.createdTasks }),
+        },
+        {
+          key: 'cycle', label: t('analyticsAvgCycle'),
+          value: analyticsNumber(summary.avgCycleHours, summary.avgCycleHours === null ? '' : ` ${t('analyticsHoursUnit')}`),
+          sub: '',
+        },
+        {
+          key: 'runs', label: t('analyticsRunSuccess'), value: analyticsPercent(summary.runSuccessRate),
+          sub: fmt(t('analyticsRunVerdicts'), {
+            completed: summary.runsCompleted, failed: summary.runsFailed,
+          }),
+        },
+        {
+          key: 'assignments', label: t('analyticsAssignments'),
+          value: String(summary.assignmentsCompleted + summary.assignmentsFailed),
+          sub: fmt(t('analyticsAssignmentVerdicts'), {
+            completed: summary.assignmentsCompleted, failed: summary.assignmentsFailed,
+          }),
+        },
+      ]
+      const roles = data?.roles ?? []
+      const taskSeries = [
+        { key: 'tasksCreated', label: t('analyticsSeriesCreated') },
+        { key: 'tasksCompleted', label: t('analyticsSeriesCompleted') },
+      ]
+      const runSeries = [
+        { key: 'runsCompleted', label: t('analyticsSeriesCompleted') },
+        { key: 'runsFailed', label: t('analyticsSeriesFailed') },
+      ]
+
+      return h('div', {
+        className: 'wb-page wb-analytics-page', 'data-testid': 'analytics-page',
+      }, [
+        h('div', { key: 'head', className: 'wb-analytics-head' }, [
+          h('div', { key: 'titles' }, [
+            h('h1', { key: 'title', className: 'wb-page-title' }, t('analyticsTitle')),
+            h('p', { key: 'lead', className: 'wb-muted' }, t('analyticsLead')),
+          ]),
+          h('div', { key: 'controls', className: 'wb-analytics-controls' }, [
+            h('div', { key: 'range', className: 'wb-analytics-range', role: 'group', 'aria-label': t('analyticsRange') },
+              ANALYTICS_RANGES.map((value) => h('button', {
+                key: value,
+                type: 'button',
+                className: `wb-btn wb-btn-small${days === value ? ' wb-btn-on' : ''}`,
+                'aria-pressed': days === value ? 'true' : 'false',
+                'data-testid': `analytics-range-${value}`,
+                onClick: () => setDays(value),
+              }, fmt(t('analyticsDays'), { days: value })))),
+            h('button', {
+              key: 'refresh', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'analytics-refresh', disabled: state.refreshing,
+              onClick: load,
+            }, state.refreshing ? t('refreshing') : t('refresh')),
+          ]),
+        ]),
+        state.error !== null && data === null
+          ? h('div', { key: 'error', className: 'wb-error-panel', 'data-testid': 'analytics-error' }, [
+              h('h2', { key: 'title' }, t('analyticsError')),
+              h('p', { key: 'detail', className: 'wb-muted wb-small' },
+                String(state.error?.message ?? state.error)),
+              h('button', {
+                key: 'retry', type: 'button', className: 'wb-btn', onClick: load,
+              }, t('retry')),
+            ])
+          : !state.loaded
+            ? h('p', { key: 'loading', className: 'wb-muted', role: 'status' }, t('loading'))
+            : [
+                state.error === null ? null : h('p', {
+                  key: 'stale', className: 'wb-notice', 'data-tone': 'error', role: 'status',
+                }, errorTitle(state.error, t)),
+                h('div', { key: 'tiles', className: 'wb-analytics-tiles', 'data-testid': 'analytics-tiles' },
+                  tiles.map((tile) => h('div', {
+                    key: tile.key, className: 'wb-analytics-tile', 'data-testid': `analytics-tile-${tile.key}`,
+                  }, [
+                    h('span', { key: 'label', className: 'wb-analytics-tile-label' }, tile.label),
+                    h('strong', { key: 'value', className: 'wb-analytics-tile-value' }, tile.value),
+                    tile.sub === '' ? null : h('span', { key: 'sub', className: 'wb-muted wb-small' }, tile.sub),
+                  ]))),
+                h('div', { key: 'charts', className: 'wb-analytics-charts' }, [
+                  h(TrendChart, {
+                    key: 'tasks',
+                    testKey: 'tasks',
+                    title: t('analyticsTasksTrend'),
+                    lead: t('analyticsTasksTrendLead'),
+                    points: data.series ?? [],
+                    series: taskSeries,
+                    t,
+                  }),
+                  h(TrendChart, {
+                    key: 'runs',
+                    testKey: 'runs',
+                    title: t('analyticsRunsTrend'),
+                    lead: t('analyticsRunsTrendLead'),
+                    points: data.series ?? [],
+                    series: runSeries,
+                    t,
+                  }),
+                ]),
+                h('section', {
+                  key: 'roles', className: 'wb-section wb-analytics-roles',
+                  'data-testid': 'analytics-roles',
+                }, [
+                  h('h2', { key: 'title', className: 'wb-analytics-card-title' }, t('analyticsRoles')),
+                  roles.length === 0
+                    ? h('p', { key: 'empty', className: 'wb-muted' }, t('analyticsRolesEmpty'))
+                    : h('div', { key: 'wrap', className: 'wb-analytics-table-wrap' },
+                      h('table', { key: 'table', className: 'wb-analytics-table' }, [
+                        h('thead', { key: 'head' }, h('tr', { key: 'row' }, [
+                          h('th', { key: 'role', scope: 'col' }, t('analyticsRole')),
+                          h('th', { key: 'done', scope: 'col' }, t('analyticsRoleCompleted')),
+                          h('th', { key: 'failed', scope: 'col' }, t('analyticsRoleFailed')),
+                          h('th', { key: 'rate', scope: 'col' }, t('analyticsRoleSuccess')),
+                          h('th', { key: 'avg', scope: 'col' }, t('analyticsRoleAvg')),
+                        ])),
+                        h('tbody', { key: 'body' }, roles.map((role) => h('tr', {
+                          key: role.profile, 'data-testid': `analytics-role-${role.profile}`,
+                        }, [
+                          h('td', { key: 'role' }, roleLabel(role.profile, t)),
+                          h('td', { key: 'done' }, String(role.completed)),
+                          h('td', { key: 'failed' }, String(role.failed)),
+                          h('td', { key: 'rate' }, analyticsPercent(role.successRate)),
+                          h('td', { key: 'avg' }, role.avgMinutes === null
+                            ? '—'
+                            : fmt(t('analyticsMinutes'), { value: role.avgMinutes })),
+                        ]))),
+                      ])),
+                ]),
+              ],
+      ])
+    }
     /**
      * Deliverable review. The body is fetched from the artifact endpoint at
      * open time (it can be up to 512 KB), so the room list stays cheap. Review
@@ -14877,6 +16032,141 @@ window.__ModuleLoader__.load({
       return /\/report\.json$/.test(artifact.uri) ? `${t('deliverableReportTitle')} · ${task}` : task
     }
 
+    /** A line view of an Office or text artifact, or null for binary formats. */
+    function comparableArtifactText(data) {
+      if (data === null || data === undefined || data.available !== true) return null
+      if (data.encoding === 'utf8' && typeof data.content === 'string') return data.content
+      const preview = data.preview
+      if (preview?.kind === 'office') {
+        if (preview.format === 'docx') {
+          return (preview.paragraphs ?? []).map((paragraph) => (
+            paragraph.heading ? `${'#'.repeat(paragraph.heading)} ${paragraph.text}` : paragraph.text
+          )).join('\n')
+        }
+        if (preview.format === 'pptx') {
+          return (preview.slides ?? []).map((slide) => (
+            `--- ${slide.number} ---\n${(slide.paragraphs ?? []).join('\n')}`
+          )).join('\n\n')
+        }
+        if (preview.format === 'xlsx') {
+          return (preview.sheets ?? []).map((sheet) => (
+            `--- ${sheet.name} ---\n${(sheet.rows ?? []).map((row) => row.join('\t')).join('\n')}`
+          )).join('\n\n')
+        }
+      }
+      return null
+    }
+
+    /**
+     * A line diff of two versions. Long documents keep the common prefix and
+     * suffix and mark the changed middle as one block instead of building an
+     * O(n*m) table that would freeze the dialog.
+     */
+    function diffArtifactLines(oldText, newText) {
+      const a = String(oldText ?? '').replace(/\r\n/g, '\n').split('\n')
+      const b = String(newText ?? '').replace(/\r\n/g, '\n').split('\n')
+      let start = 0
+      while (start < a.length && start < b.length && a[start] === b[start]) start += 1
+      let endA = a.length
+      let endB = b.length
+      while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA -= 1; endB -= 1 }
+      const result = []
+      for (let i = 0; i < start; i += 1) result.push({ type: 'same', text: a[i] })
+      const midA = a.slice(start, endA)
+      const midB = b.slice(start, endB)
+      if (midA.length * midB.length > 4_000_000) {
+        for (const line of midA) result.push({ type: 'del', text: line })
+        for (const line of midB) result.push({ type: 'add', text: line })
+      } else if (midA.length > 0 || midB.length > 0) {
+        const rows = midA.length + 1
+        const cols = midB.length + 1
+        const table = new Int32Array(rows * cols)
+        for (let i = midA.length - 1; i >= 0; i -= 1) {
+          for (let j = midB.length - 1; j >= 0; j -= 1) {
+            table[i * cols + j] = midA[i] === midB[j]
+              ? table[(i + 1) * cols + (j + 1)] + 1
+              : Math.max(table[(i + 1) * cols + j], table[i * cols + (j + 1)])
+          }
+        }
+        let i = 0
+        let j = 0
+        while (i < midA.length && j < midB.length) {
+          if (midA[i] === midB[j]) { result.push({ type: 'same', text: midA[i] }); i += 1; j += 1 }
+          else if (table[(i + 1) * cols + j] >= table[i * cols + (j + 1)]) {
+            result.push({ type: 'del', text: midA[i] }); i += 1
+          } else { result.push({ type: 'add', text: midB[j] }); j += 1 }
+        }
+        while (i < midA.length) { result.push({ type: 'del', text: midA[i] }); i += 1 }
+        while (j < midB.length) { result.push({ type: 'add', text: midB[j] }); j += 1 }
+      }
+      for (let i = endA; i < a.length; i += 1) result.push({ type: 'same', text: a[i] })
+      return result
+    }
+
+    function OfficePreview({ preview, t }) {
+      if (preview.tooLarge === true) {
+        return h('p', { className: 'wb-muted', 'data-testid': 'office-too-large' },
+          t('deliverableOfficeTooLarge'))
+      }
+      if (preview.unreadable === true) {
+        return h('p', { className: 'wb-muted', 'data-testid': 'office-unreadable' },
+          t('deliverableOfficeUnreadable'))
+      }
+      let content = null
+      if (preview.format === 'docx') {
+        const paragraphs = preview.paragraphs ?? []
+        content = paragraphs.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted' }, t('deliverableOfficeEmpty'))
+          : h('div', { key: 'doc', className: 'wb-office-doc' }, paragraphs.map((paragraph, index) => h(
+            paragraph.heading ? `h${Math.min(6, paragraph.heading + 1)}` : 'p',
+            {
+              key: index,
+              className: paragraph.heading
+                ? `wb-office-heading wb-office-h${paragraph.heading}`
+                : 'wb-office-para',
+            },
+            paragraph.text,
+          )))
+      } else if (preview.format === 'pptx') {
+        const slides = preview.slides ?? []
+        content = slides.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted' }, t('deliverableOfficeEmpty'))
+          : h('div', { key: 'slides', className: 'wb-office-slides' }, slides.map((slide) => h('section', {
+            key: slide.number, className: 'wb-office-slide', 'data-testid': `office-slide-${slide.number}`,
+          }, [
+            h('h4', { key: 'title', className: 'wb-office-slide-title' },
+              fmt(t('deliverableOfficeSlide'), { n: String(slide.number) })),
+            (slide.paragraphs ?? []).map((paragraph, index) => h('p', {
+              key: index, className: 'wb-office-para',
+            }, paragraph)),
+          ])))
+      } else if (preview.format === 'xlsx') {
+        const sheets = preview.sheets ?? []
+        const renderSheet = (sheet) => h('section', {
+          key: sheet.name, className: 'wb-office-sheet', 'data-testid': `office-sheet-${sheet.name}`,
+        }, [
+          h('h4', { key: 'title', className: 'wb-office-sheet-title' },
+            fmt(t('deliverableOfficeSheet'), { name: sheet.name })),
+          h('div', { key: 'scroll', className: 'wb-office-table-wrap' }, [
+            h('table', { key: 'table', className: 'wb-office-table' }, [
+              h('tbody', { key: 'body' }, (sheet.rows ?? []).map((row, rowIndex) => h('tr', {
+                key: rowIndex,
+              }, row.map((cell, cellIndex) => h('td', { key: cellIndex }, cell))))),
+            ]),
+          ]),
+        ])
+        content = sheets.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted' }, t('deliverableOfficeEmpty'))
+          : h('div', { key: 'sheets', className: 'wb-office-sheets' }, sheets.map(renderSheet))
+      }
+      return h('div', { className: 'wb-office-preview', 'data-testid': 'deliverable-office' }, [
+        content,
+        preview.truncated === true
+          ? h('p', { key: 'truncated', className: 'wb-muted wb-small' }, t('deliverableOfficeTruncated'))
+          : null,
+      ])
+    }
+
     function DeliverableDialog({
       artifact, item, origin, simulatedRuntime, t, busy, act, onAutoCompleted, onRequestChanges, onClose,
     }) {
@@ -14887,6 +16177,9 @@ window.__ModuleLoader__.load({
       // read and saved, but not accepted or sent back on their own.
       const reviewable = artifact.role === 'primary'
       const [state, setState] = React.useState({ loading: true, data: null, error: null })
+      const [versions, setVersions] = React.useState([])
+      const [compareId, setCompareId] = React.useState(null)
+      const [compareState, setCompareState] = React.useState({ loading: false, data: null, error: null })
       // Markdown is shown rendered by default; the source stays one click away
       // for anyone checking exact wording or a table's raw numbers.
       const [raw, setRaw] = React.useState(false)
@@ -14913,6 +16206,33 @@ window.__ModuleLoader__.load({
           .catch((cause) => { if (live) setState({ loading: false, data: null, error: cause }) })
         return () => { live = false }
       }, [artifact.id])
+
+      React.useEffect(() => {
+        let live = true
+        setVersions([])
+        setCompareId(null)
+        setCompareState({ loading: false, data: null, error: null })
+        if (typeof queries.artifactVersions !== 'function') return undefined
+        queries.artifactVersions(artifact.id)
+          .then((result) => {
+            if (live) setVersions(Array.isArray(result?.versions) ? result.versions : [])
+          })
+          .catch(() => { if (live) setVersions([]) })
+        return () => { live = false }
+      }, [artifact.id])
+
+      React.useEffect(() => {
+        if (compareId === null) {
+          setCompareState({ loading: false, data: null, error: null })
+          return undefined
+        }
+        let live = true
+        setCompareState({ loading: true, data: null, error: null })
+        queries.artifact(compareId)
+          .then((data) => { if (live) setCompareState({ loading: false, data, error: null }) })
+          .catch((error) => { if (live) setCompareState({ loading: false, data: null, error }) })
+        return () => { live = false }
+      }, [compareId])
 
       React.useEffect(() => {
         const handleKeyDown = (event) => {
@@ -14969,6 +16289,9 @@ window.__ModuleLoader__.load({
         || (simulatedRuntime === true && /\/report\.json$/.test(artifact.uri))
       const isImage = artifact.mime?.startsWith('image/') === true && data?.encoding === 'base64'
       const isMarkdown = artifact.mime === 'text/markdown' || /\.md$/i.test(artifact.uri)
+      const preview = data?.preview ?? null
+      const isPdf = preview?.kind === 'pdf'
+      const isOffice = preview?.kind === 'office'
       // A run that changed files delivers its diff as the primary artifact. It
       // is reviewed as files and lines with comments on them, not as JSON.
       const diffArtifact = /\/diff\.json$/.test(artifact.uri) && artifact.mime === 'application/json'
@@ -14994,6 +16317,23 @@ window.__ModuleLoader__.load({
           alt: artifact.uri.split('/').pop(),
           src: `data:${artifact.mime};base64,${data.content}`,
         })
+      } else if (isPdf) {
+        if (preview.tooLarge === true) {
+          body = h('p', { className: 'wb-muted', 'data-testid': 'deliverable-pdf-toolarge' },
+            t('deliverablePdfTooLarge'))
+        } else if (preview.unreadable === true) {
+          body = h('p', { className: 'wb-muted', 'data-testid': 'deliverable-pdf-unreadable' },
+            t('deliverablePdfUnreadable'))
+        } else {
+          body = h('iframe', {
+            className: 'wb-deliverable-pdf',
+            title: t('deliverablePdfFrame'),
+            'data-testid': 'deliverable-pdf',
+            src: `data:application/pdf;base64,${data.content}`,
+          })
+        }
+      } else if (isOffice) {
+        body = h(OfficePreview, { preview, t })
       } else if (isMarkdown) {
         // Read it as a document, not a text box: an outline rail, a reading
         // measure and a stat line are what turn 4,000 words of model output
@@ -15058,6 +16398,70 @@ window.__ModuleLoader__.load({
         }, data.content)
       }
 
+      const comparableVersions = versions.filter((version) => version.id !== artifact.id)
+      const compareVersion = comparableVersions.find((version) => version.id === compareId) ?? null
+      let compareBody = null
+      if (compareId !== null) {
+        if (compareState.loading) {
+          compareBody = h('p', { key: 'compare-loading', className: 'wb-muted' },
+            t('deliverableVersionLoading'))
+        } else if (compareState.error !== null) {
+          compareBody = h('p', { key: 'compare-error', className: 'wb-error-text' },
+            errorTitle(compareState.error, t))
+        } else if (compareState.data === null || compareState.data.available !== true) {
+          compareBody = h('p', {
+            key: 'compare-unavailable', className: 'wb-muted',
+            'data-testid': 'deliverable-compare-unavailable',
+          }, t('deliverableVersionUnavailable'))
+        } else {
+          const oldText = comparableArtifactText(compareState.data)
+          const newText = comparableArtifactText(data)
+          if (oldText === null || newText === null) {
+            compareBody = h('div', {
+              key: 'compare-binary', className: 'wb-version-compare',
+              'data-testid': 'deliverable-version-compare',
+            }, h('p', null, fmt(t('deliverableVersionBinary'), {
+              old: formatBytes(compareState.data.bytes ?? compareState.data.artifact?.size ?? 0),
+              now: formatBytes(data.bytes ?? artifact.size ?? 0),
+            })))
+          } else {
+            const lines = diffArtifactLines(oldText, newText)
+            const adds = lines.filter((line) => line.type === 'add').length
+            const dels = lines.filter((line) => line.type === 'del').length
+            const shown = lines.slice(0, 1200)
+            compareBody = h('div', {
+              key: 'compare-text', className: 'wb-version-compare',
+              'data-testid': 'deliverable-version-compare',
+            }, [
+              h('p', { key: 'summary', className: 'wb-muted wb-small', 'data-testid': 'version-diff-summary' },
+                adds === 0 && dels === 0
+                  ? t('deliverableVersionSame')
+                  : fmt(t('deliverableVersionDiffSummary'), {
+                    n: String(compareVersion?.sequence ?? ''),
+                    add: String(adds),
+                    del: String(dels),
+                  })),
+              h('div', { key: 'lines', className: 'wb-version-diff', role: 'group' }, shown.map(
+                (line, index) => h('div', {
+                  key: index,
+                  className: `wb-version-line wb-version-line-${line.type}`,
+                  'data-diff-type': line.type,
+                }, [
+                  h('span', { key: 'sign', className: 'wb-version-sign', 'aria-hidden': 'true' },
+                    line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' '),
+                  h('span', { key: 'text', className: 'wb-version-text' }, line.text === '' ? ' ' : line.text),
+                ]),
+              )),
+              lines.length > shown.length
+                ? h('p', { key: 'more', className: 'wb-muted wb-small' },
+                  fmt(t('deliverableVersionMore'), { n: String(lines.length - shown.length) }))
+                : null,
+            ])
+          }
+        }
+        body = compareBody
+      }
+
       return h('div', {
         className: 'wb-modal-backdrop',
         onClick: (event) => { if (event.target === event.currentTarget) onClose() },
@@ -15099,6 +16503,34 @@ window.__ModuleLoader__.load({
                 }, artifact.role === 'receipt' ? t('artifactReceipt') : t('artifactSupport')),
             artifact.reviewNote ? h('span', { key: 'note', className: 'wb-muted wb-small' },
               artifact.reviewNote) : null,
+          ]),
+          comparableVersions.length === 0 ? null : h('div', {
+            key: 'versions', className: 'wb-version-bar', 'data-testid': 'deliverable-versions',
+          }, [
+            h('label', {
+              key: 'label', className: 'wb-muted wb-small',
+              htmlFor: `wb-version-select-${artifact.id}`,
+            }, t('deliverableVersionCompare')),
+            h('select', {
+              key: 'select',
+              id: `wb-version-select-${artifact.id}`,
+              className: 'wb-select wb-version-select',
+              'data-testid': 'deliverable-version-select',
+              value: compareId ?? '',
+              onChange: (event) => setCompareId(event.target.value === '' ? null : event.target.value),
+            }, [
+              h('option', { key: 'none', value: '' }, t('deliverableVersionNone')),
+              ...comparableVersions.map((version) => h('option', {
+                key: version.id, value: version.id,
+              }, fmt(t('deliverableVersionOption'), {
+                n: String(version.sequence), time: shortTime(version.createdAt, t),
+              }))),
+            ]),
+            compareId === null ? null : h('button', {
+              key: 'exit', type: 'button', className: 'wb-btn wb-btn-small wb-btn-quiet',
+              'data-testid': 'deliverable-compare-close',
+              onClick: () => setCompareId(null),
+            }, t('deliverableVersionClose')),
           ]),
           reviewable ? null : h('p', {
             key: 'evidence-note', className: 'wb-muted wb-small',
@@ -17341,6 +18773,13 @@ window.__ModuleLoader__.load({
       // Files the stages will be given. They are chosen in step two, beside the
       // brief they belong to, and are uploaded once the task exists.
       const [files, setFiles] = React.useState([])
+      // External sources attached through a connector: a reference in the
+      // stage brief, not a downloaded copy. Added after the task exists.
+      const [sources, setSources] = React.useState([])
+      const [sourceDraft, setSourceDraft] = React.useState({
+        connector: 'web', uri: '', title: '', note: '',
+      })
+      const [sourceInvalid, setSourceInvalid] = React.useState(false)
       const fileInputRef = React.useRef(null)
       const modalRef = React.useRef(null)
       const titleRef = React.useRef(null)
@@ -17387,7 +18826,8 @@ window.__ModuleLoader__.load({
       const valid = stepOneValid
       const pristine = draft.title === '' && draft.objective === ''
         && draft.acceptance === '' && draft.scope === '' && draft.exclusions === ''
-        && files.length === 0
+        && files.length === 0 && sources.length === 0
+        && sourceDraft.uri === '' && sourceDraft.title === '' && sourceDraft.note === ''
       // Closing a half-written brief is destructive, so a dirty dialog asks
       // first; a pristine one closes immediately, as Esc should.
       const requestClose = () => {
@@ -17432,7 +18872,26 @@ window.__ModuleLoader__.load({
             : `${workflow.title}: ${(workflow.stages ?? []).map((stage) => stage.title).join(' → ')}`,
           start,
           files: [...files],
+          sources: [...sources],
         })
+      }
+
+      const addSourceFromDraft = () => {
+        const uri = sourceDraft.uri.trim()
+        if (uri === '') { setSourceInvalid(true); return }
+        setSourceInvalid(false)
+        setSources((previous) => {
+          if (previous.some((entry) => entry.connector === sourceDraft.connector && entry.uri === uri)) {
+            return previous
+          }
+          return [...previous, {
+            connector: sourceDraft.connector,
+            uri,
+            title: sourceDraft.title.trim(),
+            note: sourceDraft.note.trim(),
+          }]
+        })
+        setSourceDraft({ connector: sourceDraft.connector, uri: '', title: '', note: '' })
       }
 
       // Keep the latest close handler without re-binding the listener on every
@@ -17779,6 +19238,80 @@ window.__ModuleLoader__.load({
                   }, t('nwRemoveFile')),
                 ]))),
             ]),
+            h('div', { key: 'sources', className: 'wb-field-stack', 'data-testid': 'create-sources' }, [
+              h('div', { key: 'f', className: 'wb-field' }, h('span', { key: 'label' }, t('nwSources'))),
+              h('div', { key: 'form', className: 'wb-source-form' }, [
+                h('select', {
+                  key: 'connector', className: 'wb-input wb-source-connector',
+                  'data-testid': 'create-source-connector',
+                  'aria-label': t('nwSourceConnector'),
+                  value: sourceDraft.connector,
+                  onChange: (event) => setSourceDraft({ ...sourceDraft, connector: event.target.value }),
+                }, ['web', 'feed', 'repo'].map((connector) => h('option', {
+                  key: connector, value: connector,
+                }, t(`sourceConnector_${connector}`)))),
+                h('input', {
+                  key: 'uri', className: 'wb-input wb-source-uri',
+                  'data-testid': 'create-source-uri',
+                  'aria-label': t('nwSourceUri'),
+                  placeholder: t('nwSourceUriPlaceholder'),
+                  value: sourceDraft.uri,
+                  onChange: (event) => {
+                    setSourceInvalid(false)
+                    setSourceDraft({ ...sourceDraft, uri: event.target.value })
+                  },
+                }),
+                h('input', {
+                  key: 'title', className: 'wb-input wb-source-title',
+                  'data-testid': 'create-source-title',
+                  'aria-label': t('sourceTitleLabel'),
+                  placeholder: t('nwSourceTitle'),
+                  value: sourceDraft.title,
+                  onChange: (event) => setSourceDraft({ ...sourceDraft, title: event.target.value }),
+                }),
+                h('input', {
+                  key: 'note', className: 'wb-input wb-source-note',
+                  'data-testid': 'create-source-note',
+                  'aria-label': t('sourceNoteLabel'),
+                  placeholder: t('nwSourceNote'),
+                  value: sourceDraft.note,
+                  onChange: (event) => setSourceDraft({ ...sourceDraft, note: event.target.value }),
+                }),
+                h('button', {
+                  key: 'add', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'create-source-add', onClick: addSourceFromDraft,
+                }, t('nwSourceAdd')),
+              ]),
+              sourceInvalid ? h('p', {
+                key: 'invalid', className: 'wb-error-text', role: 'alert',
+                'data-testid': 'create-source-error',
+              }, t('nwSourceInvalid')) : null,
+              h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('nwSourcesHint')),
+              h('span', {
+                key: 'count', className: 'wb-muted wb-small', 'data-testid': 'create-source-count',
+              }, sources.length === 0
+                ? t('nwNoSources')
+                : fmt(t('nwSourcesChosen'), { count: sources.length })),
+              sources.length === 0 ? null : h('ul', { key: 'list', className: 'wb-source-list' },
+                sources.map((source, index) => h('li', {
+                  key: `${source.connector}:${source.uri}:${index}`, className: 'wb-source-item',
+                  'data-testid': `create-source-item-${index}`,
+                }, [
+                  h('span', { key: 'kind', className: 'wb-source-pill' },
+                    t(`sourceConnector_${source.connector}`)),
+                  h('span', { key: 'uri', className: 'wb-row-title', title: source.uri },
+                    source.title === '' ? source.uri : `${source.title} — ${source.uri}`),
+                  source.note === '' ? null : h('span', {
+                    key: 'note', className: 'wb-muted wb-small',
+                  }, source.note),
+                  h('button', {
+                    key: 'remove', type: 'button', className: 'wb-btn wb-btn-small',
+                    'data-testid': `create-source-remove-${index}`,
+                    'aria-label': `${t('nwSourceRemove')} ${source.title || source.uri}`,
+                    onClick: () => setSources((previous) => previous.filter((_, position) => position !== index)),
+                  }, t('nwSourceRemove')),
+                ]))),
+            ]),
             askDiscard ? null : h('div', { key: 'actions', className: 'wb-modal-actions wb-modal-actions-note' },
               valid ? null : h('span', {
                 className: 'wb-create-hint', 'data-testid': 'create-hint',
@@ -17936,6 +19469,7 @@ window.__ModuleLoader__.load({
         --wb-code-bg:var(--dsw-alias-markdown-code-block,#f9fafb);
         --wb-subtle:var(--dsw-alias-bg-module-platform,#f5f6f7);
         --wb-check:var(--dsw-alias-brand-primary,#0f1115);
+        color-scheme:light dark;
         display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;
         background:var(--wb-canvas); color:var(--wb-ink);
         font-family:var(--dsw-font-family,inherit); font-size:13px; line-height:20px;
@@ -18248,6 +19782,19 @@ window.__ModuleLoader__.load({
       .wb-attach-picker { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
       .wb-attach-list { list-style:none; margin:6px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
       .wb-attach-item { display:flex; align-items:center; gap:8px; font-size:13px; }
+      /* Source connectors: external references attached to a task. */
+      .wb-source-form { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:8px; }
+      .wb-source-form .wb-input { flex:1 1 140px; min-width:0; }
+      .wb-source-form .wb-source-connector { flex:0 0 116px; }
+      .wb-source-list, .wb-sources { list-style:none; margin:8px 0 0; padding:0;
+        display:flex; flex-direction:column; gap:8px; }
+      .wb-source-item, .wb-source-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; }
+      .wb-source-row { align-items:flex-start; }
+      .wb-source-body { flex:1 1 200px; min-width:0; display:flex; flex-direction:column; gap:2px; }
+      .wb-source-pill { flex:0 0 auto; padding:1px 7px; border-radius:999px; font-size:11px;
+        color:var(--wb-muted); border:0.5px solid var(--wb-line); background:var(--wb-surface); }
+      .wb-source-link { text-decoration:underline; overflow-wrap:anywhere; }
+      .wb-source-uri { overflow-wrap:anywhere; }
       .wb-stream-row[data-tone="tool"] .wb-dot { background:var(--wb-muted-color); }
       .wb-stream-row[data-tone="system"] .wb-dot { background:transparent; box-sizing:border-box;
         border:1px solid var(--wb-muted-color); }
@@ -19910,6 +21457,15 @@ window.__ModuleLoader__.load({
       /* Board: lanes, density, per-card order controls, batch bar. */
       .wb-lanes { display:flex; flex-direction:column; gap:14px; }
       .wb-lane { display:flex; flex-direction:column; gap:8px; }
+      .wb-lane-head { align-self:flex-start; padding:2px 6px 2px 0; border-radius:var(--dsw-radius-sm); }
+      .wb-lane-drop .wb-lane-head { background:color-mix(in srgb, var(--wb-accent) 12%, transparent);
+        box-shadow:0 0 0 1px var(--wb-accent); }
+      .wb-lane-dropzone { border:1px dashed var(--wb-line-strong); border-radius:var(--dsw-radius-md);
+        padding:14px 12px; }
+      .wb-lane-drop .wb-lane-dropzone { border-color:var(--wb-accent);
+        background:color-mix(in srgb, var(--wb-accent) 8%, var(--wb-surface)); }
+      .wb-agent-chip { display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px;
+        font-size:11px; background:var(--wb-accent-soft); color:var(--wb-accent-text); }
       .wb-lane-title { margin:2px 0 0; font-size:12px; font-weight:600; letter-spacing:.06em;
         color:var(--wb-ink-faint);
         text-transform:uppercase; color:var(--wb-ink-soft); }
@@ -20010,6 +21566,35 @@ window.__ModuleLoader__.load({
       .wb-deliverable-content { margin:0; white-space:pre-wrap; overflow-wrap:anywhere;
         font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); font-size:12px; line-height:1.55; }
       .wb-deliverable-image { max-width:100%; border-radius:var(--dsw-radius-sm); display:block; }
+      .wb-deliverable-pdf { width:100%; height:62vh; border:0; display:block; background:#fff;
+        border-radius:var(--dsw-radius-sm); }
+      .wb-office-preview { display:flex; flex-direction:column; gap:10px; }
+      .wb-office-doc { display:flex; flex-direction:column; gap:8px; }
+      .wb-office-heading { margin:6px 0 0; line-height:1.35; font-weight:600; }
+      .wb-office-h1 { font-size:20px; } .wb-office-h2 { font-size:17px; }
+      .wb-office-h3 { font-size:15px; } .wb-office-h4, .wb-office-h5, .wb-office-h6 { font-size:13px; }
+      .wb-office-para { margin:0; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
+      .wb-office-slides, .wb-office-sheets { display:flex; flex-direction:column; gap:12px; }
+      .wb-office-slide { padding:12px 14px; border:0.5px solid var(--wb-line);
+        border-radius:var(--dsw-radius-sm); background:var(--wb-surface); }
+      .wb-office-slide-title, .wb-office-sheet-title { margin:0 0 6px; font-size:12px;
+        font-weight:600; color:var(--wb-muted); }
+      .wb-office-table-wrap { overflow:auto; max-width:100%; }
+      .wb-office-table { border-collapse:collapse; font-size:12px; min-width:0; }
+      .wb-office-table td { padding:4px 8px; border:0.5px solid var(--wb-line); vertical-align:top;
+        white-space:pre-wrap; overflow-wrap:anywhere; max-width:320px; }
+      .wb-version-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 0; }
+      .wb-version-select { flex:0 1 240px; width:auto; }
+      .wb-version-compare { display:flex; flex-direction:column; gap:8px; }
+      .wb-version-diff { display:flex; flex-direction:column; font-family:var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size:12px; line-height:1.5; }
+      .wb-version-line { display:flex; gap:6px; padding:1px 6px; border-radius:2px; }
+      .wb-version-line-add { background:color-mix(in srgb, var(--wb-tone-ok, #2f8f5b) 14%, transparent); }
+      .wb-version-line-del { background:color-mix(in srgb, var(--wb-tone-danger, #c0392b) 12%, transparent); }
+      .wb-version-sign { flex:0 0 10px; color:var(--wb-muted); user-select:none; }
+      .wb-version-line-add .wb-version-sign { color:var(--wb-tone-ok, #2f8f5b); }
+      .wb-version-line-del .wb-version-sign { color:var(--wb-tone-danger, #c0392b); }
+      .wb-version-text { flex:1 1 auto; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
       /* Diff review: a file rail beside the lines, so a long change set can be
          walked file by file. Colour is only ever a tint behind the line — the
          + and − markers carry the meaning for anyone who cannot see it. */
@@ -20561,7 +22146,8 @@ window.__ModuleLoader__.load({
         --dsw-alias-state-success-primary:rgb(34,197,94); --dsw-alias-state-warn-label:rgb(221,134,41);
         --dsw-alias-state-warn-tertiary:rgb(254,245,231);
         --dsw-elevation-stroke-color:var(--dsw-alias-border-l4); --dsh-scrollbar-thumb:rgb(229,229,229);
-        --dsh-scrollbar-thumb-hover:rgb(212,212,212); }
+        --dsh-scrollbar-thumb-hover:rgb(212,212,212);
+        --wb-viz-1:#257de0; --wb-viz-2:#f47230; }
       .wb-root[data-theme="dark"] { color-scheme:dark;
         --dsw-alias-bg-base:rgb(21,21,23); --dsw-alias-bg-layer-1:rgb(35,35,36);
         --dsw-alias-bg-layer-2:rgb(44,44,46); --dsw-alias-bg-layer-3:rgb(53,54,56);
@@ -20593,7 +22179,8 @@ window.__ModuleLoader__.load({
         --dsw-alias-state-success-primary:rgb(34,197,94); --dsw-alias-state-warn-label:rgb(221,134,41);
         --dsw-alias-state-warn-tertiary:rgb(39,36,31);
         --dsw-elevation-stroke-color:var(--dsw-alias-border-l4); --dsh-scrollbar-thumb:rgb(60,60,61);
-        --dsh-scrollbar-thumb-hover:rgb(84,85,87); }
+        --dsh-scrollbar-thumb-hover:rgb(84,85,87);
+        --wb-viz-1:#338ced; --wb-viz-2:#e76624; }
       @media (prefers-reduced-motion: reduce) {
         .wb-root *, .wb-root *::before, .wb-root *::after {
           transition-duration:0.01ms !important; animation-duration:0.01ms !important;
@@ -20659,6 +22246,79 @@ window.__ModuleLoader__.load({
          blocks on purpose — the layout there is about width, these are about
          reach. Keyed on the pointer so a touch laptop with a mouse keeps its
          desk sizes. */
+
+      /* Global activity explorer: a filter row, a readable timeline, and the
+         raw inspector opened under one row. */
+      .wb-activity-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; margin:12px 0 4px; }
+      .wb-activity-filter { display:flex; flex-direction:column; gap:4px; min-width:150px; }
+      .wb-activity-search { flex:1 1 260px; }
+      .wb-activity-global { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+      .wb-activity-global-row { border:0.5px solid var(--wb-line); border-radius:var(--wb-radius-sm);
+        padding:10px 12px; background:var(--wb-surface); }
+      .wb-activity-global-main { display:flex; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+      .wb-activity-global-body { flex:1 1 320px; min-width:0; display:flex; flex-direction:column; gap:2px; }
+      .wb-activity-task { align-self:flex-start; font-weight:600; padding:0; }
+      .wb-activity-global-text { overflow-wrap:anywhere; white-space:pre-wrap; font-size:13px; }
+      .wb-activity-inspector { margin-top:10px; border-top:0.5px solid var(--wb-line); padding-top:8px; }
+      .wb-activity-meta { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px;
+        margin:0 0 8px; font-size:12px; }
+      .wb-activity-meta dt { color:var(--wb-ink-faint); }
+      .wb-activity-meta dd { margin:0; overflow-wrap:anywhere; }
+      .wb-activity-json { max-height:280px; overflow:auto; }
+      /* Analytics: stat tiles, two series-coded trend charts, role table.
+         The two series steps come from a validated categorical pair (blue,
+         orange); dark mode re-steps them for the dark surface instead of
+         flipping the light values. Text always wears the ink tokens. */
+      .wb-analytics-page { display:flex; flex-direction:column; gap:14px;
+        --wb-viz-1:light-dark(#257de0,#338ced); --wb-viz-2:light-dark(#f47230,#e76624); }
+      .wb-analytics-head { display:flex; align-items:flex-start; justify-content:space-between;
+        gap:12px; flex-wrap:wrap; }
+      .wb-analytics-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      .wb-analytics-range { display:inline-flex; gap:4px; flex-wrap:wrap; }
+      .wb-analytics-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+      .wb-analytics-tile { border:0.5px solid var(--wb-line); border-radius:var(--wb-radius);
+        background:var(--wb-surface); padding:12px 14px; display:flex; flex-direction:column; gap:2px;
+        min-width:0; }
+      .wb-analytics-tile-label { font-size:12px; color:var(--wb-ink-soft); }
+      .wb-analytics-tile-value { font-size:22px; font-weight:600; line-height:30px; color:var(--wb-ink); }
+      .wb-analytics-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+      .wb-analytics-card { display:flex; flex-direction:column; gap:10px; }
+      .wb-analytics-card-head { display:flex; align-items:flex-start; justify-content:space-between;
+        gap:8px; flex-wrap:wrap; }
+      .wb-analytics-card-title { margin:0; font-size:14px; font-weight:600; color:var(--wb-ink); }
+      .wb-analytics-legend { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12px;
+        color:var(--wb-ink-soft); }
+      .wb-analytics-legend-item { display:inline-flex; align-items:center; gap:5px; }
+      .wb-analytics-swatch { display:inline-block; width:10px; height:10px; border-radius:2px; flex:none; }
+      .wb-analytics-swatch-1, .wb-analytics-stroke-1 { background:var(--wb-viz-1); }
+      .wb-analytics-swatch-2, .wb-analytics-stroke-2 { background:var(--wb-viz-2); }
+      .wb-analytics-plot { position:relative; width:100%; }
+      .wb-analytics-svg { display:block; width:100%; height:auto; overflow:visible; }
+      .wb-analytics-grid { stroke:var(--wb-line); stroke-width:1; }
+      .wb-analytics-tick { fill:var(--wb-ink-faint); font-size:10px; font-variant-numeric:tabular-nums; }
+      .wb-analytics-crosshair { stroke:var(--wb-line-strong); stroke-width:1; }
+      .wb-analytics-line { stroke:var(--wb-viz-1); }
+      .wb-analytics-line.wb-analytics-2 { stroke:var(--wb-viz-2); }
+      .wb-analytics-dot { stroke:var(--wb-surface); stroke-width:2; }
+      .wb-analytics-fill-1 { fill:var(--wb-viz-1); }
+      .wb-analytics-fill-2 { fill:var(--wb-viz-2); }
+      .wb-analytics-tooltip { position:absolute; top:4px; transform:translateX(-50%); z-index:2;
+        background:var(--wb-surface); border:0.5px solid var(--wb-line-strong); border-radius:var(--wb-radius-sm);
+        padding:6px 8px; font-size:12px; display:flex; flex-direction:column; gap:2px;
+        pointer-events:none; box-shadow:0 2px 8px rgba(0,0,0,.08); min-width:110px; }
+      .wb-analytics-tooltip-date { color:var(--wb-ink-soft); font-variant-numeric:tabular-nums; margin-bottom:2px; }
+      .wb-analytics-tooltip-row { display:flex; align-items:center; gap:5px; }
+      .wb-analytics-tooltip-row strong { margin-left:auto; font-variant-numeric:tabular-nums; }
+      .wb-analytics-empty { padding:24px 0; text-align:center; }
+      .wb-analytics-table-details summary { cursor:pointer; color:var(--wb-ink-soft); }
+      .wb-analytics-table-wrap { overflow-x:auto; margin-top:8px; }
+      .wb-analytics-table { width:100%; border-collapse:collapse; font-size:12px; }
+      .wb-analytics-table th, .wb-analytics-table td { text-align:left; padding:5px 8px;
+        border-bottom:0.5px solid var(--wb-line); white-space:nowrap; }
+      .wb-analytics-table th { color:var(--wb-ink-soft); font-weight:500; }
+      .wb-analytics-table td:nth-child(n+2), .wb-analytics-table th:nth-child(n+2) {
+        text-align:right; font-variant-numeric:tabular-nums; }
+      .wb-analytics-roles { display:flex; flex-direction:column; gap:6px; }
       @media (hover:none) and (pointer:coarse) {
         .wb-btn, .wb-link, .wb-seg { min-height:40px; }
         .wb-input, .wb-select { min-height:40px; font-size:16px; }

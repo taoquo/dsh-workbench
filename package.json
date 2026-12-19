@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbench",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "description": "DSH Workbench: task-centric agent operating workbench for DeepSeek Harness",
   "type": "module",
@@ -48,7 +48,10 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "build:client": "node scripts/build-client.mjs",
-    "check:client": "node scripts/build-client.mjs --check"
+    "check:client": "node scripts/build-client.mjs --check",
+    "lint": "node scripts/lint.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "check": "npm run lint && npm run typecheck"
   },
   "dsh": {
     "bundle": {

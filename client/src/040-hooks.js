@@ -3,7 +3,7 @@
     // Primary navigation follows the product IA: Focus / Work / Projects /
     // Team / Library. Settings stays a tab for keyboard reachability but is
     // rendered apart from the working entries.
-    const TAB_KEYS = ['focus', 'work', 'projects', 'team', 'library', 'settings']
+    const TAB_KEYS = ['focus', 'work', 'projects', 'team', 'library', 'activity', 'analytics', 'settings']
     const TAB_PANEL_ID = 'wb-tabpanel'
     // The team page's role record: the cards point at it with aria-controls,
     // and its heading is the focus target when the record opens.

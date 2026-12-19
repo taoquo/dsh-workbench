@@ -16,13 +16,15 @@
 | 0 | 基线校准与证据重拍 | 已完成 | 编号截图 + 五视口矩阵 + 深色，见 `~/.dsh/workbench/evidence/ux/INDEX.md` |
 | 1 | 数据与领域基座 | 已完成 | 产物正文落盘、`sort_order`、Plan Revision、通知已读 / Snooze、项目知识 / 决策 |
 | 2 | New Work：Intent → Brief → Plan Review | 部分 | 两段式 Composer 与确定性 Plan Preview 已上线；AI 生成 Brief 未做（无 Planner） |
-| 3 | Board 深度 | 已完成 | 同列排序持久化、分组、密度、已保存视图、批量；拖到 Agent 泳道未做（无分配命令） |
+| 3 | Board 深度 | 已完成 | 同列排序持久化、分组（项目/优先级/Agent）、密度、已保存视图、批量；拖到 Agent 泳道（`reassign-workstream`）与项目泳道（`update-work-item` + 确认）已在 0.2.8 上线 |
 | 4 | Work Room：Timeline-first | 已完成 | 当前阶段、里程碑、可读事件、交付物、证据、计划版本 |
 | 5 | Deliverables / Evidence / Plan Map | 已完成 | 报告可读、接受 / 请求修改；Plan Map 画布、连线、循环与重复拒绝 |
 | 6 | Projects 深度 | 已完成 | 知识 / 决策 / Brief 与团队上下文 / 交付物 / 项目内新建 |
 | 7 | Team 与 Library 深度 | 部分 | 角色详情、Skill 详情、Principles 已上线；模型 / Provider 配置如实显示「未配置」 |
 | 8 | 全局交互收尾 | 部分 | 通知中心、主题切换、响应式已上线；N / `/` 快捷键未做 |
 | 9 | 全量 QA 与发布候选 | 部分 | 82/82 测试、五视口与深色验收；富媒体预览与真实上传仍未覆盖 |
+
+> **0.2.8 更新（2026-12-17）：** 上表是 2026-11-19 的复核快照；之后的版本补齐了连接器来源、PDF/Office 预览与版本对比、Board Agent/项目泳道、全局 Activity Explorer 与 Inspector、基础 Analytics 以及 lint/typecheck 脚本。当前状态以 README 与 [RELEASE.md](RELEASE.md) 为准。
 
 **验证口径：** `node --check client.js`；`node --test tests/*.test.js`（82 通过）；
 ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhandledrejection`。
@@ -102,8 +104,8 @@ ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhand
 
 | 要求 | 现状 | 处理 |
 |---|---|---|
-| Activity Explorer（跨任务事件检索、Trace 过滤） | ✗ | P2；建议在本计划 Phase 8 做一个"全局最近活动"面板，不承诺完整 Trace 检索 |
-| Analytics（成本、周期、质量趋势） | ✗ | P2；本计划不做 |
+| Activity Explorer（跨任务事件检索、Trace 过滤） | ✅ 基础版（0.2.8） | 「活动」页签：全局活动流、按类型/任务/运行/关键词筛选、游标分页、任务跳转与高级检查（原始 payload）；不承诺完整 Trace 检索 |
+| Analytics（成本、周期、质量趋势） | ✅ 基础版（0.2.8） | 「分析」页签：7/14/30 天的任务、运行与角色趋势，KPI 卡片、趋势图与数据表、角色表；没有成本/Token 统计（存储不记录计费），自定义区间留作后续 |
 | Automations（定时、事件触发） | ✗ | P2；本计划不做 |
 | 文档第 15 节"不做"清单 | 已遵守 | 没有头像墙、没有聊天群、没有默认 DAG 编辑器、没有把 Tool Call 变成 WorkItem |
 
@@ -228,9 +230,9 @@ ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhand
 **目标：** 让 Board 成为日常管理界面，而不是只读看板。
 
 - 同列拖拽排序 → `reorder-work`（CAS + 服务端确认 + 失败回滚）；键盘 `Alt+↑/↓` 排序。
-- 泳道：Project / Priority / Role，默认 none；密度 Comfortable / Compact。
+- 泳道：Project / Priority / Agent，默认 none；密度 Comfortable / Compact。
 - 筛选补 Assignee；保存视图（Saved Views，存储方案见 D4）；多选仅低风险属性（priority / project），禁止批量绕过审批。
-- 拖到角色泳道 → `reassign-workstream`（创建新 Assignment Attempt，记录 Revision）；拖到 Project → `update-work-item` 的 `projectId` + 确认。
+- 拖到角色泳道 → `reassign-workstream`（记录后续 Assignment Attempt 的角色，记录 Revision / 事件；不中断正在运行的分配）；拖到 Project → `update-work-item` 的 `projectId` + 确认。两者均可一步 Undo。
 - 卡片补依赖提示、交付物数量、负责人；Undo 扩展到排序与项目迁移。
 
 **DoD：** 拖动只改变允许的字段，依赖不变；非法转换有解释；刷新后顺序保持；键盘可完成排序；每类操作有事件审计。
@@ -254,7 +256,7 @@ ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhand
 
 **目标：** 把"成果"变成可检查的东西。
 
-- 产物预览：Markdown（安全渲染）、图片、JSON、纯文本 / Diff；PDF 用浏览器原生预览；DOCX/PPTX/XLSX 先给"下载 / 外部打开"并明确标注（是否引入转换见 D5）。
+- 产物预览：Markdown（安全渲染）、图片、JSON、纯文本 / Diff；PDF 用浏览器原生预览；DOCX/PPTX/XLSX 由无依赖解析器提取段落/幻灯片文字/单元格（0.2.8），不做版式级还原。
 - 多产物切换、版本列表与版本对比（文本 diff；二进制给元数据差异）。
 - Evidence Panel：来源、引用、测试、截图、基准；来自 `verification_run` 与产物关联。
 - Accept / Request Changes：`accept-deliverable` 记录接受的产物版本与验收项；`request-changes` 生成修改要求并回到 `in_progress`；完成门禁仍要求必要验收项全部验证。

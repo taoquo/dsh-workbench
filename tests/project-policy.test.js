@@ -172,7 +172,7 @@ test('a stage runs under the narrowed policy and its grant records the exact sna
 
     const started = capturing.starts.find((entry) => entry.workItem.id === item.id)
     assert.ok(started, 'the stage started')
-    assert.equal(started.context.network, true)
+    assert.equal(started.context.network, 'web-read')
     assert.deepEqual(started.context.tools, ['read', 'web_search'])
     assert.ok(started.context.readRoots.includes(allowed))
     assert.ok(!started.context.readRoots.includes(other), 'a read root outside the project policy is dropped')
@@ -207,7 +207,7 @@ test('a stage runs under the narrowed policy and its grant records the exact sna
     assert.notEqual(nextGrants[0].policyVersion, grants[0].policyVersion)
     assert.equal(nextGrants[0].policy.network, 'none')
     const nextStart = capturing.starts.find((entry) => entry.workItem.id === next.id)
-    assert.equal(nextStart.context.network, false)
+    assert.equal(nextStart.context.network, 'none')
 
     // Clearing the tool list returns the project to the workspace's tools.
     service.updateProjectPolicy({ id: project.id, policy: { tools: null } }, 'human:local')

@@ -290,6 +290,7 @@ export function createWorkbenchService({
     repo,
     artifactStore: artifacts,
     listAttachments: ctx.listAttachments,
+    listSources: ctx.listSources,
     definitions,
     // `status` never refuses; the other three go through `select`, so a run
     // never starts on an adapter the deployment did not configure.

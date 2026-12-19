@@ -667,6 +667,36 @@ const MIGRATIONS = [
       ALTER TABLE execution_grant ADD COLUMN policy_json TEXT NOT NULL DEFAULT '{}';
     `,
   },
+  {
+    version: 17,
+    name: 'task sources (connectors)',
+    // External places a task was pointed at: a web page, a feed or a git
+    // repository. The address and note travel in the stage brief; the
+    // workbench never fetches them on the user's behalf.
+    sql: `
+      CREATE TABLE IF NOT EXISTS task_source (
+        id           TEXT PRIMARY KEY,
+        work_item_id TEXT NOT NULL REFERENCES work_item(id) ON DELETE CASCADE,
+        connector    TEXT NOT NULL,
+        title        TEXT NOT NULL,
+        uri          TEXT NOT NULL,
+        note         TEXT NOT NULL DEFAULT '',
+        created_by   TEXT,
+        created_at   TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_source_item ON task_source(work_item_id, created_at);
+    `,
+  },
+  {
+    version: 18,
+    name: 'work item preferred agent profile',
+    // Dragging a card onto an Agent lane records the role its next stage
+    // assignments should run as. Null keeps the workflow's own per-stage
+    // profiles.
+    sql: `
+      ALTER TABLE work_item ADD COLUMN agent_profile TEXT;
+    `,
+  },
 ]
 
 /**

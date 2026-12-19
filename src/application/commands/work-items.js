@@ -635,6 +635,39 @@ export function createWorkItemCommands(ctx) {
     }),
 
     /**
+     * Pick the role this task's next assignment attempts run as: the board's
+     * Agent swimlanes write here. The choice is recorded on the task, so a
+     * later resume, retry or recovery creates its replacement attempt with the
+     * same profile; null hands the stage back to the workflow's own profile.
+     */
+    reassignWorkstream: command({ tx: true, cas: 'id' }, (input = {}, actor, { item, event }) => {
+      if (item.status === 'archived' || item.status === 'canceled') {
+        conflict('a closed task cannot be reassigned', { status: item.status })
+      }
+      const raw = input.agentProfile
+      const target = raw === null || raw === undefined || raw === '' ? null : requireString(raw, 'agentProfile', { max: 80 })
+      if (target !== null) {
+        const profiles = new Set(
+          (definitions ?? []).flatMap((entry) => (entry.manifest?.stages ?? []).map((stage) => stage.agentProfile))
+            .filter((profile) => typeof profile === 'string' && profile !== ''),
+        )
+        if (!profiles.has(target)) {
+          validation(`unknown agent profile: ${target}`, { field: 'agentProfile', allowed: [...profiles].sort() })
+        }
+      }
+      const previous = item.agentProfile ?? null
+      if (previous === target) return item
+      const saved = saveItem(item, { agentProfile: target })
+      event('work_item.reassigned', {
+        fromProfile: previous,
+        toProfile: target,
+        previousRevision: item.revision,
+        revision: saved.revision,
+      }, { actor: actorOf(actor) })
+      return saved
+    }),
+
+    /**
      * What a status change would do, before it happens. The room can show the
      * gate, the side effects and the warnings in the confirm step instead of
      * letting a person discover them afterwards.

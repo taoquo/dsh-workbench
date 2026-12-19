@@ -394,6 +394,11 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         if (id === null) throw new WorkbenchError('VALIDATION', 'id query parameter is required')
         return service.artifactContent({ id })
       }
+      case '/queries/artifact-versions': {
+        const id = search.get('id')
+        if (id === null) throw new WorkbenchError('VALIDATION', 'id query parameter is required')
+        return service.getArtifactVersions({ id })
+      }
       case '/queries/commands': {
         const id = search.get('id')
         if (id === null) throw new WorkbenchError('VALIDATION', 'id query parameter is required')
@@ -456,6 +461,21 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
           limit: limit === null ? undefined : limit,
         })
       }
+      case '/queries/analytics': {
+        const days = search.get('days')
+        return service.analytics({ days: days === null ? undefined : days })
+      }
+      case '/queries/activity-global': {
+        const limit = search.get('limit')
+        return service.listGlobalActivity({
+          runId: search.get('runId') ?? undefined,
+          workItemId: search.get('workItemId') ?? undefined,
+          kind: search.get('kind') ?? undefined,
+          q: search.get('q') ?? undefined,
+          after: search.get('after') ?? undefined,
+          limit: limit === null ? undefined : limit,
+        })
+      }
       case '/queries/approvals':
         return service.listApprovals(search.get('status') ?? 'pending', search.get('limit') ?? undefined)
       case '/queries/verifications': {
@@ -510,6 +530,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return (service.createWorkItemDrafting ?? service.createWorkItem).call(service, body, actor)
       case '/commands/update-work-item':
         return service.updateWorkItem(body, actor)
+      case '/commands/reassign-workstream':
+        return service.reassignWorkstream(body, actor)
       case '/commands/transition':
         return service.transition(body, actor)
       case '/commands/reopen-work-item':
@@ -561,11 +583,15 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
       case '/commands/save-artifact-to-project':
         return service.saveArtifactToProject(body, actor)
 
-      // Attachments
+      // Attachments and connector sources
       case '/commands/attach-file':
         return service.attachFile(body, actor)
       case '/commands/remove-attachment':
         return service.removeAttachment(body, actor)
+      case '/commands/add-task-source':
+        return service.addTaskSource(body, actor)
+      case '/commands/remove-task-source':
+        return service.removeTaskSource(body, actor)
 
       // Notifications and views
       case '/commands/notification-read':

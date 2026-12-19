@@ -55,6 +55,10 @@ export const SOURCES = [
   // The five room tabs, then the room that chooses between them.
   '085-rooms.js',
   '086-task-detail.js',
+  // Cross-task activity explorer.
+  '088-activity.js',
+  // Analytics overview: trend charts and role execution table.
+  '089-analytics.js',
   // Deliverable reading: markdown, the diff, and the review dialogs.
   '090-markdown.js',
   '092-diff.js',

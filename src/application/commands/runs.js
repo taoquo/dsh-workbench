@@ -105,7 +105,9 @@ export function createRunCommands(ctx) {
       ...(existsSync(attachmentDirForItem) ? [attachmentDirForItem] : []),
     ])]
     const shared = {
-      network: effective.network !== 'none',
+      // The policy level travels unchanged: the stage resolver distinguishes
+      // read-only retrieval (`web-read`) from remote actions (`web-full`).
+      network: effective.network,
       tools: effective.tools,
       maxAutonomy: effective.maxAutonomy,
       offLimits: storeDirs,

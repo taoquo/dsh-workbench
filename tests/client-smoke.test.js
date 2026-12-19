@@ -226,3 +226,145 @@ test('a task created in the dialog is a real draft on the server, and the room o
     await app.close()
   }
 })
+
+test('the activity explorer inspects raw entries and analytics renders live trends', async () => {
+  const app = await boot()
+  try {
+    makeTask(app.wb.service, { title: 'Smoke: analytics subject' })
+    const ran = app.wb.service.createWorkItem({
+      title: 'Smoke: research run',
+      objective: 'Produce a short research report for the analytics tab.',
+      acceptanceCriteria: ['report exists'],
+      type: 'research',
+      status: 'ready',
+    })
+    app.wb.service.transition({ id: ran.id, to: 'queued', expectedRevision: ran.revision }, 'human:local')
+    for (let i = 0; i < 30; i += 1) {
+      const summary = app.wb.service.dispatch({ limit: 25 })
+      if (summary.claimed === 0) break
+    }
+    let tree = await app.settle()
+    assert.ok(findByTestId(tree, 'tab-activity'))
+    assert.ok(findByTestId(tree, 'tab-analytics'))
+
+    app.click(findByTestId(tree, 'tab-activity'))
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'activity-page'))
+    assert.equal(findByTestId(tree, 'activity-error'), null)
+    assert.ok(findByTestId(tree, 'activity-list'))
+    assert.ok(app.net.calls.some((url) => url.includes('/queries/activity-global')))
+
+    const inspect = findAll(tree, 'button')
+      .find((node) => String(node.props['data-testid'] ?? '').startsWith('activity-inspect-'))
+    assert.ok(inspect, 'each entry can open its inspector')
+    app.click(inspect)
+    tree = await app.settle()
+    const inspector = findAll(tree, 'div')
+      .find((node) => String(node.props['data-testid'] ?? '').startsWith('activity-inspector-'))
+    assert.ok(inspector, 'the advanced inspector opens beside the readable line')
+    assert.ok(findAll(inspector, 'pre').length === 1, 'the raw payload is shown as JSON')
+    assert.ok(textOf(inspector).length > 0)
+
+    findByTestId(tree, 'activity-kind').props.onChange({ target: { value: 'system' } })
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'activity-error'), null)
+    assert.ok(findByTestId(tree, 'activity-list'))
+
+    app.click(findByTestId(tree, 'tab-analytics'))
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'analytics-page'))
+    assert.equal(findByTestId(tree, 'analytics-error'), null)
+    assert.ok(findByTestId(tree, 'analytics-tiles'))
+    for (const key of ['open', 'completed', 'cycle', 'runs', 'assignments']) {
+      assert.ok(findByTestId(tree, `analytics-tile-${key}`), `tile ${key}`)
+    }
+    const tasksCard = findByTestId(tree, 'analytics-card-tasks')
+    assert.ok(tasksCard)
+    assert.ok(findAll(tasksCard, 'svg').length === 1, 'the task trend draws a line chart')
+    assert.ok(findByTestId(tree, 'analytics-card-runs'))
+    assert.ok(findByTestId(tree, 'analytics-table-tasks'))
+    assert.ok(findByTestId(tree, 'analytics-roles'))
+    assert.ok(app.net.calls.some((url) => url.includes('/queries/analytics')))
+
+    app.click(findByTestId(tree, 'analytics-range-7'))
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'analytics-range-7').props['aria-pressed'], 'true')
+    assert.ok(app.net.calls.some((url) => /\/queries\/analytics\?days=7/.test(String(url))))
+    assert.equal(findByTestId(tree, 'analytics-error'), null)
+  } finally {
+    await app.close()
+  }
+})
+
+test('the board moves cards between project and agent lanes with confirm and undo', async () => {
+  const app = await boot()
+  try {
+    const project = app.wb.service.createProject({ title: 'Smoke lane project' })
+    const task = makeTask(app.wb.service, { title: 'Smoke: lane card' })
+    let tree = await app.settle()
+    app.click(findByTestId(tree, 'tab-work'))
+    tree = await app.settle()
+
+    app.click(findByTestId(tree, 'board-view-options-toggle'))
+    tree = await app.settle()
+    findByTestId(tree, 'board-group').props.onChange({ target: { value: 'project' } })
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, `board-lane-head-project-${project.id}`), 'an empty project still has a lane')
+
+    const card = findAll(tree, '.wb-board-card')
+      .find((node) => findByTestId(node, `board-${task.id}`) !== null)
+    assert.ok(card)
+    assert.equal(card.props.draggable, true)
+    const dragData = new Map()
+    const dataTransfer = {
+      setData: (type, value) => dragData.set(type, value),
+      getData: (type) => dragData.get(type) ?? '',
+      effectAllowed: '', dropEffect: '',
+    }
+    card.props.onDragStart({ dataTransfer, preventDefault() {} })
+    tree = await app.settle()
+    const projectHead = findByTestId(tree, `board-lane-head-project-${project.id}`)
+    assert.equal(typeof projectHead.props.onDrop, 'function')
+    projectHead.props.onDrop({ preventDefault() {}, stopPropagation() {}, dataTransfer })
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'board-confirm'), 'a project move asks first')
+    app.click(findByTestId(tree, 'board-confirm-ok'))
+    tree = await app.settle()
+    assert.equal(app.wb.service.getWorkItem(task.id).workItem.projectId, project.id)
+    assert.ok(findByTestId(tree, 'board-undo'))
+    app.click(findByTestId(tree, 'board-undo'))
+    tree = await app.settle()
+    assert.notEqual(app.wb.service.getWorkItem(task.id).workItem.projectId, project.id)
+
+    if (findByTestId(tree, 'board-group') === null) {
+      app.click(findByTestId(tree, 'board-view-options-toggle'))
+      tree = await app.settle()
+    }
+    findByTestId(tree, 'board-group').props.onChange({ target: { value: 'agent' } })
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'board-lane-head-agent-analyst'), 'an empty role lane is a drop target')
+    assert.ok(findByTestId(tree, 'board-lane-head-agent-none'), 'unassigned cards have a lane')
+
+    const agentCard = findAll(tree, '.wb-board-card')
+      .find((node) => findByTestId(node, `board-${task.id}`) !== null)
+    const agentData = new Map()
+    const agentTransfer = {
+      setData: (type, value) => agentData.set(type, value),
+      getData: (type) => agentData.get(type) ?? '',
+      effectAllowed: '', dropEffect: '',
+    }
+    agentCard.props.onDragStart({ dataTransfer: agentTransfer, preventDefault() {} })
+    tree = await app.settle()
+    findByTestId(tree, 'board-lane-head-agent-analyst')
+      .props.onDrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: agentTransfer })
+    tree = await app.settle()
+    assert.equal(app.wb.service.getWorkItem(task.id).workItem.agentProfile, 'analyst')
+    assert.ok(findByTestId(tree, `board-agent-${task.id}`), 'the card shows its assigned role')
+    app.click(findByTestId(tree, 'board-undo'))
+    tree = await app.settle()
+    assert.equal(app.wb.service.getWorkItem(task.id).workItem.agentProfile, null)
+    assert.equal(findByTestId(tree, `board-agent-${task.id}`), null)
+  } finally {
+    await app.close()
+  }
+})

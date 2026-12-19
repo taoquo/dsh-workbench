@@ -139,10 +139,11 @@ function contentKey(event) {
  * @param {object} [options.agent] - the host agent; its `ctx` is where the feed is subscribed
  * @param {object} [options.session] - the session to read; defaults to `agent.session`
  * @param {(entries: object[]) => void} options.onEntries - receives batches, in session order
+ * @param {() => void} [options.onToolCall] - called once for each tool/call event seen
  * @param {number} [options.intervalMs] - fallback poll interval
  * @returns {{ drain: () => void, stop: () => void, mode: 'subscribe' | 'poll' }}
  */
-export function createSessionTap({ agent, session, onEntries, intervalMs = 300, batchSize = 25 }) {
+export function createSessionTap({ agent, session, onEntries, onToolCall = null, intervalMs = 300, batchSize = 25 }) {
   const target = session ?? agent?.session
   const state = { calls: new Map() }
   const seen = new Set()
@@ -215,6 +216,13 @@ export function createSessionTap({ agent, session, onEntries, intervalMs = 300, 
     } else {
       const key = contentKey(event)
       if (key !== null && matchedByOther(key, fromFeed)) return
+    }
+    if (event.type === 'tool/call' && typeof onToolCall === 'function') {
+      try {
+        onToolCall(event)
+      } catch {
+        // A budget listener must not break the session feed.
+      }
     }
     push(normalizeSessionEvent(event, state))
   }

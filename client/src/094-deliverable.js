@@ -38,6 +38,141 @@
       return /\/report\.json$/.test(artifact.uri) ? `${t('deliverableReportTitle')} · ${task}` : task
     }
 
+    /** A line view of an Office or text artifact, or null for binary formats. */
+    function comparableArtifactText(data) {
+      if (data === null || data === undefined || data.available !== true) return null
+      if (data.encoding === 'utf8' && typeof data.content === 'string') return data.content
+      const preview = data.preview
+      if (preview?.kind === 'office') {
+        if (preview.format === 'docx') {
+          return (preview.paragraphs ?? []).map((paragraph) => (
+            paragraph.heading ? `${'#'.repeat(paragraph.heading)} ${paragraph.text}` : paragraph.text
+          )).join('\n')
+        }
+        if (preview.format === 'pptx') {
+          return (preview.slides ?? []).map((slide) => (
+            `--- ${slide.number} ---\n${(slide.paragraphs ?? []).join('\n')}`
+          )).join('\n\n')
+        }
+        if (preview.format === 'xlsx') {
+          return (preview.sheets ?? []).map((sheet) => (
+            `--- ${sheet.name} ---\n${(sheet.rows ?? []).map((row) => row.join('\t')).join('\n')}`
+          )).join('\n\n')
+        }
+      }
+      return null
+    }
+
+    /**
+     * A line diff of two versions. Long documents keep the common prefix and
+     * suffix and mark the changed middle as one block instead of building an
+     * O(n*m) table that would freeze the dialog.
+     */
+    function diffArtifactLines(oldText, newText) {
+      const a = String(oldText ?? '').replace(/\r\n/g, '\n').split('\n')
+      const b = String(newText ?? '').replace(/\r\n/g, '\n').split('\n')
+      let start = 0
+      while (start < a.length && start < b.length && a[start] === b[start]) start += 1
+      let endA = a.length
+      let endB = b.length
+      while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA -= 1; endB -= 1 }
+      const result = []
+      for (let i = 0; i < start; i += 1) result.push({ type: 'same', text: a[i] })
+      const midA = a.slice(start, endA)
+      const midB = b.slice(start, endB)
+      if (midA.length * midB.length > 4_000_000) {
+        for (const line of midA) result.push({ type: 'del', text: line })
+        for (const line of midB) result.push({ type: 'add', text: line })
+      } else if (midA.length > 0 || midB.length > 0) {
+        const rows = midA.length + 1
+        const cols = midB.length + 1
+        const table = new Int32Array(rows * cols)
+        for (let i = midA.length - 1; i >= 0; i -= 1) {
+          for (let j = midB.length - 1; j >= 0; j -= 1) {
+            table[i * cols + j] = midA[i] === midB[j]
+              ? table[(i + 1) * cols + (j + 1)] + 1
+              : Math.max(table[(i + 1) * cols + j], table[i * cols + (j + 1)])
+          }
+        }
+        let i = 0
+        let j = 0
+        while (i < midA.length && j < midB.length) {
+          if (midA[i] === midB[j]) { result.push({ type: 'same', text: midA[i] }); i += 1; j += 1 }
+          else if (table[(i + 1) * cols + j] >= table[i * cols + (j + 1)]) {
+            result.push({ type: 'del', text: midA[i] }); i += 1
+          } else { result.push({ type: 'add', text: midB[j] }); j += 1 }
+        }
+        while (i < midA.length) { result.push({ type: 'del', text: midA[i] }); i += 1 }
+        while (j < midB.length) { result.push({ type: 'add', text: midB[j] }); j += 1 }
+      }
+      for (let i = endA; i < a.length; i += 1) result.push({ type: 'same', text: a[i] })
+      return result
+    }
+
+    function OfficePreview({ preview, t }) {
+      if (preview.tooLarge === true) {
+        return h('p', { className: 'wb-muted', 'data-testid': 'office-too-large' },
+          t('deliverableOfficeTooLarge'))
+      }
+      if (preview.unreadable === true) {
+        return h('p', { className: 'wb-muted', 'data-testid': 'office-unreadable' },
+          t('deliverableOfficeUnreadable'))
+      }
+      let content = null
+      if (preview.format === 'docx') {
+        const paragraphs = preview.paragraphs ?? []
+        content = paragraphs.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted' }, t('deliverableOfficeEmpty'))
+          : h('div', { key: 'doc', className: 'wb-office-doc' }, paragraphs.map((paragraph, index) => h(
+            paragraph.heading ? `h${Math.min(6, paragraph.heading + 1)}` : 'p',
+            {
+              key: index,
+              className: paragraph.heading
+                ? `wb-office-heading wb-office-h${paragraph.heading}`
+                : 'wb-office-para',
+            },
+            paragraph.text,
+          )))
+      } else if (preview.format === 'pptx') {
+        const slides = preview.slides ?? []
+        content = slides.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted' }, t('deliverableOfficeEmpty'))
+          : h('div', { key: 'slides', className: 'wb-office-slides' }, slides.map((slide) => h('section', {
+            key: slide.number, className: 'wb-office-slide', 'data-testid': `office-slide-${slide.number}`,
+          }, [
+            h('h4', { key: 'title', className: 'wb-office-slide-title' },
+              fmt(t('deliverableOfficeSlide'), { n: String(slide.number) })),
+            (slide.paragraphs ?? []).map((paragraph, index) => h('p', {
+              key: index, className: 'wb-office-para',
+            }, paragraph)),
+          ])))
+      } else if (preview.format === 'xlsx') {
+        const sheets = preview.sheets ?? []
+        const renderSheet = (sheet) => h('section', {
+          key: sheet.name, className: 'wb-office-sheet', 'data-testid': `office-sheet-${sheet.name}`,
+        }, [
+          h('h4', { key: 'title', className: 'wb-office-sheet-title' },
+            fmt(t('deliverableOfficeSheet'), { name: sheet.name })),
+          h('div', { key: 'scroll', className: 'wb-office-table-wrap' }, [
+            h('table', { key: 'table', className: 'wb-office-table' }, [
+              h('tbody', { key: 'body' }, (sheet.rows ?? []).map((row, rowIndex) => h('tr', {
+                key: rowIndex,
+              }, row.map((cell, cellIndex) => h('td', { key: cellIndex }, cell))))),
+            ]),
+          ]),
+        ])
+        content = sheets.length === 0
+          ? h('p', { key: 'empty', className: 'wb-muted' }, t('deliverableOfficeEmpty'))
+          : h('div', { key: 'sheets', className: 'wb-office-sheets' }, sheets.map(renderSheet))
+      }
+      return h('div', { className: 'wb-office-preview', 'data-testid': 'deliverable-office' }, [
+        content,
+        preview.truncated === true
+          ? h('p', { key: 'truncated', className: 'wb-muted wb-small' }, t('deliverableOfficeTruncated'))
+          : null,
+      ])
+    }
+
     function DeliverableDialog({
       artifact, item, origin, simulatedRuntime, t, busy, act, onAutoCompleted, onRequestChanges, onClose,
     }) {
@@ -48,6 +183,9 @@
       // read and saved, but not accepted or sent back on their own.
       const reviewable = artifact.role === 'primary'
       const [state, setState] = React.useState({ loading: true, data: null, error: null })
+      const [versions, setVersions] = React.useState([])
+      const [compareId, setCompareId] = React.useState(null)
+      const [compareState, setCompareState] = React.useState({ loading: false, data: null, error: null })
       // Markdown is shown rendered by default; the source stays one click away
       // for anyone checking exact wording or a table's raw numbers.
       const [raw, setRaw] = React.useState(false)
@@ -74,6 +212,33 @@
           .catch((cause) => { if (live) setState({ loading: false, data: null, error: cause }) })
         return () => { live = false }
       }, [artifact.id])
+
+      React.useEffect(() => {
+        let live = true
+        setVersions([])
+        setCompareId(null)
+        setCompareState({ loading: false, data: null, error: null })
+        if (typeof queries.artifactVersions !== 'function') return undefined
+        queries.artifactVersions(artifact.id)
+          .then((result) => {
+            if (live) setVersions(Array.isArray(result?.versions) ? result.versions : [])
+          })
+          .catch(() => { if (live) setVersions([]) })
+        return () => { live = false }
+      }, [artifact.id])
+
+      React.useEffect(() => {
+        if (compareId === null) {
+          setCompareState({ loading: false, data: null, error: null })
+          return undefined
+        }
+        let live = true
+        setCompareState({ loading: true, data: null, error: null })
+        queries.artifact(compareId)
+          .then((data) => { if (live) setCompareState({ loading: false, data, error: null }) })
+          .catch((error) => { if (live) setCompareState({ loading: false, data: null, error }) })
+        return () => { live = false }
+      }, [compareId])
 
       React.useEffect(() => {
         const handleKeyDown = (event) => {
@@ -130,6 +295,9 @@
         || (simulatedRuntime === true && /\/report\.json$/.test(artifact.uri))
       const isImage = artifact.mime?.startsWith('image/') === true && data?.encoding === 'base64'
       const isMarkdown = artifact.mime === 'text/markdown' || /\.md$/i.test(artifact.uri)
+      const preview = data?.preview ?? null
+      const isPdf = preview?.kind === 'pdf'
+      const isOffice = preview?.kind === 'office'
       // A run that changed files delivers its diff as the primary artifact. It
       // is reviewed as files and lines with comments on them, not as JSON.
       const diffArtifact = /\/diff\.json$/.test(artifact.uri) && artifact.mime === 'application/json'
@@ -155,6 +323,23 @@
           alt: artifact.uri.split('/').pop(),
           src: `data:${artifact.mime};base64,${data.content}`,
         })
+      } else if (isPdf) {
+        if (preview.tooLarge === true) {
+          body = h('p', { className: 'wb-muted', 'data-testid': 'deliverable-pdf-toolarge' },
+            t('deliverablePdfTooLarge'))
+        } else if (preview.unreadable === true) {
+          body = h('p', { className: 'wb-muted', 'data-testid': 'deliverable-pdf-unreadable' },
+            t('deliverablePdfUnreadable'))
+        } else {
+          body = h('iframe', {
+            className: 'wb-deliverable-pdf',
+            title: t('deliverablePdfFrame'),
+            'data-testid': 'deliverable-pdf',
+            src: `data:application/pdf;base64,${data.content}`,
+          })
+        }
+      } else if (isOffice) {
+        body = h(OfficePreview, { preview, t })
       } else if (isMarkdown) {
         // Read it as a document, not a text box: an outline rail, a reading
         // measure and a stat line are what turn 4,000 words of model output
@@ -219,6 +404,70 @@
         }, data.content)
       }
 
+      const comparableVersions = versions.filter((version) => version.id !== artifact.id)
+      const compareVersion = comparableVersions.find((version) => version.id === compareId) ?? null
+      let compareBody = null
+      if (compareId !== null) {
+        if (compareState.loading) {
+          compareBody = h('p', { key: 'compare-loading', className: 'wb-muted' },
+            t('deliverableVersionLoading'))
+        } else if (compareState.error !== null) {
+          compareBody = h('p', { key: 'compare-error', className: 'wb-error-text' },
+            errorTitle(compareState.error, t))
+        } else if (compareState.data === null || compareState.data.available !== true) {
+          compareBody = h('p', {
+            key: 'compare-unavailable', className: 'wb-muted',
+            'data-testid': 'deliverable-compare-unavailable',
+          }, t('deliverableVersionUnavailable'))
+        } else {
+          const oldText = comparableArtifactText(compareState.data)
+          const newText = comparableArtifactText(data)
+          if (oldText === null || newText === null) {
+            compareBody = h('div', {
+              key: 'compare-binary', className: 'wb-version-compare',
+              'data-testid': 'deliverable-version-compare',
+            }, h('p', null, fmt(t('deliverableVersionBinary'), {
+              old: formatBytes(compareState.data.bytes ?? compareState.data.artifact?.size ?? 0),
+              now: formatBytes(data.bytes ?? artifact.size ?? 0),
+            })))
+          } else {
+            const lines = diffArtifactLines(oldText, newText)
+            const adds = lines.filter((line) => line.type === 'add').length
+            const dels = lines.filter((line) => line.type === 'del').length
+            const shown = lines.slice(0, 1200)
+            compareBody = h('div', {
+              key: 'compare-text', className: 'wb-version-compare',
+              'data-testid': 'deliverable-version-compare',
+            }, [
+              h('p', { key: 'summary', className: 'wb-muted wb-small', 'data-testid': 'version-diff-summary' },
+                adds === 0 && dels === 0
+                  ? t('deliverableVersionSame')
+                  : fmt(t('deliverableVersionDiffSummary'), {
+                    n: String(compareVersion?.sequence ?? ''),
+                    add: String(adds),
+                    del: String(dels),
+                  })),
+              h('div', { key: 'lines', className: 'wb-version-diff', role: 'group' }, shown.map(
+                (line, index) => h('div', {
+                  key: index,
+                  className: `wb-version-line wb-version-line-${line.type}`,
+                  'data-diff-type': line.type,
+                }, [
+                  h('span', { key: 'sign', className: 'wb-version-sign', 'aria-hidden': 'true' },
+                    line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' '),
+                  h('span', { key: 'text', className: 'wb-version-text' }, line.text === '' ? ' ' : line.text),
+                ]),
+              )),
+              lines.length > shown.length
+                ? h('p', { key: 'more', className: 'wb-muted wb-small' },
+                  fmt(t('deliverableVersionMore'), { n: String(lines.length - shown.length) }))
+                : null,
+            ])
+          }
+        }
+        body = compareBody
+      }
+
       return h('div', {
         className: 'wb-modal-backdrop',
         onClick: (event) => { if (event.target === event.currentTarget) onClose() },
@@ -260,6 +509,34 @@
                 }, artifact.role === 'receipt' ? t('artifactReceipt') : t('artifactSupport')),
             artifact.reviewNote ? h('span', { key: 'note', className: 'wb-muted wb-small' },
               artifact.reviewNote) : null,
+          ]),
+          comparableVersions.length === 0 ? null : h('div', {
+            key: 'versions', className: 'wb-version-bar', 'data-testid': 'deliverable-versions',
+          }, [
+            h('label', {
+              key: 'label', className: 'wb-muted wb-small',
+              htmlFor: `wb-version-select-${artifact.id}`,
+            }, t('deliverableVersionCompare')),
+            h('select', {
+              key: 'select',
+              id: `wb-version-select-${artifact.id}`,
+              className: 'wb-select wb-version-select',
+              'data-testid': 'deliverable-version-select',
+              value: compareId ?? '',
+              onChange: (event) => setCompareId(event.target.value === '' ? null : event.target.value),
+            }, [
+              h('option', { key: 'none', value: '' }, t('deliverableVersionNone')),
+              ...comparableVersions.map((version) => h('option', {
+                key: version.id, value: version.id,
+              }, fmt(t('deliverableVersionOption'), {
+                n: String(version.sequence), time: shortTime(version.createdAt, t),
+              }))),
+            ]),
+            compareId === null ? null : h('button', {
+              key: 'exit', type: 'button', className: 'wb-btn wb-btn-small wb-btn-quiet',
+              'data-testid': 'deliverable-compare-close',
+              onClick: () => setCompareId(null),
+            }, t('deliverableVersionClose')),
           ]),
           reviewable ? null : h('p', {
             key: 'evidence-note', className: 'wb-muted wb-small',

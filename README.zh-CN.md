@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.7，1.0 之前。** 库结构（schema v16）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.8，1.0 之前。** 库结构（schema v18）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -29,7 +29,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 
 | 面 | 做什么 |
 |---|---|
-| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v16），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务、依赖（解锁条件 + 输入）、产物角色、任务挂载、工作区与项目策略、领域事件、outbox、运行/阶段、分配、带策略快照的授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
+| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v18），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务（含任务级首选执行角色）、依赖（解锁条件 + 输入）、产物角色、任务挂载、任务来源（连接器引用）、工作区与项目策略、领域事件、outbox、运行/阶段、分配、带策略快照的授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
 | 领域 | 10 状态的任务状态机、修订号 CAS、无环依赖、完成必须同时满足「必填标准已验证」**和「主交付物已接受」」、每次状态变化写一条事件 |
 | 编排 | 7 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`review`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
 | 执行 | 运行时端口有两个适配器：`dsh` 为每个阶段创建一个真实 agent，`local` 是确定性模拟器；按 profile 的模型路由（`stageModels`）、跨模型的独立审核（`reviewModel`）、阶段级扇出（2–4 个并行切片，文本合并）；每次运行一条有序活动流；阶段的工具在阶段开始时一次性确定，取自部署清单、工作区策略、清单能力、运行的隔离方式和网络开关；事务性 outbox + 调度器（带退避和启动恢复）；配置好的运行时不可用时，运行会被拒绝，而不是悄悄换到另一个适配器上执行 |
@@ -39,14 +39,17 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 自动开始 | 一段 brief 就够了：验收标准由它起草（先用模型，失败则用确定性起草器），到达 `ready` 的任务不需要手动拖动就会入队 |
 | 执行链 | 依赖边带解锁条件（`completed` / `accepted` / `artifact`）和可选的 `inputs`；排队中的任务在所有条件满足前被挂起（`dispatch_held`），满足后释放；`patch.chain` 在一次计划修订里创建子节点和边，`inputs: ["primary"]` 把上游主交付物交给下游 brief |
 | 策略与工作区 | 工作区策略（`readRoots`、`writeRoots`、`network`、`tools`、`defaultAutonomy`、`maxAutonomy`）在「设置」里配置，项目策略只能在它之内收窄；`defaultAutonomy` 是新任务的起点，`maxAutonomy` 是所有任务的上限；一个任务最多加 10 个只读挂载；运行时拿到的是解析后的 cwd、读根和网络，每个阶段授权都存下生效策略快照和它的 `policyVersion` |
+| 网络与预算 | `network` 有两个可用档位：`web-read` 只保留网络读工具，`web-full` 还允许网络动作工具，`none` 移除所有网络工具；未知的网络工具需要 `web-full`。阶段的 `maxToolCalls` 预算在回合运行中实时执行、完成时再校验一次；`maxAttempts` 约束恢复、重试与启动恢复 |
+| 任务来源 | 任务最多可挂 20 条外部引用，通过 `web`、`feed` 或 `repo` 连接器在新建任务第 2 步或 Brief 页添加；它们会去重、作为不受信任的数据进入阶段简报，插件本身从不抓取它们 |
+| 交付物与分析 | 交付物支持 Markdown、图片、Diff、文本、PDF（浏览器原生框架）和 DOCX/PPTX/XLSX（无依赖的结构化文本预览），并可在同一任务内按文件名对比版本；「分析」页签显示最近 7/14/30 天的任务、运行与角色每日趋势 |
 | 治理 | 每个阶段的执行授权、绑定到 `sha256(规范化动作)` 的审批、只能由人决定、单次使用、可过期；agent 的 `passed` 判定存为 `inconclusive`；已关闭的任务（完成、归档、取消）在重新打开前拒绝新的判定 |
 | 等待与下一步 | 每个读模型（`overview`、`listWorkItems`、`notifications`、`getWorkItem`）都推导出一个 `waiting` 答案（`kind`、带类型的 `code`、操作者、起始时间、时长、48 小时逾期）和一个由服务端给出的 `nextStep` 及其动作；任务房间显示等待标签，「焦点」里的行用同一段文字，所以列表和房间不会各说各话 |
 | HTTP API | `/workbench/api`——JSON 信封、带类型的错误、来源校验、POST 只收 JSON、请求体上限 1 MB；除 `/health` 和 `/hooks/trigger` 外，每条路由都需要宿主所有者的浏览器会话 |
-| Web 界面 | 全页的「工作台」面板和侧栏入口：焦点 / 工作 / 项目 / 团队 / 能力库 / 设置；看板、列表、计划图三种视图；任务房间有 Brief / 进展 / 交付物 / 证据 / 计划；命令面板（⌘K） |
+| Web 界面 | 全页的「工作台」面板和侧栏入口：焦点 / 工作 / 项目 / 团队 / 能力库 / 活动 / 分析 / 设置；看板（可按项目、优先级、Agent 分泳道）、列表、计划图三种视图；任务房间有 Brief / 进展 / 交付物 / 证据 / 计划；跨任务全局活动页与高级检查；命令面板（⌘K） |
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 710 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 730 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -414,11 +417,13 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `GET /queries/trigger-runs?id=` | 某个触发器的触发记录 |
 | `GET /queries/saved-views` | 保存的列表筛选 |
 | `GET /queries/artifact?id=` | 某个产物的内容 |
+| `GET /queries/artifact-versions?id=` | 同一任务内同名文件的各个版本，标出当前版本 |
 | `GET /queries/commands?id=` | 某个任务排队中和已送达的指令 |
 | `GET /queries/plans?id=&limit=` | 某个任务的计划修订 |
 | `GET /queries/settings` | 库路径、schema 版本、日志模式、外键状态、运行时适配器、工作流数量、outbox 计数 |
 | `GET /queries/workspace` | 工作区根和策略（`readRoots`、`writeRoots`、`network`、`defaultAutonomy`、`maxAutonomy`） |
 | `GET /queries/team` | 运行过的阶段 profile：在线情况、负载和 7 天活动 |
+| `GET /queries/analytics?days=` | 最近 7–90 天（默认 14）的任务、运行和角色每日趋势，按 UTC 自然日分桶 |
 | `GET /queries/workflows` | 已加载的工作流定义及其哈希 |
 | `GET /queries/playbooks` | 方法库：按流水线顺序排列的每个 playbook，以及引用它的阶段 |
 | `GET /queries/principles` | 阶段提示词所依据的原则文本 |
@@ -428,6 +433,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `GET /queries/run-workspace?runId=` | 某次运行的 worktree：状态、分支、基线提交、setup 结果 |
 | `GET /queries/review-comments?artifactId=` | 某个 diff 产物上的行级评审意见 |
 | `GET /queries/activity?runId=&limit=&after=` | 某次运行的有序活动流 |
+| `GET /queries/activity-global?runId=&workItemId=&kind=&q=&after=&limit=` | 可筛选的全库活动时间线，供活动浏览器使用 |
 | `GET /queries/approvals?status=&limit=` | 审批请求（默认 `pending`；`all` 是历史） |
 | `GET /queries/verifications?id=&limit=` | 某个任务的验证运行 |
 | `GET /queries/outbox?limit=&status=` | outbox 投递历史（`pending`/`dispatched`/`skipped`/`failed`） |
@@ -453,6 +459,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `POST /commands/record-project-decision` | 记录项目上的一个决策 |
 | `POST /commands/create-work-item` | 创建任务（draft 或 ready） |
 | `POST /commands/update-work-item` | 带 CAS 修改标题/目标/范围/标准 |
+| `POST /commands/reassign-workstream` | 选择该任务后续分配尝试使用的执行角色（`agentProfile`，传 `null` 恢复阶段自带角色） |
 | `POST /commands/transition` | 迁移状态；需要 `expectedRevision`；移到 `queued` 时排队一次运行 |
 | `POST /commands/reopen-work-item` | 重新打开一个已完成的任务 |
 | `POST /commands/reorder-work` | 在状态列内移动任务（`targetIndex`，CAS） |
@@ -472,6 +479,8 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `POST /commands/save-artifact-to-project` | 把交付物归档到所属项目下作为知识（幂等） |
 | `POST /commands/attach-file` | 给任务附加文件（`contentBase64`；这条路由的请求体上限覆盖附件） |
 | `POST /commands/remove-attachment` | 删除一个附件 |
+| `POST /commands/add-task-source` | 通过连接器（`web` / `feed` / `repo`）挂一个任务来源：`uri`，可选 `title`、`note`；会去重，最多 20 条 |
+| `POST /commands/remove-task-source` | 删除一个任务来源（`id`） |
 | `POST /commands/notification-read` | 把一条通知标为已读 |
 | `POST /commands/notification-snooze` | 把一条通知延后最多 7 天 |
 | `POST /commands/notification-restore` | 清除一条通知的已读和延后状态 |
@@ -586,9 +595,11 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 710 个测试，node --test；没有任何东西需要安装
+npm test               # 730 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
+npm run lint           # 语法、空白、词典一致性、client.js 是否过期
+npm run typecheck      # 相对导入可解析、具名导出确实存在
 ```
 
 测试覆盖：领域、HTTP、路由、运行、自动审核、自动开始、执行链（交付角色、依赖条件、链的创建、策略、
@@ -615,6 +626,13 @@ docs/                 设计、验证和运维文档
 ```
 
 ## 已知限制
+
+- 连接器来源只是引用：任务保存连接器类型、地址、标题和说明，阶段简报把内容当作不受信任的数据接收。插件本身从不抓取或同步来源；阶段能否访问由网络策略和授予的工具决定。
+- Office 预览是无转换依赖的结构化文本提取：DOCX 段落与标题、PPTX 幻灯片文字、XLSX 工作表单元格，受大小和长度上限约束，不是像素级排版。PDF 使用浏览器原生查看器（20 MB 上限）；过大或损坏的包会显示明确提示，而不是空白框。
+- 版本对比在同一任务内按文件名归组；文本和 Office 预览逐行比较，二进制版本只报告字节大小和时间。版本列表比较的是所选产物与同任务的同名版本，不跨任务。
+- 把卡片拖到 Agent 泳道会记录该任务后续分配尝试使用的角色（恢复、重试、启动恢复或新运行），不会中断正在进行的分配。拖到项目泳道会先确认再修改 `projectId`，并可一步撤销。
+- 分析是基础趋势视图：按 UTC 自然日计数、任务平均交付周期、运行成功率和角色执行结果。存储不记录提供方计费，因此没有成本或 token 统计；时间范围固定提供 7/14/30 天，没有任意日期选择器。
+- 仍不在范围内：AI 生成 Brief 或 Plan（计划预览是确定性路由器的输出）、为执行角色配置模型或提供方（界面如实显示未配置）、手机端完整管理界面。
 
 - 单个本地用户。在带 `connection` 服务的宿主上，除 `GET /health` 和 `POST /hooks/trigger` 外，
   API 只能通过所有者签名的浏览器会话访问（见

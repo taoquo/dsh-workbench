@@ -8,6 +8,8 @@
 > through `/queries/approvals?status=` — the live list is in the README. The
 > plan for the current refactor is [REFACTOR_PLAN.md](REFACTOR_PLAN.md); this
 > document is history.
+>
+> **Later updates:** grants now store a policy snapshot and content-hash version (0.2.7), project policies narrow the workspace policy (0.2.7), network `web-read` / `web-full` have distinct tool tiers and stage budgets are enforced (0.2.8). See [RELEASE.md](RELEASE.md) for the current behavior.
 
 Scope: everything still open after VS0–VS2. Written against the services that
 this profile actually exposes (probed via `/queries/services`, see

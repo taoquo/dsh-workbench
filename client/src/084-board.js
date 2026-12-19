@@ -121,6 +121,7 @@
       // one column currently accepting it (used only for the highlight).
       const [draggingId, setDraggingId] = React.useState(null)
       const [dropColumn, setDropColumn] = React.useState(null)
+      const [dropLane, setDropLane] = React.useState(null)
       // The product attention marker is orthogonal to status: the filter keeps
       // the board usable as an attention queue without inventing a column.
       // Its state is owned by the page so the list view shares it.
@@ -219,7 +220,7 @@
       const draggedItem = () => (draggingId === null
         ? null
         : (allItems.find((item) => item.id === draggingId) ?? null))
-      const endDrag = () => { setDraggingId(null); setDropColumn(null) }
+      const endDrag = () => { setDraggingId(null); setDropColumn(null); setDropLane(null) }
       const commitMove = async (item, to) => {
         setLastMove(null)
         await act(async () => {
@@ -227,7 +228,7 @@
           // not the drag, and a rejected drop leaves nothing to undo.
           const moved = await commands.transition({ id: item.id, to, expectedRevision: item.revision })
           if (moved !== null && moved !== undefined) {
-            setLastMove({ id: item.id, from: item.status, to })
+            setLastMove({ kind: 'status', id: item.id, from: item.status, to })
           }
         }, fmt(t('taskMoved'), { to: statusLabel(to, t) }))
       }
@@ -287,8 +288,12 @@
       const undoCurrent = lastMove === null
         ? null
         : (allItems.find((item) => item.id === lastMove.id) ?? null)
-      const undoable = undoCurrent !== null && lastMove !== null
-        && canMove(undoCurrent.status, lastMove.from)
+      const undoable = undoCurrent !== null && lastMove !== null && (
+        lastMove.kind === 'project'
+          ? (undoCurrent.projectId ?? null) === lastMove.to
+          : lastMove.kind === 'agent'
+            ? (undoCurrent.agentProfile ?? null) === lastMove.to
+            : canMove(undoCurrent.status, lastMove.from))
       const undoMove = async () => {
         if (!undoable || lastMove === null || undoCurrent === null) return
         const target = lastMove
@@ -297,7 +302,31 @@
           // The board does not poll, so `undoCurrent` can be older than the
           // server: a queued task may already be running. Read the live row
           // before writing and say so instead of surfacing a raw conflict.
-          const fresh = await queries.workItem(target.id)
+          const detail = await queries.workItem(target.id)
+          // /queries/work-item answers the whole task detail; the fields a
+          // move checks (status, revision, projectId, agentProfile) live on
+          // its workItem, not on the wrapper.
+          const fresh = detail?.workItem ?? null
+          if (target.kind === 'project') {
+            if (fresh === null || fresh === undefined || (fresh.projectId ?? null) !== target.to) {
+              showNotice(t('boardUndoExpired'), 4000)
+              return false
+            }
+            await commands.updateTask({
+              id: target.id, expectedRevision: fresh.revision, patch: { projectId: target.from },
+            })
+            return true
+          }
+          if (target.kind === 'agent') {
+            if (fresh === null || fresh === undefined || (fresh.agentProfile ?? null) !== target.to) {
+              showNotice(t('boardUndoExpired'), 4000)
+              return false
+            }
+            await commands.reassignWorkstream({
+              id: target.id, expectedRevision: fresh.revision, agentProfile: target.from,
+            })
+            return true
+          }
           if (fresh === null || fresh === undefined || !canMove(fresh.status, target.from)) {
             showNotice(t('boardUndoExpired'), 4000)
             return false
@@ -322,6 +351,26 @@
         try { window.localStorage.setItem('wb-board-density', density) } catch { /* private mode */ }
       }, [density])
       const [groupBy, setGroupBy] = React.useState('none')
+      // The Agent swimlanes are the roster's roles, including the empty ones:
+      // an empty role lane is a drop target, not an absence.
+      const [agentProfiles, setAgentProfiles] = React.useState([])
+      React.useEffect(() => {
+        let live = true
+        queries.workflows()
+          .then((definitions) => {
+            if (!live) return
+            const profiles = []
+            for (const definition of definitions ?? []) {
+              for (const stage of definition.stages ?? []) {
+                if (typeof stage.agentProfile === 'string' && stage.agentProfile !== ''
+                  && !profiles.includes(stage.agentProfile)) profiles.push(stage.agentProfile)
+              }
+            }
+            setAgentProfiles(profiles)
+          })
+          .catch(() => {})
+        return () => { live = false }
+      }, [])
       const [savedViews, setSavedViews] = React.useState([])
       const [activeViewId, setActiveViewId] = React.useState('')
       const [namingView, setNamingView] = React.useState(false)
@@ -434,21 +483,60 @@
       // is the group's id, not its label: two projects may share a title, and
       // keying on the title merged their lanes and handed React two children
       // with the same key.
+      const agentLane = (profile) => (profile === null || profile === undefined
+        ? { key: 'agent:none', label: t('boardUnassigned'), profile: null }
+        : { key: `agent:${profile}`, label: roleLabel(profile, t), profile })
       const laneOf = (item) => {
         if (groupBy === 'project') {
           const project = (projects ?? []).find((entry) => entry.id === item.projectId)
           return project === undefined
-            ? { key: 'project:none', label: t('projectAll') }
-            : { key: `project:${project.id}`, label: project.title }
+            ? { key: 'project:none', label: t('projectAll'), projectId: null }
+            : { key: `project:${project.id}`, label: projectTitle(project, t), projectId: project.id }
         }
         if (groupBy === 'priority') {
           return { key: `priority:${item.priority}`, label: localeRef(`priority_${item.priority}`) }
         }
+        if (groupBy === 'agent') return agentLane(item.agentProfile ?? null)
         return null
       }
       const lanes = []
       if (groupBy === 'none') {
         lanes.push({ key: 'all', label: null, items: scoped })
+      } else if (groupBy === 'agent') {
+        const profiles = [...agentProfiles]
+        for (const item of scoped) {
+          const profile = item.agentProfile ?? null
+          if (profile !== null && !profiles.includes(profile)) profiles.push(profile)
+        }
+        for (const profile of profiles) {
+          lanes.push({
+            ...agentLane(profile),
+            items: scoped.filter((item) => (item.agentProfile ?? null) === profile),
+          })
+        }
+        lanes.push({
+          ...agentLane(null),
+          items: scoped.filter((item) => (item.agentProfile ?? null) === null),
+        })
+      } else if (groupBy === 'project') {
+        // Every project is a lane even when it holds no cards: a lane is a drop
+        // target for moving work into that project.
+        for (const project of (projects ?? [])) {
+          if (projectFilter !== 'all' && project.id !== projectFilter) continue
+          lanes.push({
+            key: `project:${project.id}`, label: projectTitle(project, t),
+            projectId: project.id, items: [],
+          })
+        }
+        for (const item of scoped) {
+          const lane = laneOf(item)
+          let existing = lanes.find((entry) => entry.key === lane.key)
+          if (existing === undefined) {
+            existing = { ...lane, items: [] }
+            lanes.push(existing)
+          }
+          existing.items.push(item)
+        }
       } else {
         for (const item of scoped) {
           const lane = laneOf(item)
@@ -458,6 +546,76 @@
             lanes.push(existing)
           }
           existing.items.push(item)
+        }
+      }
+      // Lane drops: a card dropped on a project lane moves to that project
+      // (confirmed, because project membership is shared state); a card
+      // dropped on an Agent lane records the role for its next assignment.
+      const laneAccepts = (lane) => {
+        const item = draggedItem()
+        if (busy || item === null) return false
+        if (groupBy === 'project') {
+          return lane.projectId !== null && lane.projectId !== undefined && item.projectId !== lane.projectId
+        }
+        if (groupBy === 'agent') {
+          return item.status !== 'archived' && item.status !== 'canceled'
+            && (item.agentProfile ?? null) !== (lane.profile ?? null)
+        }
+        return false
+      }
+      const onLaneDragOver = (event, lane) => {
+        if (!laneAccepts(lane)) return
+        event.preventDefault()
+        const data = event.dataTransfer
+        if (data !== null && data !== undefined) data.dropEffect = 'move'
+        if (dropLane !== lane.key) setDropLane(lane.key)
+      }
+      const onLaneDragLeave = (event, lane) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return
+        if (dropLane === lane.key) setDropLane(null)
+      }
+      const commitReassign = async (item, profile) => {
+        setLastMove(null)
+        await act(async () => {
+          const saved = await commands.reassignWorkstream({
+            id: item.id, expectedRevision: item.revision, agentProfile: profile,
+          })
+          if (saved !== null && saved !== undefined) {
+            setLastMove({ kind: 'agent', id: item.id, from: item.agentProfile ?? null, to: profile })
+          }
+        }, fmt(t('boardReassigned'), {
+          profile: profile === null ? t('boardUnassigned') : roleLabel(profile, t),
+        }))
+      }
+      const commitProjectMove = async (item, projectId, projectName) => {
+        setLastMove(null)
+        await act(async () => {
+          const saved = await commands.updateTask({
+            id: item.id, expectedRevision: item.revision, patch: { projectId },
+          })
+          if (saved !== null && saved !== undefined) {
+            setLastMove({ kind: 'project', id: item.id, from: item.projectId ?? null, to: projectId })
+          }
+        }, fmt(t('boardMovedProject'), { project: projectName }))
+      }
+      const onLaneDrop = (event, lane) => {
+        if (!laneAccepts(lane)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const data = event.dataTransfer
+        const transferred = data === null || data === undefined ? '' : data.getData('text/plain')
+        const id = transferred === '' ? draggingId : transferred
+        const item = allItems.find((entry) => entry.id === id) ?? null
+        endDrag()
+        setDropIndex(null)
+        if (item === null) return
+        if (groupBy === 'project') {
+          returnFocusRef.current = document.activeElement
+          setConfirmMove({
+            kind: 'project', item, projectId: lane.projectId, projectName: lane.label,
+          })
+        } else if (groupBy === 'agent') {
+          commitReassign(item, lane.profile ?? null)
         }
       }
 
@@ -555,6 +713,7 @@
             h('option', { key: 'none', value: 'none' }, `${t('groupBy')}: ${t('groupNone')}`),
             h('option', { key: 'project', value: 'project' }, `${t('groupBy')}: ${t('groupProject')}`),
             h('option', { key: 'priority', value: 'priority' }, `${t('groupBy')}: ${t('groupPriority')}`),
+            h('option', { key: 'agent', value: 'agent' }, `${t('groupBy')}: ${t('groupAgent')}`),
           ]),
           h('select', {
             key: 'density',
@@ -732,30 +891,37 @@
             'aria-labelledby': 'board-confirm-title',
             'data-testid': 'board-confirm',
           }, [
-            h('h2', { key: 'title', id: 'board-confirm-title' }, t('destructiveTitle')),
+            h('h2', { key: 'title', id: 'board-confirm-title' },
+              confirmMove.kind === 'project' ? t('boardMoveProjectTitle') : t('destructiveTitle')),
             h('p', { key: 'body', className: 'wb-muted' }, confirmMove.kind === 'batch'
               ? fmt(t('batchDestructiveBody'), {
                 count: confirmMove.count, to: statusLabel(confirmMove.target, t),
               })
-              : fmt(t('destructiveBody'), {
-                title: confirmMove.item.title, to: statusLabel(confirmMove.to, t),
-              })),
+              : confirmMove.kind === 'project'
+                ? fmt(t('boardMoveProjectConfirm'), {
+                  title: confirmMove.item.title, project: confirmMove.projectName,
+                })
+                : fmt(t('destructiveBody'), {
+                  title: confirmMove.item.title, to: statusLabel(confirmMove.to, t),
+                })),
             h('div', { key: 'actions', className: 'wb-modal-actions' }, [
               h('button', {
                 key: 'keep', type: 'button', className: 'wb-btn',
                 'data-testid': 'board-confirm-keep', autoFocus: true,
                 onClick: () => setConfirmMove(null),
-              }, t('destructiveKeep')),
+              }, confirmMove.kind === 'project' ? t('cancel') : t('destructiveKeep')),
               h('button', {
-                key: 'ok', type: 'button', className: 'wb-btn wb-btn-danger-solid',
+                key: 'ok', type: 'button',
+                className: `wb-btn ${confirmMove.kind === 'project' ? 'wb-btn-primary' : 'wb-btn-danger-solid'}`,
                 'data-testid': 'board-confirm-ok',
                 onClick: () => {
                   const pending = confirmMove
                   setConfirmMove(null)
                   if (pending.kind === 'batch') batchRun(pending.target)
+                  else if (pending.kind === 'project') commitProjectMove(pending.item, pending.projectId, pending.projectName)
                   else commitMove(pending.item, pending.to)
                 },
-              }, t('destructiveConfirm')),
+              }, confirmMove.kind === 'project' ? t('boardMoveProjectLabel') : t('destructiveConfirm')),
             ]),
           ])),
         scoped.length === 0
@@ -777,12 +943,30 @@
           },
             lanes.map((lane) => {
               const suffix = groupBy === 'none' ? '' : `-${lane.key.replace(/[^\w-]+/g, '-')}`
+              const laneTarget = groupBy === 'project' || groupBy === 'agent'
               return h('section', {
-                key: lane.key, className: 'wb-lane', 'data-lane': lane.label ?? 'all',
+                key: lane.key,
+                className: `wb-lane${dropLane === lane.key && laneAccepts(lane) ? ' wb-lane-drop' : ''}`,
+                'data-lane': lane.label ?? 'all',
+                'data-lane-key': lane.key,
               }, [
-                lane.label === null ? null : h('h2', { key: 'label', className: 'wb-lane-title' }, lane.label),
+                lane.label === null ? null : h('div', {
+                  key: 'label-wrap',
+                  className: 'wb-lane-head',
+                  'data-testid': `board-lane-head-${lane.key.replace(/[^\w-]+/g, '-')}`,
+                  title: laneTarget ? t('boardLaneDropHint') : undefined,
+                  onDragOver: (event) => onLaneDragOver(event, lane),
+                  onDragLeave: (event) => onLaneDragLeave(event, lane),
+                  onDrop: (event) => onLaneDrop(event, lane),
+                }, h('h2', { key: 'label', className: 'wb-lane-title' }, lane.label)),
                 lane.items.length === 0
-                  ? h('p', { key: 'lane-empty', className: 'wb-muted wb-small wb-pad' }, t('boardGroupEmpty'))
+                  ? h('p', {
+                    key: 'lane-empty',
+                    className: `wb-muted wb-small wb-pad${laneTarget ? ' wb-lane-dropzone' : ''}`,
+                    onDragOver: laneTarget ? (event) => onLaneDragOver(event, lane) : undefined,
+                    onDragLeave: laneTarget ? (event) => onLaneDragLeave(event, lane) : undefined,
+                    onDrop: laneTarget ? (event) => onLaneDrop(event, lane) : undefined,
+                  }, t('boardGroupEmpty'))
                   : h('div', { key: 'board', className: 'wb-board', 'data-testid': `board${suffix}`,
                     ref: trackEdges },
                     visibleColumns.map((column) => {
@@ -864,7 +1048,9 @@
                                 className: `wb-board-card${dropIndex === index && draggingId !== item.id ? ' wb-card-drop-before' : ''}`
                                   + `${selectMode ? ' wb-board-card-select' : ''}`
                                   + `${selectMode && selected[item.id] === true ? ' wb-board-card-on' : ''}`,
-                                draggable: targets.length > 0 && !selectMode,
+                                draggable: !selectMode && (targets.length > 0
+                                  || ((groupBy === 'project' || groupBy === 'agent')
+                                    && item.status !== 'archived' && item.status !== 'canceled')),
                                 onDragStart: (event) => setDragging(event, item),
                                 onDragEnd: () => { endDrag(); setDropIndex(null) },
                                 onDragOver: (event) => {
@@ -922,6 +1108,12 @@
                                     title: `${metaParts.join(' · ')} · ${shortTime(item.updatedAt)}`,
                                   }, `${metaParts.join(' · ')} · ${elapsedAgo(item.updatedAt, t)}`),
                                   item.priority === 'normal' ? null : h(PriorityTag, { key: 'priority', priority: item.priority }),
+                                  item.agentProfile === null || item.agentProfile === undefined ? null : h('span', {
+                                    key: 'agent',
+                                    className: 'wb-agent-chip',
+                                    'data-testid': `board-agent-${item.id}`,
+                                    title: roleLabel(item.agentProfile, t),
+                                  }, roleLabel(item.agentProfile, t)),
                                   stage === null ? null : h('span', {
                                     key: 'stage', className: 'wb-board-stage',
                                     'data-testid': `board-run-${item.id}`,

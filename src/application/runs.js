@@ -72,6 +72,8 @@ export function createRunService({
   workspaceScopeGate = () => null,
   /** The task's attachments: name, media type, size and the path of their copy. */
   listAttachments = () => [],
+  /** The task's connector sources: external addresses carried in the brief. */
+  listSources = () => [],
   /** Move a blocked task to `awaiting_input`; the service owns the reason. */
   onWorkspaceScopeBlocked = () => null,
   /** Creates and removes worktrees. Null means this deployment cannot isolate a writable run. */
@@ -190,9 +192,47 @@ export function createRunService({
     return { preparing: false, stage: started?.stage.id ?? null, assignment: started?.assignment ?? null }
   }
 
+  /**
+   * The grant budget for one stage's next attempt. The grant snapshot is the
+   * authority; a missing one falls back to the same defaults the governance
+   * module writes (3 attempts, 50 tool calls).
+   */
+  function budgetForAttempt(runId, stageId) {
+    const prior = ro.listAssignmentsForRun(runId)
+      .filter((assignment) => assignment.stageId === stageId)
+      .sort((a, b) => a.attempt - b.attempt)
+    const latest = prior.at(-1) ?? null
+    const grant = latest === null ? null : (ro.listGrantsForAssignment?.(latest.id)?.[0] ?? null)
+    const maxAttempts = Number.isInteger(grant?.budget?.maxAttempts) ? grant.budget.maxAttempts : 3
+    const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : 50
+    const maxPrior = prior.reduce((highest, assignment) => Math.max(highest, Number(assignment.attempt) || 0), 0)
+    return { maxAttempts, maxToolCalls, prior, nextAttempt: maxPrior + 1 }
+  }
+
+  function assertAttemptBudget(runId, stageId, { conflictMessage = 'stage attempt budget exhausted' } = {}) {
+    const budget = budgetForAttempt(runId, stageId)
+    if (budget.nextAttempt > budget.maxAttempts) {
+      conflict(conflictMessage, {
+        reason: 'attempt_budget_exhausted',
+        stageId,
+        attempts: budget.nextAttempt - 1,
+        maxAttempts: budget.maxAttempts,
+      })
+    }
+    return budget
+  }
+
+  // The task's chosen agent profile overrides the workflow's per-stage role
+  // for the assignments it creates; null keeps the stage's own profile.
+  function effectiveStage(stage, agentProfile) {
+    if (typeof agentProfile !== 'string' || agentProfile === '' || agentProfile === stage.agentProfile) return stage
+    return { ...stage, agentProfile }
+  }
+
   function startStage({ run, definition, index, item, actor }) {
-    const stage = definition.manifest.stages[index]
-    if (stage === undefined) return null
+    const declared = definition.manifest.stages[index]
+    if (declared === undefined) return null
+    const stage = effectiveStage(declared, item.agentProfile)
     const stageRun = ro.createStageRun({
       workflowRunId: run.id,
       stageId: stage.id,
@@ -310,6 +350,18 @@ export function createRunService({
       const stageRuns = ro.listStageRuns(run.id)
       const stageRun = stageRuns.find((stage) => stage.stageId === assignment.stageId)
       if (stageRun === undefined) conflict('assignment has no stage run', { assignmentId })
+      const grant = ro.listGrantsForAssignment?.(assignment.id)?.[0] ?? null
+      const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : null
+      const usedToolCalls = Number(report?.toolCalls?.total ?? 0)
+      if (maxToolCalls !== null && usedToolCalls > maxToolCalls) {
+        // Defense in depth: a runtime that could not stop mid-turn still may
+        // not complete a stage over its grant budget.
+        return failAssignment(
+          assignmentId,
+          `tool call budget exceeded: ${usedToolCalls} calls > ${maxToolCalls} allowed`,
+          actor,
+        )
+      }
 
       const body = JSON.stringify(report ?? {}, null, 2)
       const stored = artifactStore?.write(body)
@@ -478,9 +530,10 @@ export function createRunService({
     if (run === null) return { status: 'missing_run' }
     if (run.status !== 'running') return { status: `run_${run.status}` }
     const definition = definitionFor(run.definitionId)
-    const stage = definition === null ? null : stageById(definition.manifest, assignment.stageId)
-    if (stage === null) return { status: 'missing_stage' }
+    const declaredStage = definition === null ? null : stageById(definition.manifest, assignment.stageId)
+    if (declaredStage === null) return { status: 'missing_stage' }
     const item = loadItem(assignment.workItemId)
+    const stage = effectiveStage(declaredStage, assignment.agentProfile ?? item.agentProfile)
     // A stage runs only while its task is being worked on. Any other status
     // means the task moved on without this run, and starting would write into
     // a status nobody chose.
@@ -526,18 +579,26 @@ export function createRunService({
     // workspace policy and this task's explicit mounts. A run that owns a
     // worktree works inside it; the main working tree is not in its reach.
     const context = executionContext(item, run)
+    // The stage runs under its grant's budget; the runtime enforces the tool
+    // call ceiling while the turn is live and the completion path checks it
+    // again. The grant snapshot is read here, next to the dispatch.
+    const grant = ro.listGrantsForAssignment?.(running.id)?.[0] ?? null
+    const budget = grant?.budget ?? { maxAttempts: 3, maxToolCalls: 50 }
     // Which stage this is, so an adapter can tell the last one — the only one
     // whose changes are the delivery.
     const stageIndex = ro.listStageRuns(run.id).find((entry) => entry.stageId === assignment.stageId)?.stageIndex ?? 0
     const total = definition.manifest.stages.length
     const position = { index: stageIndex, total, last: stageIndex === total - 1 }
-    const stageContext = context === null || context === undefined ? { position } : { ...context, position }
+    const stageContext = context === null || context === undefined
+      ? { position, budget }
+      : { ...context, position, budget }
     // What the person handed the task. Text is loaded here, once, so an
     // adapter never has to open the artifact store itself.
     const attachments = loadAttachments(
       listAttachments(item.id),
       (entry) => artifactStore?.read(entry.contentPath) ?? null,
     )
+    const sources = listSources(item.id)
     let sessionId = null
     try {
       const started = runtime.startAssignment({
@@ -547,6 +608,7 @@ export function createRunService({
         priorStages,
         priorWork,
         attachments,
+        sources,
         commands: pendingCommands,
         context: stageContext,
         emit: (event) => onRuntimeEvent({ ...event, assignmentId: running.id }),
@@ -591,11 +653,18 @@ export function createRunService({
             hash: entry.hash,
             chars: typeof entry.content === 'string' ? entry.content.length : 0,
           })),
+          sources: sources.map((source) => ({
+            id: source.id,
+            connector: source.connector,
+            title: source.title,
+            uri: source.uri,
+            chars: typeof source.note === 'string' ? source.note.length : 0,
+          })),
           context: {
             cwd: displayPath(context?.cwd ?? null),
             readRoots: (context?.readRoots ?? []).map(displayPath),
             offLimits: (context?.offLimits ?? []).map(displayPath),
-            network: context?.network === true,
+            network: context?.network ?? 'web-full',
             isolation: context?.isolation ?? { kind: 'none' },
             position,
           },
@@ -826,16 +895,18 @@ export function createRunService({
         const next = continueWithoutStages({ run: resumed, definition, item, actor, eventId: event.id })
         return { run: resumed, assignment: next.assignment, stage: next.stage, preparing: next.preparing }
       }
-      const stage = stageById(definition.manifest, stageRun.stageId)
-      if (stage === null) conflict('stage is not in the workflow definition', { stageId: stageRun.stageId })
+      const declared = stageById(definition.manifest, stageRun.stageId)
+      if (declared === null) conflict('stage is not in the workflow definition', { stageId: stageRun.stageId })
+      const stage = effectiveStage(declared, item.agentProfile)
       const previous = ro.listAssignmentsForRun(run.id)
-        .filter((assignment) => assignment.stageId === stage.id)
+        .filter((assignment) => assignment.stageId === declared.id)
         .at(-1)
+      assertAttemptBudget(run.id, declared.id)
       const assignment = ro.createAssignment({
         workflowRunId: run.id,
         workItemId: run.workItemId,
         agentProfile: stage.agentProfile,
-        stageId: stage.id,
+        stageId: declared.id,
         checkpoint: previous?.checkpoint ?? undefined,
       })
       ro.updateStageRun({ ...stageRun, status: 'running', assignmentId: assignment.id, endedAt: null })
@@ -908,20 +979,22 @@ export function createRunService({
           run: resumed, assignment: next.assignment, stage: next.stage, item: current, preparing: next.preparing,
         }
       }
-      const stage = stageById(definition.manifest, failedStage.stageId)
-      if (stage === null) conflict('stage is not in the workflow definition', { stageId: failedStage.stageId })
+      const declared = stageById(definition.manifest, failedStage.stageId)
+      if (declared === null) conflict('stage is not in the workflow definition', { stageId: failedStage.stageId })
       const item = loadItem(run.workItemId)
       if (!['blocked', 'awaiting_input', 'in_progress'].includes(item.status)) {
         conflict('the task is not in a state that can retry a run', { status: item.status })
       }
+      const stage = effectiveStage(declared, item.agentProfile)
       const previous = ro.listAssignmentsForRun(run.id)
-        .filter((assignment) => assignment.stageId === stage.id)
+        .filter((assignment) => assignment.stageId === declared.id)
         .at(-1)
+      assertAttemptBudget(run.id, declared.id)
       const assignment = ro.createAssignment({
         workflowRunId: run.id,
         workItemId: run.workItemId,
         agentProfile: stage.agentProfile,
-        stageId: stage.id,
+        stageId: declared.id,
         checkpoint: previous?.checkpoint ?? undefined,
       })
       ro.updateStageRun({
@@ -1050,10 +1123,30 @@ export function createRunService({
         })
         recordActivity(assignment, [systemEntry('lost')])
         governance.revokeGrantsForAssignment(assignment.id, actor)
+        const budget = budgetForAttempt(run.id, stage.id)
+        if (budget.nextAttempt > budget.maxAttempts) {
+          const message = `attempt budget exhausted for stage ${stage.id}: ${budget.maxAttempts} attempts used`
+          ro.updateRun({ ...run, status: 'blocked', waitingReason: message })
+          append(assignment.workItemId, 'run.blocked_budget', {
+            runId: run.id,
+            assignmentId: assignment.id,
+            stageId: stage.id,
+            attempts: budget.nextAttempt - 1,
+            maxAttempts: budget.maxAttempts,
+          }, actor)
+          const item = loadItem(assignment.workItemId)
+          if (item.status === 'in_progress') {
+            applyTransition(item, 'blocked', { waitingReason: message, reason: 'stage attempt budget exhausted', actor })
+          }
+          recovered.push({ previous: assignment.id, budgetExhausted: true })
+          continue
+        }
+        const owner = loadItem(assignment.workItemId)
+        const replacementStage = effectiveStage(stage, owner.agentProfile)
         const replacement = ro.createAssignment({
           workflowRunId: run.id,
           workItemId: assignment.workItemId,
-          agentProfile: stage.agentProfile,
+          agentProfile: replacementStage.agentProfile,
           stageId: stage.id,
           checkpoint: assignment.checkpoint,
         })
@@ -1062,7 +1155,7 @@ export function createRunService({
           ro.updateStageRun({ ...stageRun, status: 'running', assignmentId: replacement.id, endedAt: null })
         }
         governance.createGrant({
-          workItem: loadItem(assignment.workItemId), assignment: replacement, stage, actor,
+          workItem: owner, assignment: replacement, stage: replacementStage, actor,
         })
         const event = append(assignment.workItemId, 'assignment.recovered', {
           previousAssignmentId: assignment.id,

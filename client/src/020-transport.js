@@ -186,6 +186,17 @@
       activity: (runId, after = 0, limit = 200) => call(
         `/queries/activity?runId=${encodeURIComponent(runId)}&after=${after}&limit=${limit}`,
       ),
+      activityGlobal: (params = {}) => {
+        const search = new URLSearchParams()
+        for (const key of ['runId', 'workItemId', 'kind', 'q', 'after', 'limit']) {
+          const value = params[key]
+          if (value === undefined || value === null || value === '') continue
+          search.set(key, String(value))
+        }
+        const query = search.toString()
+        return call(`/queries/activity-global${query === '' ? '' : `?${query}`}`)
+      },
+      analytics: (days) => call(`/queries/analytics${days === undefined || days === null ? '' : `?days=${encodeURIComponent(days)}`}`),
       workflows: () => call('/queries/workflows'),
       team: () => call('/queries/team'),
       skills: () => call('/queries/skills'),
@@ -196,6 +207,7 @@
       notifications: () => call('/queries/notifications'),
       savedViews: () => call('/queries/saved-views'),
       artifact: (id) => call(`/queries/artifact?id=${encodeURIComponent(id)}`),
+      artifactVersions: (id) => call(`/queries/artifact-versions?id=${encodeURIComponent(id)}`),
       reviewComments: (artifactId) => call(
         `/queries/review-comments?artifactId=${encodeURIComponent(artifactId)}`,
       ),
@@ -210,6 +222,7 @@
       createProject: (body) => call('/commands/create-project', body),
       createTask: (body) => call('/commands/create-work-item', body),
       updateTask: (body) => call('/commands/update-work-item', body),
+      reassignWorkstream: (body) => call('/commands/reassign-workstream', body),
       transition: (body) => call('/commands/transition', body),
       reopenWorkItem: (body) => call('/commands/reopen-work-item', body),
       verify: (body) => call('/commands/verify-criterion', body),
@@ -245,6 +258,8 @@
       saveArtifact: (body) => call('/commands/save-artifact-to-project', body),
       attachFile: (body) => call('/commands/attach-file', body),
       removeAttachment: (body) => call('/commands/remove-attachment', body),
+      addTaskSource: (body) => call('/commands/add-task-source', body),
+      removeTaskSource: (body) => call('/commands/remove-task-source', body),
       cleanupWorkspace: (body) => call('/commands/cleanup-workspace', body),
       retryWorkspaceCommit: (body) => call('/commands/retry-workspace-commit', body),
       mergeRun: (body) => call('/commands/merge-run', body),

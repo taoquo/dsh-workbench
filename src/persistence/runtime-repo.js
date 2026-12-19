@@ -111,6 +111,17 @@ const mapReviewComment = (row) => row === undefined ? null : {
   resolvedBy: row.resolved_by ?? null,
 }
 
+const mapTaskSource = (row) => row === undefined ? null : {
+  id: row.id,
+  workItemId: row.work_item_id,
+  connector: row.connector,
+  title: row.title,
+  uri: row.uri,
+  note: row.note ?? '',
+  createdBy: row.created_by ?? null,
+  createdAt: row.created_at,
+}
+
 const mapReviewRound = (row) => row === undefined ? null : {
   id: row.id,
   workItemId: row.work_item_id,
@@ -347,6 +358,23 @@ export function createRuntimeRepo(db) {
         WHERE a.status IN ('starting', 'running')
         ORDER BY a.started_at ASC`,
     ),
+    // Analytics reads three narrow projections: open tasks plus anything that
+    // was touched in the window, terminal runs in the window, and terminal
+    // assignment attempts in the window. Aggregation happens in the service.
+    analyticsTaskRows: db.prepare(
+      `SELECT status, created_at, completed_at FROM work_item
+        WHERE created_at >= ? OR completed_at >= ?
+           OR status NOT IN ('completed', 'archived', 'canceled')`,
+    ),
+    analyticsRunRows: db.prepare(
+      `SELECT status, created_at, updated_at FROM workflow_run
+        WHERE created_at >= ? OR updated_at >= ?`,
+    ),
+    analyticsAssignmentRows: db.prepare(
+      `SELECT agent_profile, status, created_at, started_at, ended_at FROM assignment
+        WHERE status IN ('completed', 'failed')
+          AND (ended_at >= ? OR (ended_at IS NULL AND created_at >= ?))`,
+    ),
 
     insertArtifact: db.prepare(
       `INSERT INTO artifact (id, work_item_id, workflow_run_id, assignment_id, uri, hash, mime,
@@ -439,6 +467,17 @@ export function createRuntimeRepo(db) {
       'SELECT * FROM review_round WHERE work_item_id = ? ORDER BY round ASC',
     ),
 
+    // Task sources: external addresses attached through a connector.
+    insertTaskSource: db.prepare(
+      `INSERT INTO task_source (id, work_item_id, connector, title, uri, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ),
+    getTaskSource: db.prepare('SELECT * FROM task_source WHERE id = ?'),
+    listTaskSources: db.prepare(
+      'SELECT * FROM task_source WHERE work_item_id = ? ORDER BY created_at ASC, rowid ASC',
+    ),
+    deleteTaskSource: db.prepare('DELETE FROM task_source WHERE id = ?'),
+
     insertGrant: db.prepare(
       `INSERT INTO execution_grant (id, work_item_id, assignment_id, policy_version, scope_json,
          capabilities_json, budget_json, risk_level, policy_json, revoked_at, revoked_by, created_at)
@@ -451,6 +490,9 @@ export function createRuntimeRepo(db) {
       'UPDATE execution_grant SET revoked_at = ?, revoked_by = ? WHERE assignment_id = ? AND revoked_at IS NULL',
     ),
     getGrant: db.prepare('SELECT * FROM execution_grant WHERE id = ?'),
+    listGrantsForAssignment: db.prepare(
+      'SELECT * FROM execution_grant WHERE assignment_id = ? ORDER BY created_at DESC, rowid DESC',
+    ),
     listGrantsForItem: db.prepare(
       'SELECT * FROM execution_grant WHERE work_item_id = ? ORDER BY created_at DESC LIMIT ?',
     ),
@@ -789,6 +831,27 @@ export function createRuntimeRepo(db) {
       startedAt: row.started_at,
       itemTitle: row.item_title,
     })),
+    analyticsInputs(sinceIso) {
+      return {
+        tasks: q.analyticsTaskRows.all(sinceIso, sinceIso).map((row) => ({
+          status: row.status,
+          createdAt: row.created_at,
+          completedAt: row.completed_at,
+        })),
+        runs: q.analyticsRunRows.all(sinceIso, sinceIso).map((row) => ({
+          status: row.status,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        })),
+        assignments: q.analyticsAssignmentRows.all(sinceIso, sinceIso).map((row) => ({
+          profile: row.agent_profile,
+          status: row.status,
+          createdAt: row.created_at,
+          startedAt: row.started_at,
+          endedAt: row.ended_at,
+        })),
+      }
+    },
 
     createArtifact(input) {
       const id = input.id ?? newId('art')
@@ -903,6 +966,24 @@ export function createRuntimeRepo(db) {
     },
     listReviewRounds: (itemId) => q.listReviewRounds.all(itemId).map(mapReviewRound),
 
+    createTaskSource(input) {
+      const id = input.id ?? newId('src')
+      q.insertTaskSource.run(
+        id,
+        input.workItemId,
+        input.connector,
+        input.title,
+        input.uri,
+        input.note ?? '',
+        input.createdBy ?? 'human:local',
+        nowIso(),
+      )
+      return mapTaskSource(q.getTaskSource.get(id))
+    },
+    getTaskSource: (id) => mapTaskSource(q.getTaskSource.get(id)),
+    listTaskSources: (itemId) => q.listTaskSources.all(itemId).map(mapTaskSource),
+    deleteTaskSource: (id) => Number(q.deleteTaskSource.run(id)?.changes ?? 0),
+
     createGrant(input) {
       const id = input.id ?? newId('grt')
       q.insertGrant.run(
@@ -927,6 +1008,7 @@ export function createRuntimeRepo(db) {
       q.revokeGrantsForAssignment.run(nowIso(), by, assignmentId)
     },
     listGrantsForItem: (itemId, limit = 20) => q.listGrantsForItem.all(itemId, limit).map(mapGrant),
+    listGrantsForAssignment: (assignmentId) => q.listGrantsForAssignment.all(assignmentId).map(mapGrant),
     activeGrantsForItem: (itemId) => q.activeGrantsForItem.all(itemId).map(mapGrant),
 
     createApproval(input) {

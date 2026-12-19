@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  KNOWN_COMMAND_TOOLS, KNOWN_WRITE_TOOLS, NETWORK_TOOLS, isNetworkTool, resolveStageTools,
+  KNOWN_COMMAND_TOOLS, KNOWN_WRITE_TOOLS, NETWORK_TOOLS,
+  isNetworkActionTool, isNetworkReadTool, isNetworkTool, networkLevel, resolveStageTools,
 } from '../src/runtime/stage-tools.js'
 
 const READ = ['read', 'grep', 'web_search', 'web_fetch']
@@ -514,4 +515,53 @@ test('a workbench tool is read-class only when the read allowlist names it', () 
     isolation: WORKTREE,
   }))
   assert.equal(reasonFor(both, 'workbench_web_fetch'), 'class')
+})
+
+test('network levels: web-read keeps retrieval and refuses tools that act remotely', () => {
+  assert.equal(networkLevel(false), 'none')
+  assert.equal(networkLevel('none'), 'none')
+  assert.equal(networkLevel('web-read'), 'web-read')
+  assert.equal(networkLevel(true), 'web-full')
+  assert.equal(networkLevel('web-full'), 'web-full')
+  assert.equal(networkLevel(undefined), 'web-full')
+  assert.equal(networkLevel(null), 'web-full')
+  assert.throws(() => networkLevel('web'), TypeError)
+
+  assert.equal(isNetworkReadTool('web_search'), true)
+  assert.equal(isNetworkReadTool('mcp_web_fetch'), true)
+  assert.equal(isNetworkReadTool('browser_click'), false)
+  assert.equal(isNetworkActionTool('browser_click'), true)
+  assert.equal(isNetworkActionTool('web_submit'), true)
+  assert.equal(isNetworkActionTool('mcp_web_post'), true)
+  assert.equal(isNetworkActionTool('web_search'), false)
+
+  const configured = [
+    'read', 'web_search', 'web_fetch', 'mcp_web_fetch',
+    'browser_click', 'web_submit', 'mcp_web_post',
+  ]
+  const base = {
+    configured, writable: [], shell: [], capabilities: ['read'], isolation: WORKTREE,
+  }
+  const read = resolveStageTools(stage({ ...base, network: 'web-read' }))
+  assert.deepEqual(read.granted, ['read', 'web_search', 'web_fetch', 'mcp_web_fetch'])
+  assert.deepEqual(denied(read), [
+    'browser_click:network-action', 'web_submit:network-action', 'mcp_web_post:network-action',
+  ])
+
+  const none = resolveStageTools(stage({ ...base, network: 'none' }))
+  assert.deepEqual(none.granted, ['read'])
+  assert.deepEqual(denied(none), [
+    'web_search:network', 'web_fetch:network', 'mcp_web_fetch:network',
+    'browser_click:network', 'web_submit:network', 'mcp_web_post:network',
+  ])
+
+  const full = resolveStageTools(stage({ ...base, network: 'web-full' }))
+  assert.deepEqual(full.granted, configured)
+  assert.deepEqual(full.denied, [])
+
+  // A policy allowlist still narrows both tiers.
+  const narrowed = resolveStageTools(stage({
+    ...base, network: 'web-full', policyTools: ['read', 'web_search', 'browser_click'],
+  }))
+  assert.deepEqual(narrowed.granted, ['read', 'web_search', 'browser_click'])
 })

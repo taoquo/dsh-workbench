@@ -74,6 +74,9 @@ function mapWorkItem(row) {
     latestReportId: row.latest_report_id,
     // Explicit read-only roots for one task; the workspace policy adds its own.
     mounts: parseJson(row.mounts_json, []),
+    // The role chosen for this task's assignments; null keeps the workflow's
+    // per-stage profiles.
+    agentProfile: row.agent_profile ?? null,
     revision: Number(row.revision),
   }
 }
@@ -190,8 +193,8 @@ export function createRepositories(db) {
          id, workspace_id, project_id, parent_id, type, title, objective, context,
          scope_json, exclusions_json, acceptance_json, status, priority, sort_order, autonomy,
          waiting_reason, waiting_since, created_by, created_at, updated_at, due_at, revision,
-         active_workflow_run_id, latest_report_id, mounts_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         active_workflow_run_id, latest_report_id, mounts_json, agent_profile
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     getWorkItem: db.prepare('SELECT * FROM work_item WHERE id = ?'),
     listWorkItems: db.prepare('SELECT * FROM work_item ORDER BY sort_order ASC, updated_at DESC LIMIT ?'),
@@ -208,7 +211,7 @@ export function createRepositories(db) {
          title = ?, type = ?, objective = ?, context = ?, scope_json = ?, exclusions_json = ?,
          acceptance_json = ?, project_id = ?, priority = ?, sort_order = ?, autonomy = ?, due_at = ?,
          status = ?, waiting_reason = ?, waiting_since = ?, completed_at = ?, updated_at = ?, revision = ?,
-         active_workflow_run_id = ?, latest_report_id = ?, mounts_json = ?
+         active_workflow_run_id = ?, latest_report_id = ?, mounts_json = ?, agent_profile = ?
        WHERE id = ? AND revision = ?`,
     ),
     insertDependency: db.prepare(
@@ -553,6 +556,7 @@ export function createRepositories(db) {
         input.activeWorkflowRunId ?? null,
         input.latestReportId ?? null,
         JSON.stringify(input.mounts ?? []),
+        input.agentProfile ?? null,
       )
       return mapWorkItem(q.getWorkItem.get(input.id))
     },
@@ -600,6 +604,7 @@ export function createRepositories(db) {
         item.activeWorkflowRunId ?? null,
         item.latestReportId ?? null,
         JSON.stringify(item.mounts ?? []),
+        item.agentProfile ?? null,
         item.id,
         expectedRevision,
       )

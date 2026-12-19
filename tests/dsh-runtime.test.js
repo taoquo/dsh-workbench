@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDshRuntime } from '../src/runtime/dsh.js'
+import { createDshRuntime, promptFor } from '../src/runtime/dsh.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { createRuntimeRegistry } from '../src/runtime/port.js'
 import { createSessionTap, normalizeSessionEvent, summarizeArguments } from '../src/runtime/session-tap.js'
@@ -1826,4 +1826,79 @@ test('the drafter answers with a type when the brief names none, and with none w
     assert.equal(unusable.drafted.typeReason, null)
     assert.equal(unusable.drafted.criteria.length, 1)
   }
+})
+
+test('network web-read grants retrieval and refuses browser actions', async () => {
+  const configured = ['read', 'web_search', 'mcp_web_fetch', 'browser_click', 'web_submit', 'mcp_web_post']
+  const host = fakeHost({ toolsVisible: configured })
+  const runtime = createDshRuntime({
+    getService: host.getService, enabled: true, tools: configured,
+  })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage(),
+    context: { isolation: { kind: 'worktree' }, network: 'web-read' },
+    emit: (event) => events.push(event),
+  })
+  await tick()
+  await host.seen.setupResult
+  assert.deepEqual(host.seen.setupCalls, [{ allow: ['read', 'web_search', 'mcp_web_fetch'] }])
+  const prompt = host.seen.prompts[0].content[0].text
+  assert.match(prompt, /联网档位是 web-read/)
+  assert.doesNotMatch(prompt, /本会话不能联网/)
+  const created = events
+    .filter((event) => event.type === 'assignment.activity')
+    .flatMap((event) => event.payload.entries)
+    .find((entry) => entry.kind === 'system' && entry.payload.event === 'session_created').payload
+  assert.deepEqual(created.denied, [
+    { name: 'browser_click', reason: 'network-action' },
+    { name: 'web_submit', reason: 'network-action' },
+    { name: 'mcp_web_post', reason: 'network-action' },
+  ])
+  assert.ok(events.some((event) => event.type === 'assignment.completed'))
+
+  // The tier reaches the prompt the same way from promptFor.
+  const offline = promptFor({
+    workItem: workItem(), stage: stage(), tools: ['read'], network: 'none',
+  })
+  assert.match(offline, /本会话不能联网/)
+})
+
+test('a stage stops and fails once its tool calls exceed the grant budget', async () => {
+  const budgetHost = fakeHost({ toolCalls: ['read', 'read', 'read'] })
+  const runtime = createDshRuntime({
+    getService: budgetHost.getService, enabled: true, tools: ['read'],
+  })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage(),
+    context: { budget: { maxToolCalls: 1 } },
+    emit: (event) => events.push(event),
+  })
+  assert.equal(await until(() => events.some((event) => event.type === 'assignment.failed')), true)
+  const failed = events.find((event) => event.type === 'assignment.failed')
+  assert.match(failed.payload.error.message, /tool call budget exceeded/)
+  assert.equal(events.some((event) => event.type === 'assignment.completed'), false)
+  assert.deepEqual(runtime.pending(), [])
+
+  // Exactly at the budget is allowed and completes with its call count.
+  const okHost = fakeHost({ toolCalls: ['read', 'read', 'read'] })
+  const okRuntime = createDshRuntime({
+    getService: okHost.getService, enabled: true, tools: ['read'],
+  })
+  const okEvents = []
+  okRuntime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage(),
+    context: { budget: { maxToolCalls: 3 } },
+    emit: (event) => okEvents.push(event),
+  })
+  assert.equal(await until(() => okEvents.some((event) => event.type === 'assignment.completed')), true)
+  const report = okEvents.find((event) => event.type === 'assignment.completed').payload.report
+  assert.equal(report.toolCalls.total, 3)
 })

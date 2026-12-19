@@ -140,31 +140,32 @@ Quiet Editorial Studio 的语义 Token 落在 `.wb-root`：纸白画布 `#F6F5F1
 
 | 产品文档要求 | 状态 | 说明 |
 |---|---|---|
-| New Work：附件 / 连接器 | 部分 | 附件已做（选文件 → 先存为草稿 → 逐个上传 → 转 ready；≤ 10 MB / 文件、≤ 20 个 / 任务、合计 ≤ 50 MB；Brief 页可预览文本、可删除）；连接器（外部来源接入）未做 |
+| New Work：附件 / 连接器 | 已上线 | 附件已做（选文件 → 先存为草稿 → 逐个上传 → 转 ready；≤ 10 MB / 文件、≤ 20 个 / 任务、合计 ≤ 50 MB；Brief 页可预览文本、可删除）；连接器（`web` / `feed` / `repo` 外部来源引用）可在新建任务第 2 步与 Brief 页添加、删除，持久化在 `task_source`，去重且最多 20 条/任务，作为不受信任的数据进入阶段简报与上下文回执。插件只保存地址、标题和说明，不自动抓取 |
 | New Work：系统生成 Brief 与可读 Plan Summary | 未做 | 目前由用户填写标题 / 目标 / 验收项；领域层没有 Planner，硬造「AI 生成」会是假功能 |
-| Deliverable Review：Markdown / PDF / DOCX / 图片 / Diff 预览、多产物切换、版本对比 | 部分 | Markdown 报告与 Diff 已可读（Diff 是结构化评审：文件栏 + hunk + 新旧行号 + 行级评论）；PDF / DOCX / 图片预览、多产物切换与版本对比未做 |
+| Deliverable Review：Markdown / PDF / DOCX / 图片 / Diff 预览、多产物切换、版本对比 | 已上线 | Markdown 报告与 Diff 已可读（Diff 是结构化评审：文件栏 + hunk + 新旧行号 + 行级评论）；PDF 用浏览器原生 iframe（20 MB 上限）；DOCX 段落/标题、PPTX 幻灯片文字、XLSX 工作表单元格由无依赖解析器提取（有大小与长度上限，过大/损坏给出明确提示）；同名文件版本列表与对比（文本/Office 预览逐行 diff，二进制给出字节大小与时间说明） |
 | Plan Map：画布、连线编辑、循环检测、阻塞链、自动布局 | 部分 | 有依赖列表、Blocked by / Blocking 与新增依赖命令；没有画布、删除连线与 Plan Revision/Patch |
-| Board：同列手工排序（sortOrder 持久化）、泳道、Comfortable/Compact 密度、多选批量 | 未做 | 数据库没有 `sort_order` 列；筛选与 Undo 已做 |
-| Board：拖到 Agent 泳道 / 拖到 Project | 未做 | 没有分配与迁移的领域命令 |
-| Projects：Knowledge、Deliverables、Decisions、Team Context、项目内 New work | 未做 | Project Home 目前是 Brief / 工作 / 最近完成 |
-| Team：Agent Profile 详情（模型、Provider、权限范围、成本、延迟） | 未做 | 只到角色卡片：能力、执行计数、最近工作 |
-| Library：Principles、Packs、Skill 详情、启用 / 配置 / 评估 | 未做 | 只有 Skills 与 Playbooks 列表与阶段说明 |
-| Inbox：Snooze、批量处理、从 Inbox 直接完成非审批决策 | 部分 | Decision 可就地回答；审批可就地批准/拒绝；无 Snooze 与批量 |
-| 通知中心、全局 Activity Explorer、Advanced Technical Inspector | 部分 | 每次 run 现在有一条统一活动流（工具调用、人工指令、中断、diff 摘要），在 run 详情里可读；跨任务的全局 Activity Explorer 与 Inspector 未做 |
-| 通用快捷键 N / `/` / ⌘Enter | 未做 | 只有 ⌘K、⌘J、Esc、Tab 键盘导航与 Board 的键盘移动菜单 |
-| 深色主题手动切换 | 部分 | 只跟随 `prefers-color-scheme`，没有应用内切换 |
-| 移动端完整管理界面 | 未做 | 640px 以下做了基础降级；文档本来也只要求 Inbox / 状态 / 批准 / 预览可用 |
+| Board：同列手工排序（sortOrder 持久化）、泳道、Comfortable/Compact 密度、多选批量 | 已上线 | 同列拖拽排序持久化、按项目 / 优先级 / Agent 分组、密度切换、已保存视图、多选批量；筛选与 Undo 已做 |
+| Board：拖到 Agent 泳道 / 拖到 Project | 已上线 | 拖到 Agent 泳道调用 `reassign-workstream`（CAS，记录该任务后续分配尝试使用的角色，不中断进行中的分配）；拖到项目泳道先确认再经 `update-work-item` 修改 `projectId`（空项目也是落点）；两者都可一步 Undo，卡片显示已选角色 |
+| Projects：Knowledge、Deliverables、Decisions、Team Context、项目内 New work | 已上线 | 项目房间含 Brief / 工作 / 交付物 / 证据 / 知识 / 决策 / 策略等分区与项目内新建 |
+| Team：Agent Profile 详情（模型、Provider、权限范围、成本、延迟） | 部分 | 角色卡片与详情已有能力、阶段、Playbook、真实执行计数与最近工作；模型 / Provider / 权限范围 / 成本 / 延迟没有可靠来源，如实显示未配置 |
+| Library：Principles、Packs、Skill 详情、启用 / 配置 / 评估 | 部分 | Skills、Playbooks、方法库、Principles 与 Skill 详情已有；运行技能由宿主注册，启用 / 配置 / 评估没有做 |
+| Inbox：Snooze、批量处理、从 Inbox 直接完成非审批决策 | 部分 | Decision 可就地回答；审批可就地批准/拒绝；通知中心支持已读与延后；Inbox 自身没有 Snooze 与批量 |
+| 通知中心、全局 Activity Explorer、Advanced Technical Inspector | 已上线 | 通知中心 + 每次 run 的统一活动流（工具调用、人工指令、中断、diff 摘要）；「活动」页签跨任务汇聚全部活动，可按类型、任务/运行 id 与关键词筛选、游标分页、跳转任务，并展开高级检查查看标识符与原始 JSON payload |
+| Analytics 基础趋势 | 已上线 | 「分析」页签：7/14/30 天的任务新建/完成、运行完成/失败、角色执行结果；KPI 卡片、两条带图例与悬停提示的趋势图、数据表兜底；没有成本/Token 统计（存储不记录提供方计费） |
+| 通用快捷键 N / `/` / ⌘Enter | 已上线 | ⌘K 命令面板、⌘J 委托、N 新建、`/` 命令面板、Esc、Tab 键盘导航；文本输入框内不触发单键快捷键 |
+| 深色主题手动切换 | 已上线 | 跟随系统 / 浅色 / 深色在设置里切换，图表颜色按深浅色分别取步进 |
+| 移动端完整管理界面 | 部分 | 640px 以下做了基础降级；文档本来也只要求 Inbox / 状态 / 批准 / 预览可用 |
 
-### 仍然没做的（2026-11-19 复核）
+### 仍然没做的（2026-12-17 复核）
 
-| 产品文档要求 | 状态 | 为什么还没做 |
+| 产品文档要求 | 状态 | 为什么还没做 / 边界 |
 |---|---|---|
-| New Work：附件 / 连接器 | 部分 | 附件已做（上传、预览、删除、进入阶段简报与可读范围）；连接器未做，不做假入口 |
 | New Work：AI 生成 Brief / Plan | 未做 | 领域层没有 Planner；现有 Plan Preview 是确定性路由器的输出，界面已如实标注 |
-| Deliverable：Markdown / PDF / DOCX / 图片 / Diff 富预览、版本对比 | 部分 | 文本报告与 Diff 可读、可接受 / 请求修改，Diff 可逐行评论；PDF / DOCX / 图片预览需要渲染器，版本对比未做 |
-| 交付物写入路径 | 已做 | 阶段报告落盘为 artifact；用户上传的文件进内容寻址库，并物化到 `<workbenchDir>/attachments/<任务>/` 供阶段读取 |
-| Board：拖到 Agent 泳道 / 拖到 Project | 未做 | 没有分配与迁移的领域命令，硬做会绕过所有权与 CAS |
 | Agent 的模型 / Provider / 权限配置 | 未做（如实显示未配置） | 插件没有写入宿主模型配置的权限；界面只展示事实 |
-| 全局 Activity Explorer、Advanced Inspector | 未做 | 活动流按 run 存在并在 run 详情里可读；跨任务的全局视图与 Inspector 未做 |
-| 通用快捷键 N / `/` / ⌘Enter | 未做 | 现有 ⌘K、⌘J、Esc 与标签页键盘导航 |
+| 外部连接器自动抓取 / 同步 | 未做（有意边界） | 连接器只保存来源引用并注入阶段简报，不代替阶段联网；能否访问由网络策略与授予的工具决定 |
+| 交付物 Office 版式级渲染 | 部分（有意边界） | 无依赖提取 DOCX 段落/标题、PPTX 幻灯片文字、XLSX 单元格；不做像素级还原、图表渲染或公式计算 |
+| Board 拖到角色立即创建新 Assignment Attempt | 部分（有意边界） | `reassign-workstream` 记录后续分配尝试的角色（下一次恢复、重试、启动恢复或新运行生效），不中断正在运行的分配 |
 | 移动端完整管理界面 | 部分 | 五个视口已验收，390px 可完成审阅与状态操作；复杂批量操作仍以桌面为主 |
+| Analytics 成本 / Token 与自定义区间 | 未做（有意边界） | 存储不记录提供方计费；时间范围固定 7 / 14 / 30 天 |
+
+工具方面：`npm run lint` 与 `npm run typecheck` 无需安装依赖，分别检查插件、客户端片段与脚本的语法/风格，以及相对导入导出的解析。

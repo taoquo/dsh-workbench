@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto'
 import { nowIso } from '../domain/ids.js'
 
-const ACTIVITY_KINDS = Object.freeze([
+export const ACTIVITY_KINDS = Object.freeze([
   'system', 'brief', 'assistant', 'tool', 'script', 'progress', 'error', 'human', 'diff',
 ])
 
@@ -199,6 +199,66 @@ export function listActivity(db, { runId, after = 0, limit = ACTIVITY_PAGE_DEFAU
   const page = hasMore ? rows.slice(0, size) : rows
   return {
     entries: page.map(mapEntry),
+    cursor: page.length > 0 ? Number(page.at(-1).seq) : cursor,
+    hasMore,
+  }
+}
+
+/**
+ * Every run's stream in one timeline, for the global Activity Explorer. The
+ * cursor is the store-wide `seq`, so new entries append after a page instead
+ * of shifting the page under the reader. Task title and run status are joined
+ * in — the explorer names what each entry belongs to without a second query
+ * per row — and the filters narrow before the limit, never after it.
+ */
+export function listGlobalActivity(db, {
+  runId = null, workItemId = null, kind = null, q = null, after = 0, limit = ACTIVITY_PAGE_DEFAULT,
+} = {}) {
+  const cursor = Number.isFinite(Number(after)) ? Math.max(0, Math.floor(Number(after))) : 0
+  const asked = Number(limit)
+  const size = Number.isFinite(asked) && asked > 0
+    ? Math.min(ACTIVITY_PAGE_MAX, Math.floor(asked))
+    : ACTIVITY_PAGE_DEFAULT
+  const clauses = ['a.seq > ?']
+  const params = [cursor]
+  if (typeof runId === 'string' && runId !== '') {
+    clauses.push('a.run_id = ?')
+    params.push(runId)
+  }
+  if (typeof workItemId === 'string' && workItemId !== '') {
+    clauses.push('a.work_item_id = ?')
+    params.push(workItemId)
+  }
+  if (typeof kind === 'string' && kind !== '') {
+    clauses.push('a.kind = ?')
+    params.push(kind)
+  }
+  const text = typeof q === 'string' ? q.trim().slice(0, 200) : ''
+  if (text !== '') {
+    const escaped = text.replace(/[\\%_]/g, (char) => `\\${char}`)
+    clauses.push("(w.title LIKE ? ESCAPE '\\' OR a.payload_json LIKE ? ESCAPE '\\')")
+    params.push(`%${escaped}%`, `%${escaped}%`)
+  }
+  params.push(size + 1)
+  const rows = db.prepare(
+    `SELECT a.*, w.title AS work_item_title, w.project_id AS project_id,
+            r.status AS run_status, r.definition_id AS run_definition_id
+       FROM activity_entry a
+       LEFT JOIN work_item w ON w.id = a.work_item_id
+       LEFT JOIN workflow_run r ON r.id = a.run_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY a.seq ASC LIMIT ?`,
+  ).all(...params)
+  const hasMore = rows.length > size
+  const page = hasMore ? rows.slice(0, size) : rows
+  return {
+    entries: page.map((row) => ({
+      ...mapEntry(row),
+      workItemTitle: row.work_item_title ?? null,
+      projectId: row.project_id ?? null,
+      runStatus: row.run_status ?? null,
+      runDefinitionId: row.run_definition_id ?? null,
+    })),
     cursor: page.length > 0 ? Number(page.at(-1).seq) : cursor,
     hasMore,
   }

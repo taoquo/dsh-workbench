@@ -15,7 +15,7 @@ import { completionGate, isStatus, nextStatuses } from '../domain/state-machine.
 import { notFound, validation } from '../domain/errors.js'
 import { WAITING_STATUSES, bounded, requireId } from './validators.js'
 import { LIVE_RUN_STATUSES } from './read-model.js'
-import { listActivity } from './activity.js'
+import { ACTIVITY_KINDS, listActivity, listGlobalActivity } from './activity.js'
 import { REVIEW_OVERDUE_MS, WAKEUP_RULES } from './wakeups.js'
 import { isWorkspaceScopeReason } from './workspace-scope.js'
 
@@ -702,6 +702,7 @@ export function createQueries(ctx) {
         verifications: ro.listVerificationsFor(id, 30),
         artifacts: ro.listArtifactsForItem(id, 50),
         attachments: ctx.listAttachments(id),
+        sources: ro.listTaskSources(id),
         planRevisions: repo.listPlanRevisions(id, 20),
         // Every review decision this task has had, oldest first.
         reviewRounds: ro.listReviewRounds(id),
@@ -966,6 +967,200 @@ export function createQueries(ctx) {
       if (ro.getRun(id) === null) notFound('run', id)
       const cursor = bounded(after, { field: 'after', fallback: 0, min: 0 })
       return listActivity(db, { runId: id, after: cursor, limit: bounded(limit, { max: 500, cap: true }) })
+    },
+
+    /** The store-wide activity timeline, filtered; the Activity Explorer reads this. */
+    listGlobalActivity({ runId, workItemId, kind, q, after = 0, limit } = {}) {
+      const cursor = bounded(after, { field: 'after', fallback: 0, min: 0 })
+      const filterKind = typeof kind === 'string' && kind !== '' ? kind : null
+      if (filterKind !== null && !ACTIVITY_KINDS.includes(filterKind)) {
+        validation(`kind must be one of: ${ACTIVITY_KINDS.join(', ')}`, { field: 'kind' })
+      }
+      const filterRun = typeof runId === 'string' && runId !== '' ? runId : null
+      if (filterRun !== null && ro.getRun(filterRun) === null) notFound('run', filterRun)
+      return listGlobalActivity(db, {
+        runId: filterRun,
+        workItemId: typeof workItemId === 'string' && workItemId !== '' ? workItemId : null,
+        kind: filterKind,
+        q: typeof q === 'string' ? q : null,
+        after: cursor,
+        limit: bounded(limit, { max: 200, cap: true }),
+      })
+    },
+
+    /**
+     * Older and newer artifacts with the same file name on the same task.
+     * `version` is per URI, so a re-run writes a fresh v1 under a new run
+     * path; grouping by file name is what lets a reviewer compare a report
+     * with the one the previous run produced.
+     */
+    getArtifactVersions({ id } = {}) {
+      const artifactId = requireId(id, 'id')
+      const artifact = ro.getArtifact(artifactId)
+      if (artifact === null) notFound('artifact', artifactId)
+      const fileName = artifact.uri.split('/').pop()
+      if (artifact.workItemId === null) {
+        return {
+          artifactId: artifact.id,
+          workItemId: null,
+          fileName,
+          versions: [{ ...artifact, sequence: 1, current: true }],
+        }
+      }
+      const siblings = ro.listArtifactsForItem(artifact.workItemId, 500)
+        .filter((entry) => entry.role !== 'input' && entry.uri.split('/').pop() === fileName)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)
+          || (a.version ?? 0) - (b.version ?? 0)
+          || a.id.localeCompare(b.id))
+      return {
+        artifactId: artifact.id,
+        workItemId: artifact.workItemId,
+        fileName,
+        versions: siblings.map((entry, index) => ({
+          ...entry,
+          sequence: index + 1,
+          current: entry.id === artifact.id,
+        })),
+      }
+    },
+
+    /**
+     * Daily trends for the basic Analytics view: task creation and completion,
+     * run outcomes, and assignment outcomes by role, all bucketed by UTC day
+     * over the requested window (default 14 days, 7..90). Every number is
+     * derived from rows the store already keeps; nothing is sampled.
+     */
+    analytics({ days } = {}) {
+      const span = bounded(days, { field: 'days', fallback: 14, min: 7, max: 90 })
+      const now = new Date()
+      const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+      const dates = []
+      const buckets = new Map()
+      for (let offset = 0; offset < span; offset += 1) {
+        const day = new Date(today)
+        day.setUTCDate(today.getUTCDate() - (span - 1 - offset))
+        const key = day.toISOString().slice(0, 10)
+        dates.push(key)
+        buckets.set(key, {
+          date: key,
+          tasksCreated: 0,
+          tasksCompleted: 0,
+          runsCompleted: 0,
+          runsFailed: 0,
+          assignmentsCompleted: 0,
+          assignmentsFailed: 0,
+        })
+      }
+      const since = new Date(today)
+      since.setUTCDate(today.getUTCDate() - (span - 1))
+      const sinceIso = since.toISOString()
+      const inputs = ro.analyticsInputs(sinceIso)
+      const bucketOf = (timestamp) => {
+        if (typeof timestamp !== 'string') return null
+        const key = timestamp.slice(0, 10)
+        return buckets.get(key) ?? null
+      }
+      let openTasks = 0
+      let createdTasks = 0
+      let completedTasks = 0
+      let cycleMs = 0
+      let cycleCount = 0
+      for (const row of inputs.tasks) {
+        if (!['completed', 'archived', 'canceled'].includes(row.status)) openTasks += 1
+        if (typeof row.createdAt === 'string' && row.createdAt >= sinceIso) {
+          createdTasks += 1
+          const bucket = bucketOf(row.createdAt)
+          if (bucket !== null) bucket.tasksCreated += 1
+        }
+        if (typeof row.completedAt === 'string' && row.completedAt >= sinceIso) {
+          completedTasks += 1
+          const bucket = bucketOf(row.completedAt)
+          if (bucket !== null) bucket.tasksCompleted += 1
+          const startedMs = Date.parse(row.createdAt)
+          const endedMs = Date.parse(row.completedAt)
+          if (Number.isFinite(startedMs) && Number.isFinite(endedMs) && endedMs >= startedMs) {
+            cycleMs += endedMs - startedMs
+            cycleCount += 1
+          }
+        }
+      }
+      let runsCompleted = 0
+      let runsFailed = 0
+      for (const row of inputs.runs) {
+        if (row.status !== 'completed' && row.status !== 'failed') continue
+        if (typeof row.updatedAt !== 'string' || row.updatedAt < sinceIso) continue
+        if (row.status === 'completed') runsCompleted += 1
+        else runsFailed += 1
+        const bucket = bucketOf(row.updatedAt)
+        if (bucket !== null) {
+          if (row.status === 'completed') bucket.runsCompleted += 1
+          else bucket.runsFailed += 1
+        }
+      }
+      let assignmentsCompleted = 0
+      let assignmentsFailed = 0
+      let assignmentMs = 0
+      let assignmentCount = 0
+      const roleMap = new Map()
+      for (const row of inputs.assignments) {
+        const endedAt = row.endedAt ?? row.createdAt
+        if (typeof endedAt !== 'string' || endedAt < sinceIso) continue
+        const role = roleMap.get(row.profile) ?? {
+          profile: row.profile, completed: 0, failed: 0, durationMs: 0, durationCount: 0,
+        }
+        if (row.status === 'completed') {
+          assignmentsCompleted += 1
+          role.completed += 1
+        } else {
+          assignmentsFailed += 1
+          role.failed += 1
+        }
+        const bucket = bucketOf(endedAt)
+        if (bucket !== null) {
+          if (row.status === 'completed') bucket.assignmentsCompleted += 1
+          else bucket.assignmentsFailed += 1
+        }
+        const startedMs = Date.parse(row.startedAt ?? row.createdAt)
+        const endedMs = Date.parse(endedAt)
+        if (Number.isFinite(startedMs) && Number.isFinite(endedMs) && endedMs >= startedMs) {
+          const duration = endedMs - startedMs
+          role.durationMs += duration
+          role.durationCount += 1
+          assignmentMs += duration
+          assignmentCount += 1
+        }
+        roleMap.set(row.profile, role)
+      }
+      const rate = (good, bad) => (good + bad === 0 ? null : Math.round((good / (good + bad)) * 100) / 100)
+      const roles = [...roleMap.values()].map((role) => ({
+        profile: role.profile,
+        completed: role.completed,
+        failed: role.failed,
+        successRate: rate(role.completed, role.failed),
+        avgMinutes: role.durationCount === 0
+          ? null
+          : Math.round((role.durationMs / role.durationCount / 60000) * 10) / 10,
+      })).sort((a, b) => (b.completed + b.failed) - (a.completed + a.failed) || a.profile.localeCompare(b.profile))
+      return {
+        range: { days: span, from: sinceIso, to: now.toISOString(), dates },
+        summary: {
+          openTasks,
+          createdTasks,
+          completedTasks,
+          avgCycleHours: cycleCount === 0 ? null : Math.round((cycleMs / cycleCount / 3600000) * 10) / 10,
+          runsCompleted,
+          runsFailed,
+          runSuccessRate: rate(runsCompleted, runsFailed),
+          assignmentsCompleted,
+          assignmentsFailed,
+          assignmentSuccessRate: rate(assignmentsCompleted, assignmentsFailed),
+          avgAssignmentMinutes: assignmentCount === 0
+            ? null
+            : Math.round((assignmentMs / assignmentCount / 60000) * 10) / 10,
+        },
+        series: dates.map((key) => buckets.get(key)),
+        roles,
+      }
     },
 
     listCommands({ workItemId } = {}) {
