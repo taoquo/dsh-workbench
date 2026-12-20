@@ -196,10 +196,22 @@
         const query = search.toString()
         return call(`/queries/activity-global${query === '' ? '' : `?${query}`}`)
       },
-      analytics: (days) => call(`/queries/analytics${days === undefined || days === null ? '' : `?days=${encodeURIComponent(days)}`}`),
+      // A preset is a number of days; a custom window is { from, to } as UTC days.
+      analytics: (range) => {
+        const search = new URLSearchParams()
+        if (range !== null && typeof range === 'object') {
+          if (range.from !== undefined) search.set('from', range.from)
+          if (range.to !== undefined) search.set('to', range.to)
+        } else if (range !== undefined && range !== null) {
+          search.set('days', String(range))
+        }
+        const query = search.toString()
+        return call(`/queries/analytics${query === '' ? '' : `?${query}`}`)
+      },
       workflows: () => call('/queries/workflows'),
       team: () => call('/queries/team'),
       skills: () => call('/queries/skills'),
+      skill: (name) => call(`/queries/skill?name=${encodeURIComponent(name)}`),
       outbox: (limit = 50, status = null) => call(`/queries/outbox?limit=${limit}`
         + (status === null ? '' : `&status=${encodeURIComponent(status)}`)),
       integrity: () => call('/queries/integrity'),
@@ -214,6 +226,7 @@
       principles: () => call('/queries/principles'),
       wakeups: () => call('/queries/wakeups'),
       triggers: () => call('/queries/triggers'),
+      triggerRuns: (id) => call(`/queries/trigger-runs?id=${encodeURIComponent(id)}`),
       playbooks: () => call('/queries/playbooks'),
       dependencyGraph: () => call('/queries/dependencies'),
     }
@@ -246,6 +259,7 @@
       setWorkspaceRoot: (body) => call('/commands/set-workspace-root', body),
       reorder: (body) => call('/commands/reorder-work', body),
       previewPlan: (body) => call('/commands/preview-plan', body),
+      draftBrief: (body) => call('/commands/draft-brief', body),
       applyPlan: (body) => call('/commands/apply-plan', body),
       pauseRun: (body) => call('/commands/pause-run', body),
       resumeRun: (body) => call('/commands/resume-run', body),
@@ -266,6 +280,8 @@
       notificationRead: (body) => call('/commands/notification-read', body),
       notificationSnooze: (body) => call('/commands/notification-snooze', body),
       notificationRestore: (body) => call('/commands/notification-restore', body),
+      notificationsSnooze: (body) => call('/commands/notifications-snooze', body),
+      notificationsRestore: (body) => call('/commands/notifications-restore', body),
       previewTransition: (body) => call('/commands/preview-transition', body),
       createSavedView: (body) => call('/commands/create-saved-view', body),
       deleteSavedView: (body) => call('/commands/delete-saved-view', body),
@@ -279,6 +295,9 @@
       fireTrigger: (body) => call('/commands/fire-trigger', body),
       pauseTrigger: (body) => call('/commands/pause-trigger', body),
       resumeTrigger: (body) => call('/commands/resume-trigger', body),
+      updateTrigger: (body) => call('/commands/update-trigger', body),
+      updateSkillSetting: (body) => call('/commands/update-skill-setting', body),
+      recover: (body) => call('/commands/recover', body),
       pauseWakeup: (body) => call('/commands/pause-wakeup', body),
       resumeWakeup: (body) => call('/commands/resume-wakeup', body),
     }

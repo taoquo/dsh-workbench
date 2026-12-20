@@ -1,4 +1,5 @@
     const OUTBOX_SKIPPED_LIST_ID = 'wb-outbox-skipped-list'
+const RECOVER_STALE_MS = 15 * 60 * 1000
     const OUTBOX_FAILED_LIST_ID = 'wb-outbox-failed-list'
 
     // A row that swaps its buttons in place has to move focus with the swap:
@@ -70,6 +71,9 @@
       const [integrityResult, setIntegrityResult] = React.useState(null)
       const [dispatchBusy, setDispatchBusy] = React.useState(false)
       const [dispatchResult, setDispatchResult] = React.useState(null)
+      const [recoverBusy, setRecoverBusy] = React.useState(false)
+      const [recoverResult, setRecoverResult] = React.useState(null)
+      const [recoverConfirm, setRecoverConfirm] = React.useState(false)
       const [pruneBusy, setPruneBusy] = React.useState(false)
       const [pruneResult, setPruneResult] = React.useState(null)
       const [projectBusy, setProjectBusy] = React.useState(false)
@@ -287,6 +291,24 @@
           setDispatchResult({ error: cause })
         } finally {
           setDispatchBusy(false)
+        }
+      }
+
+      // Work the runtime no longer holds is not lost until someone says so.
+      // Boot asks the same question; this is the way to ask it again when the
+      // runtime was unavailable at boot and nothing has restarted since.
+      const runRecover = async () => {
+        setRecoverBusy(true)
+        setRecoverResult(null)
+        try {
+          const answer = await commands.recover({ staleMs: RECOVER_STALE_MS })
+          setRecoverResult({ answer })
+          await refresh()
+        } catch (cause) {
+          setRecoverResult({ error: cause })
+        } finally {
+          setRecoverBusy(false)
+          setRecoverConfirm(false)
         }
       }
 
@@ -1056,6 +1078,46 @@
               h('dt', null, key),
               h('dd', { title: title === undefined ? undefined : String(title) }, String(value)))),
             outboxRow,
+            h('div', { key: 'recover' },
+              h('dt', null, t('recoverTitle')),
+              h('dd', null, [
+                h('p', { key: 'intro', className: 'wb-muted wb-small' }, t('recoverIntro')),
+                recoverResult === null ? null : h('p', {
+                  key: 'result',
+                  className: `wb-result ${recoverResult.error !== undefined
+                    || recoverResult.answer?.reason === 'runtime_unavailable'
+                    ? 'wb-error-text' : 'wb-muted'}`,
+                  'data-testid': 'recover-result',
+                  role: recoverResult.error !== undefined
+                    || recoverResult.answer?.reason === 'runtime_unavailable' ? 'alert' : 'status',
+                  title: recoverResult.error === undefined
+                    ? undefined : String(recoverResult.error?.message ?? recoverResult.error),
+                }, recoverResult.error !== undefined
+                  ? fmt(t('recoverFailed'), { message: errorTitle(recoverResult.error, t) })
+                  : recoverResult.answer?.reason === 'runtime_unavailable'
+                    ? fmt(t('recoverUnavailable'), {
+                      detail: recoverResult.answer.detail ?? recoverResult.answer.runtime ?? '',
+                    })
+                    : (recoverResult.answer?.recovered ?? []).length === 0
+                      ? t('recoverNone')
+                      : [
+                        fmt(t('recoverOk'), {
+                          count: recoverResult.answer.recovered.length,
+                          scanned: recoverResult.answer.scanned ?? 0,
+                        }),
+                        recoverResult.answer.recovered.some((entry) => entry.budgetExhausted === true)
+                          ? ` ${fmt(t('recoverBlocked'), {
+                            count: recoverResult.answer.recovered
+                              .filter((entry) => entry.budgetExhausted === true).length,
+                          })}`
+                          : '',
+                      ].join('')),
+                h('button', {
+                  key: 'run', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'recover', disabled: busy || recoverBusy,
+                  onClick: () => { setRecoverResult(null); setRecoverConfirm(true) },
+                }, recoverBusy ? t('recoverBusy') : t('recoverAction')),
+              ])),
           ]),
           h('h3', { key: 'adapters-heading', className: 'wb-section-heading' }, t('runtimeAdapter')),
           h('ul', { key: 'adapters', className: 'wb-list' }, (runtime.adapters ?? []).map((adapter) => {
@@ -1319,7 +1381,18 @@
             testid: 'workspace-root-confirm',
             onCancel: () => { if (!rootBusy) setRootConfirm(null) },
             onConfirm: () => { runSetRoot(rootConfirm) },
-          })))
+          }),
+          recoverConfirm ? h(ConfirmDialog, {
+            key: 'recover-confirm-dialog',
+            t,
+            title: t('recoverConfirmTitle'),
+            body: fmt(t('recoverConfirmBody'), { minutes: RECOVER_STALE_MS / 60000 }),
+            confirmLabel: t('recoverConfirm'),
+            busy: recoverBusy,
+            testid: 'recover-confirm',
+            onCancel: () => { if (!recoverBusy) setRecoverConfirm(false) },
+            onConfirm: () => { runRecover() },
+          }) : null))
     }
 
     // Six ways work usually starts. A recipe fills the brief and the rubric;

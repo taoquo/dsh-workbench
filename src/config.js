@@ -2,14 +2,12 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WorkbenchError } from './domain/errors.js'
+import { parseModelRef } from './domain/model-ref.js'
 
-/**
- * A model reference is `provider/model` or `provider/model/effort`. Models are
- * provider-owned ids, so they may contain slashes; only the first and last
- * segment are structural. Returns null for an unusable value rather than
- * silently falling back to the worker's model.
- */
-const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'max', 'default'])
+// The reference parser lives with the domain rules it encodes; the bundle
+// configuration and the workspace policy both read model routes through it.
+export { parseModelRef }
+
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,40}$/
 
 /**
@@ -121,20 +119,6 @@ function modelMap(input, warnings) {
     }
   }
   return out
-}
-
-export function parseModelRef(value) {
-  if (typeof value !== 'string') return null
-  const parts = value.trim().split('/').filter((part) => part !== '')
-  if (parts.length < 2) return null
-  const [provider] = parts
-  // Only a recognised effort word is structural. A model id may itself contain
-  // slashes (`vendor/family/model`), so an unknown last segment stays part of
-  // the model rather than becoming an invented effort.
-  const effort = parts.length > 2 && EFFORTS.has(parts.at(-1)) ? parts.at(-1) : undefined
-  const model = parts.slice(1, effort === undefined ? undefined : -1).join('/')
-  if (provider === '' || model === '') return null
-  return { provider, model, ...(effort === undefined ? {} : { reasoningEffort: effort }) }
 }
 
 /**

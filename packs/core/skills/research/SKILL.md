@@ -2,6 +2,14 @@
 name: research
 description: Answer a question from external sources with provenance, cross-checking, and explicit gaps.
 whenToUse: The answer depends on material outside the repository — docs, standards, papers, vendor pages, or other people's claims.
+inputs:
+  - The three to five questions the deliverable must answer
+  - Access to external sources such as docs, standards, papers and vendor pages
+outputs:
+  - A source list with URL, date and the quoted passage used
+  - A claim-to-source mapping for every load-bearing claim
+  - A conflicts section
+  - A gaps section with the check that would close each gap
 ---
 
 # Research

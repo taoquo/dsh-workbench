@@ -42,6 +42,7 @@ import { createGovernanceCommands } from './commands/governance.js'
 import { createRunCommands } from './commands/runs.js'
 import { createAutomationCommands } from './commands/automation.js'
 import { createOperationCommands } from './commands/operations.js'
+import { createSkillCommands } from './commands/skills.js'
 
 const DEFAULT_WORKFLOWS_DIR = fileURLToPath(new URL('../../packs/core/workflows/', import.meta.url))
 
@@ -65,6 +66,12 @@ export function createWorkbenchService({
   registry,
   workflowsDir = DEFAULT_WORKFLOWS_DIR,
   warn = () => {},
+  /**
+   * Called after a skill setting has been committed, with the saved setting.
+   * The host caches what a skill provider lists, so whoever registered the
+   * provider uses this to tell the host that its catalogue changed.
+   */
+  onSkillSettingChanged = null,
   dispatcherIntervalMs = 1500,
   /**
    * Review every finished run without being asked. The recommendation never
@@ -84,6 +91,12 @@ export function createWorkbenchService({
   autoDispatch = false,
   /** One attachment, at most. */
   maxAttachmentBytes = 10 * 1024 * 1024,
+  /**
+   * The bundle's per-role model routes (`profile → { provider, model }`). The
+   * runtime is what runs on them; the service only reads them, so the roster
+   * can say what a role runs on when the workspace policy names no route.
+   */
+  stageModels = {},
   /**
    * The git worktree manager for writable runs. Null means this deployment
    * cannot isolate one, so a workflow that needs to change files runs
@@ -262,11 +275,12 @@ export function createWorkbenchService({
   const ctx = {
     db, dbPath, rootPath, workspaceRoot, pluginVersion, defaultActor,
     workflowsDir, warn, dispatcherIntervalMs, autoReviewOnFinish, autoCriteria,
-    criteriaDraftTimeoutMs, autoDispatch, maxAttachmentBytes, workspaces, worktreesDir, repo, ro,
+    criteriaDraftTimeoutMs, autoDispatch, maxAttachmentBytes, stageModels, workspaces, worktreesDir, repo, ro,
     artifacts, attachmentsBase, actorOf, AGENT_STATUS_TARGETS, ACTIVE_RUN_STATUSES, liveRuns,
     assertNoLiveRun, requireHuman, requireOperator, load, saveItem, appendEvent, enqueueOutbox,
     primaryArtifact, dependencySatisfied, readModel, unmetDependencies, hasLiveRun, definitions,
-    registry, runtimeFor, runtimeStatus, processLease, assertWritable, processInfo
+    registry, runtimeFor, runtimeStatus, processLease, assertWritable, processInfo,
+    skillSettingChanged: onSkillSettingChanged,
   }
 
   const queries = createQueries(ctx)
@@ -278,6 +292,7 @@ export function createWorkbenchService({
   const runCommands = createRunCommands(ctx)
   const automationCommands = createAutomationCommands(ctx)
   const operationCommands = createOperationCommands(ctx)
+  const skillCommands = createSkillCommands(ctx)
 
   const governance = createGovernance({
     db, ro, appendEvent, transaction,
@@ -362,5 +377,6 @@ export function createWorkbenchService({
     ...runCommands,
     ...automationCommands,
     ...operationCommands,
+    ...skillCommands,
   }
 }

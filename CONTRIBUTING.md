@@ -24,12 +24,18 @@ store (`rootPath` / `workbenchDir` in a patch layer) rather than your own
 
 ```bash
 npm test               # the whole suite (node --test)
+npm run test:coverage  # the same suite, with a line-coverage floor for src/ and index.js
 npm run check:client   # client.js is exactly what client/src builds
 npm run build:client   # rebuild client.js after editing client/src
 npm run lint           # syntax, whitespace, dictionary parity, stale bundle
 npm run typecheck      # relative imports resolve and named exports exist
 npm run check          # lint + typecheck together
 ```
+
+`npm run test:coverage` measures `src/` and `index.js` and fails below 90% line
+coverage. The browser bundle is not in the report: it runs inside the test
+harness, where Node's coverage does not see its functions, so a number for it
+would say more about the harness than about the client.
 
 The checks run in CI on every push to `main` and on every pull request. A
 change is ready for review when they all pass.

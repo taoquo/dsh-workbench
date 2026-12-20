@@ -255,6 +255,39 @@
         if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
       }, [])
 
+      // The Inbox puts a whole selection aside in one call and takes it back
+      // the same way. Both wait for the feed, so by the time a handler
+      // resolves the rows are gone (or back) on screen.
+      const restoreNotifications = React.useCallback(async (keys) => {
+        try {
+          await commands.notificationsRestore({ keys })
+          await loadFeed()
+          showNotice(keys.length > 1
+            ? fmt(t('notificationsRestored'), { count: keys.length })
+            : t('notificationRestored'))
+        } catch (error) {
+          showNotice(errorTitle(error, t), 6000, null, {
+            tone: 'error', detail: String(error?.message ?? error),
+          })
+        }
+      }, [loadFeed, showNotice, t])
+      const snoozeNotifications = React.useCallback(async (keys, minutes) => {
+        try {
+          await commands.notificationsSnooze({ keys, minutes })
+          await loadFeed()
+          showNotice(keys.length > 1
+            ? fmt(t('notificationsSnoozed'), { count: keys.length })
+            : t('notificationSnoozed'), 6000, {
+            label: t('undo'),
+            run: () => restoreNotifications(keys),
+          })
+        } catch (error) {
+          showNotice(errorTitle(error, t), 6000, null, {
+            tone: 'error', detail: String(error?.message ?? error),
+          })
+        }
+      }, [loadFeed, showNotice, t, restoreNotifications])
+
       const tabRefs = React.useRef({})
       const selectTab = React.useCallback((key) => {
         setTab(key)
@@ -738,18 +771,7 @@
               })
             },
             onOpenInbox: () => { setFeedOpen(false); setTab('focus'); setFocusMode('inbox') },
-            onSnooze: async (key, minutes) => {
-              await commands.notificationSnooze({ key, minutes })
-              loadFeed()
-              showNotice(t('notificationSnoozed'), 6000, {
-                label: t('undo'),
-                run: async () => {
-                  await commands.notificationRestore({ key })
-                  loadFeed()
-                  showNotice(t('notificationRestored'))
-                },
-              })
-            },
+            onSnooze: (key, minutes) => snoozeNotifications([key], minutes),
             onResumeNotice: async (entry) => {
               const subject = entry.subject ?? {}
               try {
@@ -931,6 +953,7 @@
         body = h(Focus, {
           overview, items: boardItems, projects, settings, t, openTask, decideApproval, act, busy, delegate,
           mode: focusMode, onModeChange: setFocusMode,
+          feed, snooze: snoozeNotifications, restore: restoreNotifications,
         })
       } else if (tab === 'work') {
         const selectedItem = (boardItems ?? []).find((item) => item.id === selectedId)
@@ -1087,9 +1110,12 @@
         body = libraryError !== null && library.skills.length === 0 && library.playbooks.length === 0
           ? unavailable('library-error', t('library'), libraryError, () => setLibraryReload((n) => n + 1))
           : h(LibraryPage, {
-            library, t, openSkill: librarySkill, onOpenSkill: setLibrarySkill,
+            library, t, openSkill: librarySkill, onOpenSkill: setLibrarySkill, openTask,
             stale: libraryError === null ? null : errorTitle(libraryError, t),
             onRetry: () => setLibraryReload((n) => n + 1),
+            // A skill setting changes what the list rows say, so a saved change
+            // reads the catalogue again.
+            reload: () => setLibraryReload((n) => n + 1),
           })
       } else if (tab === 'activity') {
         body = h(ActivityPage, { t, openTask })
@@ -1122,6 +1148,7 @@
         body = h(Focus, {
           overview, items: boardItems, projects, settings, t, openTask, decideApproval, act, busy, delegate,
           mode: focusMode, onModeChange: setFocusMode,
+          feed, snooze: snoozeNotifications, restore: restoreNotifications,
         })
       }
 

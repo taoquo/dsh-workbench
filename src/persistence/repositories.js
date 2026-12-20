@@ -344,6 +344,21 @@ export function createRepositories(db) {
     deleteReadNotification: db.prepare('DELETE FROM notification_read WHERE key = ?'),
     deleteSnoozedNotification: db.prepare('DELETE FROM notification_snooze WHERE key = ?'),
 
+    // One row per skill a person has changed. A skill with no row is at the
+    // defaults, so the table never has to be seeded with the whole catalogue.
+    upsertSkillSetting: db.prepare(
+      `INSERT INTO skill_setting (name, enabled, model_invocable, user_invocable, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (name) DO UPDATE SET
+         enabled = excluded.enabled,
+         model_invocable = excluded.model_invocable,
+         user_invocable = excluded.user_invocable,
+         updated_at = excluded.updated_at,
+         updated_by = excluded.updated_by`,
+    ),
+    getSkillSetting: db.prepare('SELECT * FROM skill_setting WHERE name = ?'),
+    listSkillSettings: db.prepare('SELECT * FROM skill_setting ORDER BY name ASC'),
+
     insertSavedView: db.prepare(
       'INSERT INTO saved_view (id, name, filter_json, created_at) VALUES (?, ?, ?, ?)',
     ),
@@ -852,6 +867,50 @@ export function createRepositories(db) {
       q.deleteReadNotification.run(key)
       q.deleteSnoozedNotification.run(key)
       return true
+    },
+
+    /**
+     * The stored decision about one skill, or null when nobody has made one.
+     * The caller supplies the defaults, so a row and the absence of a row read
+     * through the same shape.
+     */
+    skillSetting(name) {
+      const row = q.getSkillSetting.get(name)
+      return row === undefined ? null : {
+        name: row.name,
+        enabled: row.enabled === 1,
+        modelInvocable: row.model_invocable === 1,
+        userInvocable: row.user_invocable === 1,
+        updatedAt: row.updated_at,
+        updatedBy: row.updated_by,
+      }
+    },
+
+    skillSettings() {
+      const settings = {}
+      for (const row of q.listSkillSettings.all()) {
+        settings[row.name] = {
+          name: row.name,
+          enabled: row.enabled === 1,
+          modelInvocable: row.model_invocable === 1,
+          userInvocable: row.user_invocable === 1,
+          updatedAt: row.updated_at,
+          updatedBy: row.updated_by,
+        }
+      }
+      return settings
+    },
+
+    saveSkillSetting(setting) {
+      q.upsertSkillSetting.run(
+        setting.name,
+        setting.enabled ? 1 : 0,
+        setting.modelInvocable ? 1 : 0,
+        setting.userInvocable ? 1 : 0,
+        setting.updatedAt,
+        setting.updatedBy,
+      )
+      return this.skillSetting(setting.name)
     },
 
     /** True when `dependsOnId` already reaches `workItemId`, so adding the edge would cycle. */

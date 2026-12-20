@@ -20,6 +20,7 @@ import {
   oneOf,
   requireId,
   requireString,
+  stringList,
 } from '../validators.js'
 import { deleteActivityForClosedItems } from '../activity.js'
 import { REVIEW_OVERDUE_MS, WAKEUP_RULES, alreadyWarned } from '../wakeups.js'
@@ -35,6 +36,42 @@ export function createAutomationCommands(ctx) {
   const command = createCommand(ctx)
 
   const TRIGGER_KINDS = ['manual', 'webhook', 'interval']
+
+  const NOTIFICATION_KEY_MAX = 200
+  const NOTIFICATION_SELECTION_MAX = 200
+
+  /**
+   * A selection of notification keys, as the Inbox sends it: non-empty,
+   * de-duplicated, every entry short enough to be a key. The keys are opaque
+   * here — whether one still names a live occurrence is the feed's answer.
+   */
+  function requireKeys(value) {
+    const keys = [...new Set(stringList(value, 'keys'))]
+    if (keys.length === 0) validation('keys must name at least one notification', { field: 'keys' })
+    if (keys.length > NOTIFICATION_SELECTION_MAX) {
+      validation(`keys must name at most ${NOTIFICATION_SELECTION_MAX} notifications`, { field: 'keys' })
+    }
+    for (const key of keys) {
+      if (key.length > NOTIFICATION_KEY_MAX) {
+        validation(`a notification key is too long (max ${NOTIFICATION_KEY_MAX})`, { field: 'keys' })
+      }
+    }
+    return keys
+  }
+
+  /** One `until` for the whole selection, so a batch comes back together. */
+  function snooze(keys, minutes) {
+    const amount = bounded(minutes, { field: 'minutes', min: 1, max: 7 * 24 * 60, integer: false, required: true })
+    const until = new Date(Date.now() + amount * 60_000).toISOString()
+    for (const key of keys) repo.snoozeNotification(key, until)
+    return { keys, until }
+  }
+
+  /** Undo for read and snooze: the keys return to the feed on the next read. */
+  function restore(keys) {
+    for (const key of keys) repo.restoreNotification(key)
+    return { keys, restored: true }
+  }
 
   /**
    * Time-based wakeups. The 48-hour review mark is already visible in the
@@ -337,28 +374,32 @@ export function createAutomationCommands(ctx) {
     }),
 
     markNotificationRead: command({ tx: true }, ({ key } = {}, actor) => {
-      const resolved = requireString(key, 'key', { max: 200 })
+      const resolved = requireString(key, 'key', { max: NOTIFICATION_KEY_MAX })
 
       repo.markNotificationRead(resolved)
       return { key: resolved, read: true, by: actorOf(actor) }
     }),
 
-    /** Undo for read and snooze: the key returns to the feed on the next read. */
     restoreNotification: command({ tx: true }, ({ key } = {}) => {
-      const resolved = requireString(key, 'key', { max: 200 })
-
-      repo.restoreNotification(resolved)
-      return { key: resolved, restored: true }
+      const resolved = requireString(key, 'key', { max: NOTIFICATION_KEY_MAX })
+      const { restored } = restore([resolved])
+      return { key: resolved, restored }
     }),
 
     snoozeNotification: command({ tx: true }, ({ key, minutes } = {}) => {
-      const resolved = requireString(key, 'key', { max: 200 })
-      const amount = bounded(minutes, { field: 'minutes', min: 1, max: 7 * 24 * 60, integer: false, required: true })
-      const until = new Date(Date.now() + amount * 60_000).toISOString()
-
-      repo.snoozeNotification(resolved, until)
+      const resolved = requireString(key, 'key', { max: NOTIFICATION_KEY_MAX })
+      const { until } = snooze([resolved], minutes)
       return { key: resolved, until }
     }),
+
+    /**
+     * The same two for a whole selection. The Inbox works through a queue in
+     * batches, and one call per row would leave half a batch snoozed when a
+     * request fails part-way through.
+     */
+    restoreNotifications: command({ tx: true }, ({ keys } = {}) => restore(requireKeys(keys))),
+
+    snoozeNotifications: command({ tx: true }, ({ keys, minutes } = {}) => snooze(requireKeys(keys), minutes)),
 
     createSavedView: command({ tx: true }, (input = {}) => {
       const name = requireString(input.name, 'name', { max: 60 })

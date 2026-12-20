@@ -79,6 +79,16 @@ window.__ModuleLoader__.load({
       inboxReview: '审查',
       inboxAttention: '等待输入 / 阻塞',
       inboxDecision: '需要你回答',
+      inboxSelectAll: '全选',
+      inboxSelectFor: '选择「{title}」',
+      inboxSelectedCount: '已选 {count} 项',
+      inboxClearSelection: '取消选择',
+      inboxBulkLabel: '批量处理',
+      inboxAllSnoozed: '现在没有需要你处理的事项，其余都已稍后提醒。',
+      inboxSnoozedUntil: '{time} 回来',
+      inboxRestore: '恢复',
+      inboxRestoreAll: '全部恢复',
+      inboxSnoozedMore: '还有 {count} 条已稍后提醒',
       backToFocus: '返回焦点',
       // The three options are a scale, so they read as one: every step →
       // key moments → done once the checks pass. The default is the middle.
@@ -253,6 +263,13 @@ window.__ModuleLoader__.load({
       analyticsLead: '任务、运行与角色执行的每日趋势；数据来自真实记录，按 UTC 自然日统计。',
       analyticsRange: '时间范围',
       analyticsDays: '{days} 天',
+      analyticsCustom: '自定义',
+      analyticsFrom: '从',
+      analyticsTo: '到',
+      analyticsApply: '应用',
+      analyticsRangeInvalid: '请选择有效的起止日期：结束不能早于开始，最多 366 天。',
+      analyticsWindow: '{from} 至 {to}（UTC）',
+      analyticsCostNote: 'Token 用量与成本：宿主运行时不上报用量，这里不显示估算值。',
       analyticsError: '分析数据加载失败',
       analyticsOpenTasks: '进行中的任务',
       analyticsCompletedTasks: '完成任务',
@@ -696,6 +713,18 @@ window.__ModuleLoader__.load({
       dispatchResult: '领取 {claimed} 条 · 派发 {dispatched} · 跳过 {skipped} · 失败 {failed}',
       dispatchEmpty: '当前没有待派发记录',
       dispatchFailed: '派发失败：{message}',
+      recoverTitle: '丢失的执行',
+      recoverIntro: '宿主上次退出时还在进行的执行，如果运行时已经不再持有，会一直停在「进行中」。这里可以手动让它们从最近的检查点重新开始。',
+      recoverAction: '恢复丢失的执行',
+      recoverBusy: '恢复中…',
+      recoverConfirmTitle: '恢复丢失的执行？',
+      recoverConfirmBody: '超过 {minutes} 分钟没有任何进展、且运行时不再持有的执行会被标记为丢失，并从最近的检查点重新开始。其它进程里仍在运行的执行不会被触碰。',
+      recoverConfirm: '确认恢复',
+      recoverOk: '已恢复 {count} 项执行（检查了 {scanned} 项）',
+      recoverBlocked: '其中 {count} 项已用完尝试次数，改为阻塞并等待处理。',
+      recoverNone: '没有需要恢复的执行',
+      recoverUnavailable: '运行时当前不可用，无法判断哪些执行已经丢失：{detail}',
+      recoverFailed: '恢复失败：{message}',
       projectTaskCount: '{count} 项任务',
       projectTaskCountOne: '1 项任务',
       projectCounts: '{active} 个未归档 · {archived} 已归档',
@@ -1011,6 +1040,12 @@ window.__ModuleLoader__.load({
       nwCreateDraft: '只创建草稿',
       nwPreviewing: '正在整理 Brief…',
       nwIntentHint: '写清想要的结果、背景与约束；下一步会整理成可确认的 Brief。',
+      nwDraftBrief: '按描述起草 Brief',
+      nwDrafting: '正在起草…',
+      nwDraftHint: '把这段描述整理成目标、范围、排除项和验收标准；下一步会标明是谁写的，都可以改。',
+      nwDraftedByAgent: '这份 Brief 由模型起草，请确认或修改后再创建。',
+      nwDraftedByAgentModel: '这份 Brief 由模型（{model}）起草，请确认或修改后再创建。',
+      nwDraftedByAuto: '这份 Brief 按规则整理（本次没有调用模型），请确认或修改后再创建。',
       recipeLabel: '从配方开始',
       recipeResearchTitle: '调研一个主题',
       recipeResearchHint: '选型、市场或技术调研',
@@ -1345,6 +1380,8 @@ window.__ModuleLoader__.load({
       notificationKind_system: '系统',
       notificationRead: '已标记已读',
       notificationRestored: '已恢复这条通知',
+      notificationsSnoozed: '已稍后提醒 {count} 条',
+      notificationsRestored: '已恢复 {count} 条通知',
       undo: '撤销',
       notificationSeverityCritical: '即将过期',
       notificationAll: '全部',
@@ -1373,9 +1410,22 @@ window.__ModuleLoader__.load({
       shortcutNew: 'N 新建',
       // ── Team ──
       teamModel: '模型',
-      teamModelAccess: '模型与权限',
-      teamRolesFromWorkflows: '角色来自工作流里的阶段定义；模型、提供方与权限范围目前没有数据来源，所以显示为未配置。',
-      teamNotConfigured: '未配置',
+      teamModelWorkspace: '工作台设置：{model}',
+      teamModelConfig: '插件配置：{model}（可在这里覆盖）',
+      teamModelDefault: '宿主默认模型（未指定）',
+      teamModelLastUsed: '最近一次执行使用：{model} · {time}',
+      teamModelEdit: '设置模型',
+      teamModelPlaceholder: 'provider/model[/effort]',
+      teamModelHint: '只决定这个角色之后的执行用哪个模型，不会修改宿主的模型配置。',
+      teamModelClear: '恢复默认',
+      teamLatency: '平均耗时',
+      teamLatencyValue: '近 {days} 天平均 {minutes} 分钟（{count} 次）',
+      teamLatencyNone: '近 {days} 天没有完成的执行',
+      teamCost: '成本',
+      teamCostNone: '未记录：宿主不提供计费数据',
+      teamPermissions: '权限范围',
+      teamPermissionsNote: '由每次运行的网络策略、工具授予与工作区决定',
+      teamRolesFromWorkflows: '角色来自工作流里的阶段定义；模型路由可以在这里设置，插件配置里的路由会显示为可覆盖。',
       teamDetail: '角色详情',
       teamStages: '负责的阶段',
       // ── Library ──
@@ -1385,19 +1435,46 @@ window.__ModuleLoader__.load({
       libraryPacks: '工作流包',
       librarySkillDetail: '技能详情',
       libraryEnabled: '已启用',
-      libraryEnableHint: '启用状态由运行时注册决定，界面只展示事实，不提供开关。',
+      libraryDisabled: '已停用',
+      libraryEnableAction: '启用',
+      libraryDisableAction: '停用',
+      libraryEnableHint: '停用后宿主不再把这个技能提供给模型或用户；启用后立即恢复。',
+      libraryInvocation: '调用范围',
+      libraryInvocationLast: '至少保留一种调用方式；两种都不需要时请直接停用。',
+      libraryInvocationOff: '技能已停用，调用范围在启用后生效。',
       libraryPrinciplesEmpty: '没有可读取的原则文件。',
       // Skill metadata arrives in English from the runtime. The panel's own
       // language wins for the fields a reader actually reads; unknown skills
       // fall back to the runtime text instead of showing a blank.
       skillAbout: '说明',
       skillWhen: '何时使用',
+      skillInputs: '输入',
+      skillOutputs: '输出',
+      skillNotConfigured: '未配置',
       skillSource: '来源',
+      skillVersion: '版本',
+      skillVersionBundled: '随插件 {version} 发布',
       skillInvocation: '调用方式',
       skillIdentifier: '标识',
+      skillLastUsed: '最近使用',
+      skillLastUsedUnknown: '宿主不记录',
+      skillSettingChanged: '设定变更',
       skillModelInvocable: '模型可调用',
       skillUserInvocable: '可手动调用',
       skillSourceBundled: '内置',
+      skillEvaluate: '评估',
+      skillRecheck: '重新检查',
+      skillEvaluateSummary: '{passed}/{total} 项通过',
+      skillCheckPassed: '通过',
+      skillCheckFailed: '未通过',
+      skillCheckUnknown: '未知',
+      skillUsageNote: '宿主不向提供方报告技能的使用情况，所以这里没有使用次数，也没有最近使用时间。',
+      skillSaveFailed: '设定没有保存：{reason}',
+      skillDetailFailed: '技能详情读取失败。',
+      skillCheck_offered: '宿主提供的技能与设定一致',
+      skillCheck_metadata: '用途与何时使用已写明',
+      skillCheck_body: '正文可加载且有章节',
+      skillCheck_io: '输入与输出已声明',
       'skillTitle_architect': '架构设计',
       'skillTitle_interrogate': '反问检验',
       'skillTitle_investigation': '现状调查',
@@ -1485,6 +1562,17 @@ window.__ModuleLoader__.load({
       triggerPaused: '已暂停：{reason}',
       triggerFailures: '连续失败 {n} 次',
       triggerLastRun: '最近一次：{status}',
+      triggerEdit: '编辑',
+      triggerSave: '保存修改',
+      triggerSaved: '触发器已更新',
+      triggerEditing: '正在编辑「{name}」',
+      triggerKindFixed: '触发方式创建后不能更改。',
+      triggerSecretEditHint: '留空表示保留现有密钥；填写则替换它。',
+      triggerHistory: '历史',
+      triggerHistoryTitle: '触发记录',
+      triggerHistoryEmpty: '还没有触发记录。',
+      triggerHistoryFailed: '触发记录读取失败',
+      triggerHistoryMore: '共 {count} 条，仅显示最近 20 条。',
       wakeupTitle: '唤醒规则',
       wakeupPause: '暂停',
       wakeupResume: '恢复',
@@ -1610,6 +1698,16 @@ window.__ModuleLoader__.load({
       inboxReview: 'Review',
       inboxAttention: 'Waiting / blocked',
       inboxDecision: 'Answer needed',
+      inboxSelectAll: 'Select all',
+      inboxSelectFor: 'Select {title}',
+      inboxSelectedCount: '{count} selected',
+      inboxClearSelection: 'Clear selection',
+      inboxBulkLabel: 'Batch actions',
+      inboxAllSnoozed: 'Nothing needs you right now; everything else is snoozed.',
+      inboxSnoozedUntil: 'Back {time}',
+      inboxRestore: 'Restore',
+      inboxRestoreAll: 'Restore all',
+      inboxSnoozedMore: '{count} more snoozed',
       backToFocus: 'Back to focus',
       // The three options are a scale, so they read as one: every step →
       // key moments → done once the checks pass. The default is the middle.
@@ -1776,6 +1874,13 @@ window.__ModuleLoader__.load({
       analyticsLead: 'Daily trends for tasks, runs and role execution, read from the real records and bucketed by UTC day.',
       analyticsRange: 'Range',
       analyticsDays: '{days} days',
+      analyticsCustom: 'Custom',
+      analyticsFrom: 'From',
+      analyticsTo: 'to',
+      analyticsApply: 'Apply',
+      analyticsRangeInvalid: 'Pick a valid range: the end cannot be before the start, and it spans at most 366 days.',
+      analyticsWindow: '{from} to {to} (UTC)',
+      analyticsCostNote: 'Token usage and cost: the host runtime reports no usage, so no estimate is shown here.',
       analyticsError: 'Analytics could not be loaded',
       analyticsOpenTasks: 'Open tasks',
       analyticsCompletedTasks: 'Completed tasks',
@@ -2222,6 +2327,18 @@ window.__ModuleLoader__.load({
       dispatchResult: 'Claimed {claimed} · dispatched {dispatched} · skipped {skipped} · failed {failed}',
       dispatchEmpty: 'Nothing to dispatch right now',
       dispatchFailed: 'Dispatch failed: {message}',
+      recoverTitle: 'Lost work',
+      recoverIntro: 'Work that was still running when the host last exited stays "running" for ever if the runtime no longer holds it. This lets such work start again from its last checkpoint.',
+      recoverAction: 'Recover lost work',
+      recoverBusy: 'Recovering…',
+      recoverConfirmTitle: 'Recover lost work?',
+      recoverConfirmBody: 'Work with no sign of life for {minutes} minutes that the runtime no longer holds is marked lost and starts again from its last checkpoint. Work still running in another process is left alone.',
+      recoverConfirm: 'Recover',
+      recoverOk: 'Recovered {count} of {scanned} checked',
+      recoverBlocked: '{count} of them had used up their attempts and is now blocked for a decision.',
+      recoverNone: 'Nothing needed recovering',
+      recoverUnavailable: 'The runtime is unavailable, so lost work cannot be told from running work: {detail}',
+      recoverFailed: 'Recovery failed: {message}',
       projectTaskCount: '{count} tasks',
       projectTaskCountOne: '1 task',
       projectCounts: '{active} active · {archived} archived',
@@ -2543,6 +2660,12 @@ window.__ModuleLoader__.load({
       nwCreateDraft: 'Create draft only',
       nwPreviewing: 'Shaping the brief…',
       nwIntentHint: 'State the outcome, the background and the constraints. The next step turns them into a brief you confirm.',
+      nwDraftBrief: 'Draft the brief from this',
+      nwDrafting: 'Drafting…',
+      nwDraftHint: 'Turns the description into an objective, scope, exclusions and acceptance criteria. The next step says who wrote it, and everything stays editable.',
+      nwDraftedByAgent: 'A model drafted this brief. Review or edit it before creating the task.',
+      nwDraftedByAgentModel: 'A model ({model}) drafted this brief. Review or edit it before creating the task.',
+      nwDraftedByAuto: 'This brief was organized by the rules (no model was called). Review or edit it before creating the task.',
       recipeLabel: 'Start from a recipe',
       recipeResearchTitle: 'Research a topic',
       recipeResearchHint: 'Options, market or technical research',
@@ -2868,6 +2991,8 @@ window.__ModuleLoader__.load({
       notificationKind_system: 'System',
       notificationRead: 'Marked read',
       notificationRestored: 'Notification restored',
+      notificationsSnoozed: 'Snoozed {count}',
+      notificationsRestored: 'Restored {count} notifications',
       undo: 'Undo',
       notificationSeverityCritical: 'Expiring soon',
       notificationAll: 'All',
@@ -2896,9 +3021,22 @@ window.__ModuleLoader__.load({
       shortcutNew: 'N new',
       // ── Team ──
       teamModel: 'Model',
-      teamModelAccess: 'Model & permissions',
-      teamRolesFromWorkflows: 'Roles come from the stages a workflow defines; model, provider and permission scope have no source in this system yet, so they read as not configured.',
-      teamNotConfigured: 'Not configured',
+      teamModelWorkspace: 'Set in the workbench: {model}',
+      teamModelConfig: 'From the plugin configuration: {model} (can be overridden here)',
+      teamModelDefault: "The host's default model (none specified)",
+      teamModelLastUsed: 'Last run used: {model} · {time}',
+      teamModelEdit: 'Set model',
+      teamModelPlaceholder: 'provider/model[/effort]',
+      teamModelHint: "Only decides which model this role's next attempts are created with; the host's model configuration is not changed.",
+      teamModelClear: 'Use default',
+      teamLatency: 'Average time',
+      teamLatencyValue: '{minutes} min on average over {days} days ({count} attempts)',
+      teamLatencyNone: 'No finished attempt in the last {days} days',
+      teamCost: 'Cost',
+      teamCostNone: 'Not recorded: the host reports no billing',
+      teamPermissions: 'Permission scope',
+      teamPermissionsNote: 'Decided per run by the network policy, the granted tools and the workspace',
+      teamRolesFromWorkflows: 'Roles come from the stages a workflow defines. A model route can be set here; a route from the plugin configuration is shown as overridable.',
       teamDetail: 'Role detail',
       teamStages: 'Stages owned',
       // ── Library ──
@@ -2908,19 +3046,46 @@ window.__ModuleLoader__.load({
       libraryPacks: 'Workflow packs',
       librarySkillDetail: 'Skill detail',
       libraryEnabled: 'Enabled',
-      libraryEnableHint: 'Enablement is decided by runtime registration; this surface only reports the fact.',
+      libraryDisabled: 'Disabled',
+      libraryEnableAction: 'Enable',
+      libraryDisableAction: 'Disable',
+      libraryEnableHint: 'A disabled skill is no longer offered to the model or the user by the host; enabling it brings it back at once.',
+      libraryInvocation: 'Who may invoke it',
+      libraryInvocationLast: 'At least one caller stays; disable the skill if neither should have it.',
+      libraryInvocationOff: 'The skill is disabled; who may invoke it applies once it is enabled.',
       libraryPrinciplesEmpty: 'No principle file could be read.',
       // Skill metadata arrives in English from the runtime. The panel's own
       // language wins for the fields a reader actually reads; unknown skills
       // fall back to the runtime text instead of showing a blank.
       skillAbout: 'About',
       skillWhen: 'When to use',
+      skillInputs: 'Inputs',
+      skillOutputs: 'Outputs',
+      skillNotConfigured: 'Not configured',
       skillSource: 'Source',
+      skillVersion: 'Version',
+      skillVersionBundled: 'Ships with plugin {version}',
       skillInvocation: 'Invocation',
       skillIdentifier: 'ID',
+      skillLastUsed: 'Last used',
+      skillLastUsedUnknown: 'Not recorded by the host',
+      skillSettingChanged: 'Setting changed',
       skillModelInvocable: 'Model-invocable',
       skillUserInvocable: 'User-invocable',
       skillSourceBundled: 'Bundled',
+      skillEvaluate: 'Evaluation',
+      skillRecheck: 'Check again',
+      skillEvaluateSummary: '{passed} of {total} checks pass',
+      skillCheckPassed: 'Passed',
+      skillCheckFailed: 'Failed',
+      skillCheckUnknown: 'Unknown',
+      skillUsageNote: 'The host does not report skill usage to a provider, so there is no use count and no last-used time here.',
+      skillSaveFailed: 'The setting was not saved: {reason}',
+      skillDetailFailed: 'The skill detail could not be read.',
+      skillCheck_offered: 'The host offers what the setting says',
+      skillCheck_metadata: 'Purpose and when-to-use are stated',
+      skillCheck_body: 'The body loads and has sections',
+      skillCheck_io: 'Inputs and outputs are declared',
       'skillTitle_architect': 'Architecture',
       'skillTitle_interrogate': 'Interrogation',
       'skillTitle_investigation': 'Investigation',
@@ -3008,6 +3173,17 @@ window.__ModuleLoader__.load({
       triggerPaused: 'Paused: {reason}',
       triggerFailures: '{n} consecutive failures',
       triggerLastRun: 'Last outcome: {status}',
+      triggerEdit: 'Edit',
+      triggerSave: 'Save changes',
+      triggerSaved: 'Trigger updated',
+      triggerEditing: 'Editing "{name}"',
+      triggerKindFixed: 'How a trigger fires cannot be changed after it is created.',
+      triggerSecretEditHint: 'Leave empty to keep the current secret; a value replaces it.',
+      triggerHistory: 'History',
+      triggerHistoryTitle: 'Firing history',
+      triggerHistoryEmpty: 'No firings yet.',
+      triggerHistoryFailed: 'Firing history could not be loaded',
+      triggerHistoryMore: '{count} in total; showing the latest 20.',
       wakeupTitle: 'Wakeup rules',
       wakeupPause: 'Pause',
       wakeupResume: 'Resume',
@@ -3287,10 +3463,22 @@ window.__ModuleLoader__.load({
         const query = search.toString()
         return call(`/queries/activity-global${query === '' ? '' : `?${query}`}`)
       },
-      analytics: (days) => call(`/queries/analytics${days === undefined || days === null ? '' : `?days=${encodeURIComponent(days)}`}`),
+      // A preset is a number of days; a custom window is { from, to } as UTC days.
+      analytics: (range) => {
+        const search = new URLSearchParams()
+        if (range !== null && typeof range === 'object') {
+          if (range.from !== undefined) search.set('from', range.from)
+          if (range.to !== undefined) search.set('to', range.to)
+        } else if (range !== undefined && range !== null) {
+          search.set('days', String(range))
+        }
+        const query = search.toString()
+        return call(`/queries/analytics${query === '' ? '' : `?${query}`}`)
+      },
       workflows: () => call('/queries/workflows'),
       team: () => call('/queries/team'),
       skills: () => call('/queries/skills'),
+      skill: (name) => call(`/queries/skill?name=${encodeURIComponent(name)}`),
       outbox: (limit = 50, status = null) => call(`/queries/outbox?limit=${limit}`
         + (status === null ? '' : `&status=${encodeURIComponent(status)}`)),
       integrity: () => call('/queries/integrity'),
@@ -3305,6 +3493,7 @@ window.__ModuleLoader__.load({
       principles: () => call('/queries/principles'),
       wakeups: () => call('/queries/wakeups'),
       triggers: () => call('/queries/triggers'),
+      triggerRuns: (id) => call(`/queries/trigger-runs?id=${encodeURIComponent(id)}`),
       playbooks: () => call('/queries/playbooks'),
       dependencyGraph: () => call('/queries/dependencies'),
     }
@@ -3337,6 +3526,7 @@ window.__ModuleLoader__.load({
       setWorkspaceRoot: (body) => call('/commands/set-workspace-root', body),
       reorder: (body) => call('/commands/reorder-work', body),
       previewPlan: (body) => call('/commands/preview-plan', body),
+      draftBrief: (body) => call('/commands/draft-brief', body),
       applyPlan: (body) => call('/commands/apply-plan', body),
       pauseRun: (body) => call('/commands/pause-run', body),
       resumeRun: (body) => call('/commands/resume-run', body),
@@ -3357,6 +3547,8 @@ window.__ModuleLoader__.load({
       notificationRead: (body) => call('/commands/notification-read', body),
       notificationSnooze: (body) => call('/commands/notification-snooze', body),
       notificationRestore: (body) => call('/commands/notification-restore', body),
+      notificationsSnooze: (body) => call('/commands/notifications-snooze', body),
+      notificationsRestore: (body) => call('/commands/notifications-restore', body),
       previewTransition: (body) => call('/commands/preview-transition', body),
       createSavedView: (body) => call('/commands/create-saved-view', body),
       deleteSavedView: (body) => call('/commands/delete-saved-view', body),
@@ -3370,6 +3562,9 @@ window.__ModuleLoader__.load({
       fireTrigger: (body) => call('/commands/fire-trigger', body),
       pauseTrigger: (body) => call('/commands/pause-trigger', body),
       resumeTrigger: (body) => call('/commands/resume-trigger', body),
+      updateTrigger: (body) => call('/commands/update-trigger', body),
+      updateSkillSetting: (body) => call('/commands/update-skill-setting', body),
+      recover: (body) => call('/commands/recover', body),
       pauseWakeup: (body) => call('/commands/pause-wakeup', body),
       resumeWakeup: (body) => call('/commands/resume-wakeup', body),
     }
@@ -5916,6 +6111,39 @@ window.__ModuleLoader__.load({
         if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
       }, [])
 
+      // The Inbox puts a whole selection aside in one call and takes it back
+      // the same way. Both wait for the feed, so by the time a handler
+      // resolves the rows are gone (or back) on screen.
+      const restoreNotifications = React.useCallback(async (keys) => {
+        try {
+          await commands.notificationsRestore({ keys })
+          await loadFeed()
+          showNotice(keys.length > 1
+            ? fmt(t('notificationsRestored'), { count: keys.length })
+            : t('notificationRestored'))
+        } catch (error) {
+          showNotice(errorTitle(error, t), 6000, null, {
+            tone: 'error', detail: String(error?.message ?? error),
+          })
+        }
+      }, [loadFeed, showNotice, t])
+      const snoozeNotifications = React.useCallback(async (keys, minutes) => {
+        try {
+          await commands.notificationsSnooze({ keys, minutes })
+          await loadFeed()
+          showNotice(keys.length > 1
+            ? fmt(t('notificationsSnoozed'), { count: keys.length })
+            : t('notificationSnoozed'), 6000, {
+            label: t('undo'),
+            run: () => restoreNotifications(keys),
+          })
+        } catch (error) {
+          showNotice(errorTitle(error, t), 6000, null, {
+            tone: 'error', detail: String(error?.message ?? error),
+          })
+        }
+      }, [loadFeed, showNotice, t, restoreNotifications])
+
       const tabRefs = React.useRef({})
       const selectTab = React.useCallback((key) => {
         setTab(key)
@@ -6399,18 +6627,7 @@ window.__ModuleLoader__.load({
               })
             },
             onOpenInbox: () => { setFeedOpen(false); setTab('focus'); setFocusMode('inbox') },
-            onSnooze: async (key, minutes) => {
-              await commands.notificationSnooze({ key, minutes })
-              loadFeed()
-              showNotice(t('notificationSnoozed'), 6000, {
-                label: t('undo'),
-                run: async () => {
-                  await commands.notificationRestore({ key })
-                  loadFeed()
-                  showNotice(t('notificationRestored'))
-                },
-              })
-            },
+            onSnooze: (key, minutes) => snoozeNotifications([key], minutes),
             onResumeNotice: async (entry) => {
               const subject = entry.subject ?? {}
               try {
@@ -6592,6 +6809,7 @@ window.__ModuleLoader__.load({
         body = h(Focus, {
           overview, items: boardItems, projects, settings, t, openTask, decideApproval, act, busy, delegate,
           mode: focusMode, onModeChange: setFocusMode,
+          feed, snooze: snoozeNotifications, restore: restoreNotifications,
         })
       } else if (tab === 'work') {
         const selectedItem = (boardItems ?? []).find((item) => item.id === selectedId)
@@ -6748,9 +6966,12 @@ window.__ModuleLoader__.load({
         body = libraryError !== null && library.skills.length === 0 && library.playbooks.length === 0
           ? unavailable('library-error', t('library'), libraryError, () => setLibraryReload((n) => n + 1))
           : h(LibraryPage, {
-            library, t, openSkill: librarySkill, onOpenSkill: setLibrarySkill,
+            library, t, openSkill: librarySkill, onOpenSkill: setLibrarySkill, openTask,
             stale: libraryError === null ? null : errorTitle(libraryError, t),
             onRetry: () => setLibraryReload((n) => n + 1),
+            // A skill setting changes what the list rows say, so a saved change
+            // reads the catalogue again.
+            reload: () => setLibraryReload((n) => n + 1),
           })
       } else if (tab === 'activity') {
         body = h(ActivityPage, { t, openTask })
@@ -6783,6 +7004,7 @@ window.__ModuleLoader__.load({
         body = h(Focus, {
           overview, items: boardItems, projects, settings, t, openTask, decideApproval, act, busy, delegate,
           mode: focusMode, onModeChange: setFocusMode,
+          feed, snooze: snoozeNotifications, restore: restoreNotifications,
         })
       }
 
@@ -7267,6 +7489,9 @@ window.__ModuleLoader__.load({
     const fallbackT = (key) => en[key] ?? key
     let localeRef = fallbackT
 
+    /** How many snoozed rows the Inbox lists before it counts the rest. */
+    const INBOX_SNOOZED_SHOWN = 20
+
     /**
      * Focus: the landing page. It answers four questions before any number:
      * what needs a decision, what is moving, what was delivered, and what can I
@@ -7274,7 +7499,7 @@ window.__ModuleLoader__.load({
      */
     function Focus({
       overview, items, projects, settings, t, openTask, decideApproval, act, busy, delegate,
-      mode: modeProp, onModeChange,
+      mode: modeProp, onModeChange, feed, snooze, restore,
     }) {
       // The page owns the mode when it passes one, so a notification can open
       // the inbox queue directly; on its own Focus still changes its mode.
@@ -7298,6 +7523,14 @@ window.__ModuleLoader__.load({
       const [confirmingApproval, setConfirmingApproval] = React.useState(null)
       const [answering, setAnswering] = React.useState(null)
       const [reason, setReason] = React.useState('')
+      // Inbox: rows are put aside one at a time or as a selection. `selected`
+      // holds rows, never notification keys, so a row that leaves the queue
+      // cannot be acted on by a selection made before it did.
+      const [selected, setSelected] = React.useState({})
+      const [menuKey, setMenuKey] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+      // Leaving the queue drops both: they belong to the list they were made in.
+      React.useEffect(() => { setSelected({}); setMenuKey(null) }, [mode])
 
       const itemById = new Map((items ?? []).map((item) => [item.id, item]))
       const waitingMeta = (item) => {
@@ -7311,6 +7544,7 @@ window.__ModuleLoader__.load({
         key: `approval-${approval.id}`,
         kind: 'approval',
         approval,
+        notificationKey: approval.notificationKey ?? null,
         itemId: approval.workItemId,
         title: itemById.get(approval.workItemId)?.title ?? t('criterionGeneric'),
         meta: expiryText(approval, t),
@@ -7327,6 +7561,7 @@ window.__ModuleLoader__.load({
           key: `decision-${item.id}`,
           kind: 'decision',
           item,
+          notificationKey: item.notificationKey ?? null,
           itemId: item.id,
           title: item.title,
           meta: waitingMeta(item),
@@ -7338,6 +7573,7 @@ window.__ModuleLoader__.load({
           key: `attention-${item.id}`,
           kind: 'attention',
           item,
+          notificationKey: item.notificationKey ?? null,
           itemId: item.id,
           title: item.title,
           meta: waitingMeta(item),
@@ -7349,6 +7585,7 @@ window.__ModuleLoader__.load({
           key: `review-${item.id}`,
           kind: 'review',
           item,
+          notificationKey: item.notificationKey ?? null,
           itemId: item.id,
           title: item.title,
           meta: waitingMeta(item),
@@ -7372,6 +7609,19 @@ window.__ModuleLoader__.load({
           taskNeeds[at].entries.push(entry)
         }
       }
+      // A row the person put aside is out of every queue until it comes back.
+      // The bell already hides a snoozed occurrence; the Inbox has to agree
+      // with the bell, or the same row is both gone and still here.
+      const snoozedKeys = new Set((feed?.snoozed ?? []).map((entry) => entry.key))
+      const isSnoozed = (entry) => typeof entry.notificationKey === 'string'
+        && snoozedKeys.has(entry.notificationKey)
+      const liveNeeds = taskNeeds.filter((task) => !task.entries.every(isSnoozed))
+      // What a row would still put aside: the occurrences of it that are live.
+      const liveKeys = (task) => task.entries
+        .filter((entry) => !isSnoozed(entry))
+        .map((entry) => entry.notificationKey)
+        .filter((key) => typeof key === 'string')
+
       // The row's own line: where the task stands, and everything it waits
       // on. A status is already one of the things a task can wait on, so it
       // is not said twice.
@@ -7389,7 +7639,7 @@ window.__ModuleLoader__.load({
       }
       // A task sits in the queue of the entry it was first seen in, so the
       // count strip, the section heading and the rows can never disagree.
-      const queue = (kind) => taskNeeds.filter((task) => task.kind === kind)
+      const queue = (kind) => liveNeeds.filter((task) => task.kind === kind)
       const inMotion = overview?.active ?? []
       // Both links below open the full work list. On a first run that list is
       // empty, so the two sections would spend their only affordance pointing
@@ -7400,7 +7650,7 @@ window.__ModuleLoader__.load({
         .filter((item) => item.status === 'completed')
         .sort((a, b) => String(b.completedAt ?? b.updatedAt).localeCompare(String(a.completedAt ?? a.updatedAt)))
         .slice(0, 4)
-      const pendingCount = taskNeeds.length
+      const pendingCount = liveNeeds.length
       // The overview carries only a summary; the full row (objective, context,
       // revision) comes from the work list, which is the same row the board has.
       const answeringItem = answering === null
@@ -7461,61 +7711,136 @@ window.__ModuleLoader__.load({
         }, t('answerSent'))
       }
 
-      const row = (entry) => h('li', {
-        key: entry.key,
-        className: `wb-focus-row${entry.overdue === true ? ' wb-focus-row-overdue' : ''}`,
-        // The whole row is the target. Pointing anywhere on it lights it up,
-        // so clicking the timestamp or the gap before the action has to work
-        // too — the buttons inside keep their own handlers.
-        onClick: (event) => {
-          if (event.target.closest('button') !== null) return
-          openTask(entry.itemId)
+      // A click on a control inside a row belongs to that control, not to the
+      // row behind it.
+      const inControl = (event) => event.target.closest('button') !== null
+        || event.target.closest('input') !== null
+
+      const toggleSelected = (key) => setSelected((current) => {
+        const next = { ...current }
+        if (next[key] === true) delete next[key]
+        else next[key] = true
+        return next
+      })
+
+      const putAside = async (keys, minutes) => {
+        setPending(true)
+        try {
+          await snooze(keys, minutes)
+        } finally {
+          setPending(false)
+        }
+      }
+
+      const bringBack = async (keys) => {
+        setPending(true)
+        try {
+          await restore(keys)
+        } finally {
+          setPending(false)
+        }
+      }
+
+      const row = (entry, inbox = false) => {
+        const keys = inbox ? liveKeys(entry) : []
+        const canSnooze = keys.length > 0 && typeof snooze === 'function'
+        const opened = canSnooze && menuKey === entry.key
+        const locked = busy === true || pending
+        return h('li', {
+          key: entry.key,
+          className: `wb-focus-row${entry.overdue === true ? ' wb-focus-row-overdue' : ''}${inbox ? ' wb-inbox-row' : ''}${inbox && selected[entry.key] === true ? ' wb-inbox-row-selected' : ''}`,
+          // The whole row is the target. Pointing anywhere on it lights it up,
+          // so clicking the timestamp or the gap before the action has to work
+          // too — the buttons inside keep their own handlers.
+          onClick: (event) => {
+            if (inControl(event)) return
+            openTask(entry.itemId)
+          },
         },
-      },
-        h('button', {
-          type: 'button', className: 'wb-focus-open',
-          'data-testid': `focus-row-${entry.itemId}`,
-          onClick: () => openTask(entry.itemId),
-        }, [
-          h('span', { key: 'title', className: 'wb-row-title', title: entry.title }, [
-            entry.title,
-            entry.critical === true ? h('span', {
-              key: 'sev', className: 'wb-tag wb-tag-danger wb-row-tag',
-            }, t('notificationSeverityCritical')) : null,
+          canSnooze ? h('input', {
+            key: 'select', type: 'checkbox', className: 'wb-inbox-check',
+            'data-testid': `inbox-select-${entry.itemId}`,
+            'aria-label': fmt(t('inboxSelectFor'), { title: entry.title }),
+            checked: selected[entry.key] === true,
+            onChange: () => toggleSelected(entry.key),
+          }) : null,
+          h('button', {
+            type: 'button', className: 'wb-focus-open',
+            'data-testid': `focus-row-${entry.itemId}`,
+            onClick: () => openTask(entry.itemId),
+          }, [
+            h('span', { key: 'title', className: 'wb-row-title', title: entry.title }, [
+              entry.title,
+              entry.critical === true ? h('span', {
+                key: 'sev', className: 'wb-tag wb-tag-danger wb-row-tag',
+              }, t('notificationSeverityCritical')) : null,
+            ]),
+            h('span', { key: 'detail', className: 'wb-muted wb-small' }, taskDetail(entry)),
           ]),
-          h('span', { key: 'detail', className: 'wb-muted wb-small' }, taskDetail(entry)),
-        ]),
-        // Time and action share one right-hand column: a timestamp floating
-        // 600px away from its button reads as belonging to the row below.
-        // The time goes last so every row's time ends at the same edge: with
-        // the button in front of it, a row that had no button (a blocked task
-        // in 需要你处理) put its time 57px further right than its neighbours,
-        // and the column read as ragged.
-        h('div', { key: 'trail', className: 'wb-focus-trail' }, [
-        entry.kind === 'approval' ? h('span', { key: 'actions', className: 'wb-inline' }, [
-          h('button', {
-            key: 'ok', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary', disabled: busy,
-            'data-testid': `focus-approve-${entry.approval.id}`,
-            onClick: () => setConfirmingApproval(entry.approval),
-          }, t('approveAndExecute')),
-          h('button', {
-            key: 'no', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
-            'data-testid': `focus-reject-${entry.approval.id}`,
-            onClick: () => { setReason(''); setRejecting(entry.approval) },
-          }, t('reject')),
-        ]) : null,
-        entry.kind === 'review' ? h('button', {
-          key: 'review', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
-          'data-testid': `focus-review-${entry.itemId}`,
-          onClick: () => openTask(entry.itemId),
-        }, t('reviewWork')) : null,
-        entry.kind === 'decision' ? h('button', {
-          key: 'answer', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
-          'data-testid': `focus-answer-${entry.itemId}`,
-          onClick: () => setAnswering(entry),
-        }, t('answerOpen')) : null,
-        h('span', { key: 'meta', className: `wb-small${entry.expired ? ' wb-error-text' : ' wb-muted'}` }, entry.meta ?? ''),
-        ]))
+          // Time and action share one right-hand column: a timestamp floating
+          // 600px away from its button reads as belonging to the row below.
+          // The time goes last so every row's time ends at the same edge: with
+          // the button in front of it, a row that had no button (a blocked task
+          // in 需要你处理) put its time 57px further right than its neighbours,
+          // and the column read as ragged.
+          h('div', { key: 'trail', className: 'wb-focus-trail' }, [
+            entry.kind === 'approval' ? h('span', { key: 'actions', className: 'wb-inline' }, [
+              h('button', {
+                key: 'ok', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary', disabled: busy,
+                'data-testid': `focus-approve-${entry.approval.id}`,
+                onClick: () => setConfirmingApproval(entry.approval),
+              }, t('approveAndExecute')),
+              h('button', {
+                key: 'no', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `focus-reject-${entry.approval.id}`,
+                onClick: () => { setReason(''); setRejecting(entry.approval) },
+              }, t('reject')),
+            ]) : null,
+            entry.kind === 'review' ? h('button', {
+              key: 'review', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
+              'data-testid': `focus-review-${entry.itemId}`,
+              onClick: () => openTask(entry.itemId),
+            }, t('reviewWork')) : null,
+            entry.kind === 'decision' ? h('button', {
+              key: 'answer', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
+              'data-testid': `focus-answer-${entry.itemId}`,
+              onClick: () => setAnswering(entry),
+            }, t('answerOpen')) : null,
+            // 稍后提醒 is a disclosure, not a third button on the row: a row
+            // that offers 批准 / 拒绝 / 稍后提醒 / 更多 as four equal controls
+            // makes every one of them look like the next step.
+            canSnooze ? h('button', {
+              key: 'snooze', type: 'button', className: 'wb-link wb-small wb-inbox-snooze-toggle',
+              'data-testid': `inbox-snooze-${entry.itemId}`,
+              'data-inbox-menu': 'true',
+              'aria-expanded': opened ? 'true' : 'false',
+              'aria-controls': `inbox-snooze-menu-${entry.itemId}`,
+              disabled: locked,
+              onClick: () => setMenuKey(opened ? null : entry.key),
+            }, t('notificationSnooze')) : null,
+            h('span', { key: 'meta', className: `wb-small${entry.expired ? ' wb-error-text' : ' wb-muted'}` }, entry.meta ?? ''),
+          ]),
+          // The two choices open under the whole row rather than inside the
+          // trail: nested in the flex line they would drag the time out of line
+          // while open. It is a disclosure of two buttons, not an ARIA menu.
+          opened ? h('div', {
+            key: 'menu', id: `inbox-snooze-menu-${entry.itemId}`, role: 'group',
+            className: 'wb-notif-menu-list wb-inbox-menu', 'aria-label': entry.title,
+            'data-testid': `inbox-snooze-menu-${entry.itemId}`, 'data-inbox-menu': 'true',
+          }, [
+            h('button', {
+              key: '1h', type: 'button', className: 'wb-notif-menu-item',
+              'data-testid': `inbox-snooze-1h-${entry.itemId}`, disabled: locked,
+              onClick: () => { setMenuKey(null); putAside(keys, 60) },
+            }, t('notificationSnooze1h')),
+            h('button', {
+              key: 'tomorrow', type: 'button', className: 'wb-notif-menu-item',
+              'data-testid': `inbox-snooze-tomorrow-${entry.itemId}`, disabled: locked,
+              onClick: () => { setMenuKey(null); putAside(keys, 24 * 60) },
+            }, t('notificationSnoozeTomorrow')),
+          ]) : null,
+        )
+      }
 
       const section = (title, count, action, rows, emptyText) => h('section', { className: 'wb-focus-section' }, [
         h('div', { key: 'head', className: 'wb-section-title' }, [
@@ -7632,6 +7957,92 @@ window.__ModuleLoader__.load({
         h('p', { key: 'hint', id: 'wb-focus-next', className: 'wb-muted wb-small' }, t('delegateHint')),
       ])
 
+      // Batch: the queue is worked through, not read once. The bar names what
+      // is selected and offers the two things a selection can do together —
+      // every other action in the Inbox is a decision about one row.
+      const selectedTasks = liveNeeds.filter((task) => selected[task.key] === true)
+      const allSelected = liveNeeds.length > 0 && selectedTasks.length === liveNeeds.length
+      const bulkSnooze = (minutes) => {
+        const keys = selectedTasks.flatMap(liveKeys)
+        setSelected({})
+        if (keys.length > 0) putAside(keys, minutes)
+      }
+      const bulkBar = liveNeeds.length === 0 || typeof snooze !== 'function' ? null : h('div', {
+        key: 'bulk', className: 'wb-inbox-bulk', role: 'group', 'aria-label': t('inboxBulkLabel'),
+        'data-testid': 'inbox-bulk',
+      }, [
+        h('label', { key: 'all', className: 'wb-inbox-bulk-all' }, [
+          h('input', {
+            key: 'box', type: 'checkbox', 'data-testid': 'inbox-select-all', checked: allSelected,
+            onChange: () => setSelected(allSelected
+              ? {}
+              : Object.fromEntries(liveNeeds.map((task) => [task.key, true]))),
+          }),
+          h('span', { key: 'label' }, t('inboxSelectAll')),
+        ]),
+        h('span', {
+          key: 'count', className: 'wb-muted wb-small', role: 'status',
+          'data-testid': 'inbox-selected-count',
+        }, fmt(t('inboxSelectedCount'), { count: selectedTasks.length })),
+        h('div', { key: 'actions', className: 'wb-inline' }, [
+          h('button', {
+            key: '1h', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'inbox-bulk-snooze-1h',
+            disabled: busy === true || pending || selectedTasks.length === 0,
+            onClick: () => bulkSnooze(60),
+          }, t('notificationSnooze1h')),
+          h('button', {
+            key: 'tomorrow', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'inbox-bulk-snooze-tomorrow',
+            disabled: busy === true || pending || selectedTasks.length === 0,
+            onClick: () => bulkSnooze(24 * 60),
+          }, t('notificationSnoozeTomorrow')),
+          selectedTasks.length === 0 ? null : h('button', {
+            key: 'clear', type: 'button', className: 'wb-link wb-small',
+            'data-testid': 'inbox-bulk-clear', onClick: () => setSelected({}),
+          }, t('inboxClearSelection')),
+        ]),
+      ])
+
+      // What was put aside, with the way back. The bell has the same rows;
+      // the Inbox is where a person comes to take something back early.
+      const snoozedEntries = typeof restore === 'function' ? (feed?.snoozed ?? []) : []
+      const snoozedShown = snoozedEntries.slice(0, INBOX_SNOOZED_SHOWN)
+      const snoozedSection = snoozedEntries.length === 0 ? null : h('section', {
+        key: 'snoozed', className: 'wb-focus-section', 'data-testid': 'inbox-snoozed',
+      }, [
+        h('div', { key: 'head', className: 'wb-section-title' }, [
+          h('h2', { key: 'h' }, t('notificationSnoozed'),
+            h('span', { className: 'wb-count' }, String(snoozedEntries.length))),
+          snoozedEntries.length > 1 ? h('button', {
+            key: 'all', type: 'button', className: 'wb-link',
+            'data-testid': 'inbox-restore-all', disabled: busy === true || pending,
+            onClick: () => bringBack(snoozedEntries.map((entry) => entry.key)),
+          }, t('inboxRestoreAll')) : null,
+        ]),
+        h('ul', { key: 'rows', className: 'wb-focus-list' }, snoozedShown.map((entry) => h('li', {
+          key: entry.key, className: 'wb-focus-row wb-inbox-snoozed-row',
+          'data-testid': `inbox-snoozed-${entry.key}`,
+        }, [
+          h('span', { key: 'open', className: 'wb-focus-open' }, [
+            h('span', { key: 'title', className: 'wb-row-title', title: entry.title }, entry.title),
+            h('span', { key: 'detail', className: 'wb-muted wb-small' }, [
+              t(`notificationKind_${entry.kind}`),
+              ' · ',
+              fmt(t('inboxSnoozedUntil'), { time: shortTime(entry.snoozedUntil, t) }),
+            ].join('')),
+          ]),
+          h('div', { key: 'trail', className: 'wb-focus-trail' }, h('button', {
+            type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': `inbox-restore-${entry.key}`, disabled: busy === true || pending,
+            onClick: () => bringBack([entry.key]),
+          }, t('inboxRestore'))),
+        ]))),
+        snoozedEntries.length > snoozedShown.length ? h('p', {
+          key: 'more', className: 'wb-muted wb-small',
+        }, fmt(t('inboxSnoozedMore'), { count: snoozedEntries.length - snoozedShown.length })) : null,
+      ])
+
       if (mode === 'inbox') {
         return h('div', { className: 'wb-focus', 'data-testid': 'focus-inbox' }, [
           // Back sits where every room puts it: above the title, on the left.
@@ -7651,8 +8062,10 @@ window.__ModuleLoader__.load({
               h('p', { key: 'p', className: 'wb-muted' }, t('inboxFocusLead')),
             ]),
           ]),
-          taskNeeds.length === 0
-            ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'inbox-empty' }, t('inboxEmpty'))
+          bulkBar,
+          liveNeeds.length === 0
+            ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'inbox-empty' },
+              taskNeeds.length === 0 ? t('inboxEmpty') : t('inboxAllSnoozed'))
             : h('div', { key: 'groups', className: 'wb-inbox-groups' }, [
               // Counts for every queue, including the empty ones: hiding a
               // zero group is tidy, but then a user cannot tell whether there
@@ -7680,14 +8093,15 @@ window.__ModuleLoader__.load({
               // Only groups with something in them: three empty headings would
               // make an empty inbox read as three separate failures.
               queue('decision').length === 0 ? null : section(t('inboxDecision'), queue('decision').length, null,
-                queue('decision').map(row), t('inboxEmpty')),
+                queue('decision').map((task) => row(task, true)), t('inboxEmpty')),
               queue('approval').length === 0 ? null : section(t('inboxApproval'), queue('approval').length, null,
-                queue('approval').map(row), t('inboxEmpty')),
+                queue('approval').map((task) => row(task, true)), t('inboxEmpty')),
               queue('review').length === 0 ? null : section(t('inboxReview'), queue('review').length, null,
-                queue('review').map(row), t('inboxEmpty')),
+                queue('review').map((task) => row(task, true)), t('inboxEmpty')),
               queue('attention').length === 0 ? null : section(t('inboxAttention'), queue('attention').length, null,
-                queue('attention').map(row), t('inboxEmpty')),
+                queue('attention').map((task) => row(task, true)), t('inboxEmpty')),
             ]),
+          snoozedSection,
           answeringItem === null ? null : h(AnswerDialog, {
             key: 'answer',
             item: answeringItem,
@@ -7774,7 +8188,7 @@ window.__ModuleLoader__.load({
             key: 'all', type: 'button', className: 'wb-link',
             'data-testid': 'focus-view-inbox', onClick: () => setMode('inbox'),
           }, t('viewAllNeeds')),
-          taskNeeds.slice(0, 5).map(row), t('needsYouEmpty')) : null,
+          liveNeeds.slice(0, 5).map((task) => row(task)), t('needsYouEmpty')) : null,
         hasHistory && hasAnyWork ? h('div', { key: 'columns', className: 'wb-columns wb-focus-columns' }, [
           section(t('inMotion'), inMotion.length,
             hasAnyWork ? h('button', {
@@ -9489,13 +9903,21 @@ window.__ModuleLoader__.load({
 
     /**
      * Roles are derived from workflow manifests: a profile exists because a
-     * stage names it. Model, provider and permission scope have no source in
-     * this system, so the detail says "not configured" instead of inventing
-     * metadata the runtime never supplied.
+     * stage names it. The model a role runs on has two sources — a route set
+     * here and a route in the bundle configuration — and the host's own
+     * selection when neither names one. What the workbench cannot know (what
+     * a run cost, what the host permits outside a run) is said, not invented.
      */
     function TeamPage({ roster, t, openTask, onNewWork, stale, onRetry }) {
       const [workflows, setWorkflows] = React.useState([])
       const [selected, setSelected] = React.useState(null)
+      // The roster the page loaded, unless this page has just changed a model
+      // route: then it shows what the server answered until the page reloads.
+      const [rosterOverride, setRosterOverride] = React.useState(null)
+      const [editingModel, setEditingModel] = React.useState(false)
+      const [modelDraft, setModelDraft] = React.useState('')
+      const [modelBusy, setModelBusy] = React.useState(false)
+      const [modelError, setModelError] = React.useState(null)
       const detailRef = React.useRef(null)
       const detailTitleRef = React.useRef(null)
       const roleButtonRefs = React.useRef({})
@@ -9508,6 +9930,9 @@ window.__ModuleLoader__.load({
       // straight into the next role and never reach 「关闭」. Closing hands
       // that focus back to the card that opened it.
       React.useEffect(() => {
+        setEditingModel(false)
+        setModelError(null)
+        setModelDraft('')
         if (selected !== null) {
           lastOpenRef.current = selected
           if (detailRef.current !== null) detailRef.current.scrollIntoView({ block: 'nearest' })
@@ -9527,13 +9952,38 @@ window.__ModuleLoader__.load({
           .catch(() => {})
         return () => { live = false }
       }, [])
+      // A roster the page loaded later is the newer one.
+      React.useEffect(() => { setRosterOverride(null) }, [roster])
+      const list = rosterOverride ?? roster ?? []
+      const routeText = (route) => (route === null || route === undefined
+        ? ''
+        : [route.provider, route.model, route.reasoningEffort].filter(Boolean).join('/'))
+      // The route decides what this role's next attempt is created with. It is
+      // the workbench's own setting: the host's model configuration is not
+      // touched, and a role with no route keeps the host's selection.
+      const saveModel = async (value) => {
+        if (modelBusy) return
+        setModelBusy(true)
+        setModelError(null)
+        try {
+          await commands.updateWorkspacePolicy({ policy: { models: { [selected]: value } } })
+          const next = await queries.team()
+          setRosterOverride(Array.isArray(next) ? next : (next?.roles ?? []))
+          setEditingModel(false)
+          setModelDraft('')
+        } catch (cause) {
+          setModelError(cause)
+        } finally {
+          setModelBusy(false)
+        }
+      }
       const stagesFor = (profile) => workflows.flatMap((workflow) =>
         (workflow.stages ?? [])
           .filter((stage) => stage.agentProfile === profile)
           .map((stage) => ({ workflow: workflow.title, stage: stage.title })))
       const role = selected === null
         ? null
-        : ((roster ?? []).find((entry) => entry.profile === selected) ?? null)
+        : (list.find((entry) => entry.profile === selected) ?? null)
       const roleStages = role === null ? [] : stagesFor(role.profile)
       // 「缺陷修复 · 复现 / · 诊断 / · 修复 …」 repeated the workflow name on
       // every line: the list is a set of stages per workflow, so say it that
@@ -9619,17 +10069,89 @@ window.__ModuleLoader__.load({
                   : ` · ${fmt(t('teamSuccessRate'), { rate: `${Math.round(role.activity.successRate * 100)}%` })}`,
               ]),
             ]),
-            // Model, provider and permission scope share one answer here,
-            // because this system has no source for any of them: three
-            // rows of "not configured" only spread the same fact out.
+            // The model row says which of the three sources applies, and lets
+            // a person set one. The last model the host actually ran is a
+            // fact about the past and is shown as such.
             h('div', { key: 'model' }, [
-              h('dt', { key: 'k' }, t('teamModelAccess')),
-              h('dd', { key: 'v', className: 'wb-muted' }, t('teamNotConfigured')),
+              h('dt', { key: 'k' }, t('teamModel')),
+              h('dd', { key: 'v' }, [
+                h('p', { key: 'route', 'data-testid': `team-model-${role.profile}` },
+                  role.model?.source === 'workspace'
+                    ? fmt(t('teamModelWorkspace'), { model: routeText(role.model.route) })
+                    : role.model?.source === 'config'
+                      ? fmt(t('teamModelConfig'), { model: routeText(role.model.route) })
+                      : t('teamModelDefault')),
+                role.model?.lastUsed === null || role.model?.lastUsed === undefined ? null : h('p', {
+                  key: 'used', className: 'wb-muted wb-small',
+                  'data-testid': `team-model-used-${role.profile}`,
+                }, fmt(t('teamModelLastUsed'), {
+                  model: role.model.lastUsed.model,
+                  time: shortTime(role.model.lastUsed.at, t),
+                })),
+                editingModel ? h('div', { key: 'form', className: 'wb-attach-picker' }, [
+                  h('input', {
+                    key: 'input', className: 'wb-input', value: modelDraft,
+                    placeholder: t('teamModelPlaceholder'),
+                    'aria-label': t('teamModel'),
+                    'data-testid': 'team-model-input',
+                    disabled: modelBusy,
+                    onChange: (event) => setModelDraft(event.target.value),
+                  }),
+                  h('button', {
+                    key: 'save', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
+                    'data-testid': 'team-model-save',
+                    disabled: modelBusy || modelDraft.trim() === '',
+                    onClick: () => saveModel(modelDraft.trim()),
+                  }, t('save')),
+                  h('button', {
+                    key: 'clear', type: 'button', className: 'wb-btn wb-btn-small',
+                    'data-testid': 'team-model-clear',
+                    disabled: modelBusy || role.model?.source !== 'workspace',
+                    onClick: () => saveModel(null),
+                  }, t('teamModelClear')),
+                  h('button', {
+                    key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+                    disabled: modelBusy, onClick: () => setEditingModel(false),
+                  }, t('cancel')),
+                ]) : h('button', {
+                  key: 'edit', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': `team-model-edit-${role.profile}`,
+                  onClick: () => setEditingModel(true),
+                }, t('teamModelEdit')),
+                editingModel ? h('p', {
+                  key: 'hint', className: 'wb-muted wb-small',
+                }, t('teamModelHint')) : null,
+                modelError === null ? null : h('p', {
+                  key: 'error', className: 'wb-error-text', role: 'alert',
+                  'data-testid': 'team-model-error',
+                }, errorTitle(modelError, t)),
+              ]),
+            ]),
+            h('div', { key: 'latency' }, [
+              h('dt', { key: 'k' }, t('teamLatency')),
+              h('dd', { key: 'v', 'data-testid': `team-latency-${role.profile}` },
+                role.latency?.avgMinutes === null || role.latency?.avgMinutes === undefined
+                  ? fmt(t('teamLatencyNone'), { days: role.latency?.windowDays ?? 7 })
+                  : fmt(t('teamLatencyValue'), {
+                    days: role.latency.windowDays,
+                    minutes: role.latency.avgMinutes,
+                    count: role.latency.count,
+                  })),
+            ]),
+            // Cost has no source: the host reports no billing, so the row
+            // says that instead of showing a number nobody measured.
+            h('div', { key: 'cost' }, [
+              h('dt', { key: 'k' }, t('teamCost')),
+              h('dd', { key: 'v', className: 'wb-muted' }, t('teamCostNone')),
+            ]),
+            h('div', { key: 'permissions' }, [
+              h('dt', { key: 'k' }, t('teamPermissions')),
+              h('dd', { key: 'v', className: 'wb-muted' }, t('teamPermissionsNote')),
             ]),
           ]),
           h('p', { key: 'note', className: 'wb-muted wb-small' }, t('teamRolesFromWorkflows')),
         ]),
-        (roster ?? []).length === 0
+        list.length === 0
           ? h(EmptyState, {
             key: 'empty',
             testid: 'team-empty',
@@ -9646,7 +10168,7 @@ window.__ModuleLoader__.load({
           // the intro sentence above already says what the grid is.
           : h('section', { key: 'roles', 'aria-labelledby': 'wb-team-roster' }, [
             h('h2', { key: 'label', id: 'wb-team-roster', className: 'wb-sr-only' }, t('teamRoles')),
-            h('div', { key: 'grid', className: 'wb-cards wb-team-grid' }, (roster ?? []).map((entry) => {
+            h('div', { key: 'grid', className: 'wb-cards wb-team-grid' }, list.map((entry) => {
             // One work item can be assigned more than once (pause/retry). The
             // card lists work, not attempts, so the row appears once.
             const recent = (entry.recent ?? []).filter((row, index, all) =>
@@ -9775,7 +10297,13 @@ window.__ModuleLoader__.load({
       return t('triggerPausedGeneric')
     }
 
-    function TriggersSection({ t }) {
+    const EMPTY_TRIGGER_FORM = {
+      name: '', kind: 'manual', intervalMinutes: '30', title: '', objective: '', secret: '',
+    }
+    /** How many firings one open history lists before it counts the rest. */
+    const TRIGGER_HISTORY_SHOWN = 20
+
+    function TriggersSection({ t, openTask }) {
       const [triggers, setTriggers] = React.useState(null)
       const [wakeups, setWakeups] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
@@ -9785,9 +10313,18 @@ window.__ModuleLoader__.load({
       const [messageIsError, setMessageIsError] = React.useState(false)
       const [loadError, setLoadError] = React.useState(null)
       const [deleteTarget, setDeleteTarget] = React.useState(null)
-      const [form, setForm] = React.useState({
-        name: '', kind: 'manual', intervalMinutes: '30', title: '', objective: '', secret: '',
-      })
+      // Editing reuses the create form: the row being edited is the form's
+      // subject, and a trigger's kind never changes once it exists.
+      const [editing, setEditing] = React.useState(null)
+      // The firing history is read when it is opened, not with the list: a
+      // trigger that fires every minute would otherwise carry its rows into
+      // every list read.
+      const [historyFor, setHistoryFor] = React.useState(null)
+      const [history, setHistory] = React.useState(null)
+      const [historyError, setHistoryError] = React.useState(null)
+      const historyRef = React.useRef(null)
+      const nameRef = React.useRef(null)
+      const [form, setForm] = React.useState(EMPTY_TRIGGER_FORM)
       const load = React.useCallback(() => {
         setLoadError(null)
         queries.triggers()
@@ -9818,7 +10355,79 @@ window.__ModuleLoader__.load({
           })
           .finally(() => setBusy(false))
       }
-      const create = () => {
+      const stopEdit = () => {
+        setEditing(null)
+        setForm(EMPTY_TRIGGER_FORM)
+      }
+      const startEdit = (trigger) => {
+        setEditing(trigger)
+        setForm({
+          name: trigger.name,
+          kind: trigger.kind,
+          intervalMinutes: trigger.intervalMinutes === null ? '30' : String(trigger.intervalMinutes),
+          title: trigger.template?.title ?? '',
+          objective: trigger.template?.objective ?? '',
+          // A secret is never read back, so the box starts empty and an empty
+          // box keeps the one the trigger already has.
+          secret: '',
+        })
+        setMessage('')
+        setMessageDetail('')
+        setMessageIsError(false)
+        nameRef.current?.focus?.()
+      }
+      const toggleHistory = (trigger) => {
+        if (historyFor === trigger.id) {
+          historyRef.current = null
+          setHistoryFor(null)
+          return
+        }
+        historyRef.current = trigger.id
+        setHistoryFor(trigger.id)
+        setHistory(null)
+        setHistoryError(null)
+        queries.triggerRuns(trigger.id)
+          .then((rows) => { if (historyRef.current === trigger.id) setHistory(rows ?? []) })
+          .catch((cause) => { if (historyRef.current === trigger.id) setHistoryError(cause) })
+      }
+      const historyPanel = (trigger) => {
+        if (historyFor !== trigger.id) return null
+        const rows = history ?? []
+        return h('div', {
+          key: 'history', className: 'wb-trigger-history', 'data-testid': `trigger-history-${trigger.id}`,
+        }, [
+          h('h4', { key: 'h', className: 'wb-small' }, t('triggerHistoryTitle')),
+          historyError !== null
+            ? h('p', {
+              key: 'error', className: 'wb-small wb-error-text', role: 'alert',
+              title: String(historyError?.message ?? historyError),
+            }, t('triggerHistoryFailed'))
+            : history === null
+              ? h('p', { key: 'loading', className: 'wb-muted wb-small' }, t('loading'))
+              : rows.length === 0
+                ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('triggerHistoryEmpty'))
+                : h('ul', { key: 'rows', className: 'wb-list wb-small' }, rows.slice(0, TRIGGER_HISTORY_SHOWN).map((entry) => h('li', {
+                  key: entry.id, 'data-testid': `trigger-run-${entry.id}`,
+                }, [
+                  h('span', { key: 'time' }, shortTime(entry.createdAt)),
+                  h('span', {
+                    key: 'status', className: entry.status === 'failed' ? 'wb-error-text' : 'wb-muted',
+                  }, ` · ${triggerRunText(entry, t)}`),
+                  entry.summary === null || entry.summary === undefined ? null : h('span', {
+                    key: 'summary', className: 'wb-muted wb-trigger-run-summary', title: entry.summary,
+                  }, ` · ${entry.summary}`),
+                  entry.workItemId === null || typeof openTask !== 'function' ? null : h('button', {
+                    key: 'open', type: 'button', className: 'wb-link wb-small',
+                    'data-testid': `trigger-run-open-${entry.id}`, onClick: () => openTask(entry.workItemId),
+                  }, t('openWork')),
+                ]))),
+          history !== null && rows.length > TRIGGER_HISTORY_SHOWN ? h('p', {
+            key: 'more', className: 'wb-muted wb-small',
+          }, fmt(t('triggerHistoryMore'), { count: rows.length })) : null,
+        ])
+      }
+
+      const submit = () => {
         // The server says only "the submitted content is invalid"; name the
         // field that is missing before sending the request.
         const name = form.name.trim()
@@ -9839,6 +10448,22 @@ window.__ModuleLoader__.load({
           setMessageIsError(true)
           return
         }
+        if (editing !== null) {
+          // Only what the form shows is rewritten; the rest of the template
+          // (type, project, rubric) is the trigger's own and stays as it is.
+          run(commands.updateTrigger({
+            id: editing.id,
+            name: form.name,
+            ...(editing.kind === 'interval' ? { intervalMinutes: Number(form.intervalMinutes) } : {}),
+            // An empty box keeps the secret the trigger already has.
+            ...(form.secret === '' ? {} : { secret: form.secret }),
+            template: { ...(editing.template ?? {}), title: form.title, objective: form.objective },
+          }), () => {
+            stopEdit()
+            return t('triggerSaved')
+          })
+          return
+        }
         run(commands.createTrigger({
           name: form.name,
           kind: form.kind,
@@ -9849,7 +10474,7 @@ window.__ModuleLoader__.load({
           ...(form.secret === '' ? {} : { secret: form.secret }),
           template: { title: form.title, objective: form.objective, type: 'automation', status: 'ready' },
         }), () => {
-          setForm({ name: '', kind: 'manual', intervalMinutes: '30', title: '', objective: '', secret: '' })
+          stopEdit()
           return t('saved')
         })
       }
@@ -9877,7 +10502,8 @@ window.__ModuleLoader__.load({
             ? h('p', { key: 'empty', className: 'wb-muted' }, t('triggersEmpty'))
             : h('ul', { key: 'list', className: 'wb-list' }, triggers.map((trigger) => h('li', {
               key: trigger.id, 'data-testid': `trigger-${trigger.id}`,
-            }, h('div', { className: 'wb-inline' }, [
+            }, [
+              h('div', { key: 'row', className: 'wb-inline' }, [
               h('strong', { key: 'name' }, trigger.name),
               h('span', { key: 'kind', className: 'wb-muted wb-small' },
                 dictLabel(`trigger${trigger.kind === 'interval' ? 'Interval' : trigger.kind === 'webhook' ? 'Webhook' : 'Manual'}`, trigger.kind, t)),
@@ -9928,53 +10554,82 @@ window.__ModuleLoader__.load({
                   onClick: () => run(commands.resumeTrigger({ id: trigger.id }), t('saved')),
                 }, t('triggerResume')),
               h('button', {
+                key: 'edit', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `trigger-edit-${trigger.id}`,
+                onClick: () => startEdit(trigger),
+              }, t('triggerEdit')),
+              h('button', {
+                key: 'history', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `trigger-history-toggle-${trigger.id}`,
+                'aria-expanded': historyFor === trigger.id ? 'true' : 'false',
+                onClick: () => toggleHistory(trigger),
+              }, t('triggerHistory')),
+              h('button', {
                 key: 'delete', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
                 'data-testid': `trigger-delete-${trigger.id}`,
                 onClick: () => setDeleteTarget(trigger),
               }, t('triggerDelete')),
-            ])))),
+              ]),
+              historyPanel(trigger),
+            ]))),
         h('div', { key: 'form', className: 'wb-trigger-form' }, [
+          editing === null ? null : h('p', {
+            key: 'editing', className: 'wb-small', 'data-testid': 'trigger-editing',
+          }, fmt(t('triggerEditing'), { name: editing.name })),
+          // The fields take the panel's own field classes, as every other form
+          // does: a bare control has no focus treatment, and on a touch screen
+          // no 40px floor and a font small enough to make a phone zoom in.
           h('label', { key: 'name' }, [t('triggerName'),
             h('input', {
-              value: form.name, 'data-testid': 'trigger-name',
+              ref: nameRef, className: 'wb-input', value: form.name, 'data-testid': 'trigger-name',
               onChange: (event) => setForm({ ...form, name: event.target.value }),
             })]),
           h('label', { key: 'kind' }, [t('triggerKind'),
             h('select', {
-              value: form.kind, 'data-testid': 'trigger-kind',
+              className: 'wb-input', value: form.kind, 'data-testid': 'trigger-kind', disabled: editing !== null,
               onChange: (event) => setForm({ ...form, kind: event.target.value }),
             }, [
               h('option', { key: 'manual', value: 'manual' }, t('triggerManual')),
               h('option', { key: 'webhook', value: 'webhook' }, t('triggerWebhook')),
               h('option', { key: 'interval', value: 'interval' }, t('triggerInterval')),
-            ])]),
+            ]),
+            editing === null ? null : h('span', {
+              key: 'fixed', className: 'wb-muted wb-small',
+            }, t('triggerKindFixed'))]),
           form.kind !== 'interval' ? null : h('label', { key: 'interval' }, [t('triggerIntervalMinutes'),
             h('input', {
-              type: 'number', min: 1, value: form.intervalMinutes, 'data-testid': 'trigger-interval',
+              type: 'number', min: 1, className: 'wb-input', value: form.intervalMinutes, 'data-testid': 'trigger-interval',
               onChange: (event) => setForm({ ...form, intervalMinutes: event.target.value }),
             })]),
           h('label', { key: 'title' }, [t('triggerTemplateTitle'),
             h('input', {
-              value: form.title, 'data-testid': 'trigger-title',
+              className: 'wb-input', value: form.title, 'data-testid': 'trigger-title',
               onChange: (event) => setForm({ ...form, title: event.target.value }),
             })]),
           h('label', { key: 'objective' }, [t('triggerTemplateObjective'),
             h('textarea', {
-              rows: 2, value: form.objective, 'data-testid': 'trigger-objective',
+              rows: 2, className: 'wb-input wb-textarea', value: form.objective, 'data-testid': 'trigger-objective',
               onChange: (event) => setForm({ ...form, objective: event.target.value }),
             })]),
           h('label', { key: 'secret' }, [t('triggerSecret'),
             h('input', {
-              type: 'password', value: form.secret, 'data-testid': 'trigger-secret',
+              type: 'password', className: 'wb-input', value: form.secret, 'data-testid': 'trigger-secret',
               autoComplete: 'new-password', spellCheck: false,
               onChange: (event) => setForm({ ...form, secret: event.target.value }),
             })]),
-          h('p', { key: 'secret-hint', className: 'wb-muted wb-small' }, t('triggerSecretHint')),
-          h('button', {
-            key: 'create', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
-            'data-testid': 'trigger-create', disabled: busy,
-            onClick: create,
-          }, t('triggerCreate')),
+          h('p', { key: 'secret-hint', className: 'wb-muted wb-small' },
+            editing === null ? t('triggerSecretHint') : t('triggerSecretEditHint')),
+          h('div', { key: 'submit', className: 'wb-inline' }, [
+            h('button', {
+              key: 'create', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
+              'data-testid': editing === null ? 'trigger-create' : 'trigger-save', disabled: busy,
+              onClick: submit,
+            }, editing === null ? t('triggerCreate') : t('triggerSave')),
+            editing === null ? null : h('button', {
+              key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'trigger-cancel', disabled: busy, onClick: stopEdit,
+            }, t('cancel')),
+          ]),
         ]),
         message === '' ? null : h('p', {
           key: 'message',
@@ -10029,6 +10684,7 @@ window.__ModuleLoader__.load({
           onConfirm: () => {
             const target = deleteTarget
             setDeleteTarget(null)
+            if (editing !== null && editing.id === target.id) stopEdit()
             run(commands.deleteTrigger({ id: target.id }), t('triggerDeleted'))
           },
           testid: 'trigger-delete-confirm',
@@ -10052,7 +10708,7 @@ window.__ModuleLoader__.load({
       return [...groups.entries()]
     }
 
-    function LibraryPage({ library, t, openSkill, onOpenSkill, stale, onRetry }) {
+    function LibraryPage({ library, t, openSkill, onOpenSkill, stale, onRetry, openTask, reload = onRetry }) {
       const skills = library?.skills ?? []
       const [principles, setPrinciples] = React.useState(null)
       const [principlesOpen, setPrinciplesOpen] = React.useState(false)
@@ -10143,6 +10799,64 @@ window.__ModuleLoader__.load({
       const skillName = (entry) => entry.name ?? entry.id ?? String(entry)
       const skillLabel = (entry) => dictLabel(`skillTitle_${skillName(entry)}`, skillName(entry), t)
 
+      // What the host says about the open skill: its file's facts, the setting
+      // a person gave it, and the evaluation. A list row carries only the
+      // summary, so the card asks for the one it shows.
+      const [detail, setDetail] = React.useState(null)
+      const [detailError, setDetailError] = React.useState(null)
+      const [detailReload, setDetailReload] = React.useState(0)
+      const [saving, setSaving] = React.useState(false)
+      const [saveError, setSaveError] = React.useState(null)
+      const openName = skill === null ? null : skillName(skill)
+      React.useEffect(() => {
+        if (openName === null) {
+          setDetail(null)
+          setDetailError(null)
+          setSaveError(null)
+          return undefined
+        }
+        let live = true
+        queries.skill(openName)
+          .then((value) => { if (live) { setDetail(value); setDetailError(null) } })
+          .catch((cause) => { if (live) { setDetail(null); setDetailError(cause) } })
+        return () => { live = false }
+      }, [openName, detailReload])
+      // Until the detail lands the row's own state is shown, so the card never
+      // carries the previous skill's switch into the next one.
+      const shown = detail !== null && detail.name === openName ? detail : null
+      const enabled = shown === null ? skill?.enabled !== false : shown.enabled
+      const modelInvocable = shown === null
+        ? skill?.invocation?.modelInvocable !== false
+        : shown.invocation.modelInvocable
+      const userInvocable = shown === null
+        ? skill?.invocation?.userInvocable !== false
+        : shown.invocation.userInvocable
+      const inputs = shown?.inputs ?? skill?.inputs ?? []
+      const outputs = shown?.outputs ?? skill?.outputs ?? []
+      // The last scope left cannot be taken away: a skill nobody may invoke is
+      // a disabled skill, and that is the other control's decision.
+      const lastScope = modelInvocable !== userInvocable
+      const changeSetting = (patch) => {
+        if (openName === null || saving) return
+        setSaving(true)
+        setSaveError(null)
+        commands.updateSkillSetting({ name: openName, ...patch })
+          .then(() => {
+            setDetailReload((value) => value + 1)
+            reload()
+          })
+          .catch((cause) => setSaveError(cause))
+          .finally(() => setSaving(false))
+      }
+      const ioList = (key, title, items) => h('section', { key, className: 'wb-skill-field' }, [
+        h('h3', { key: 'h' }, title),
+        items.length === 0
+          ? h('p', { key: 'none', className: 'wb-muted' }, t('skillNotConfigured'))
+          : h('ul', { key: 'list', className: 'wb-skill-io' }, items.map((item, index) => h('li', { key: index }, item))),
+      ])
+      const checks = shown?.checks ?? []
+      const passed = checks.filter((check) => check.ok === true).length
+
       return h('div', { className: 'wb-page', 'data-testid': 'library-page' }, [
         h('div', { key: 'head', className: 'wb-focus-head' }, [
           h('div', { key: 'title' }, [
@@ -10182,9 +10896,42 @@ window.__ModuleLoader__.load({
               onClick: () => onOpenSkill(null),
             }, t('close')),
           ]),
-          h('div', { key: 'state', className: 'wb-inline' }, [
-            h('span', { key: 'chip', className: 'wb-review-chip wb-review-accepted' }, t('libraryEnabled')),
+          h('div', { key: 'state', className: 'wb-inline wb-skill-state' }, [
+            h('span', {
+              key: 'chip', className: `wb-review-chip${enabled ? ' wb-review-accepted' : ''}`,
+              'data-testid': 'library-skill-state',
+            }, enabled ? t('libraryEnabled') : t('libraryDisabled')),
+            h('button', {
+              key: 'toggle', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'library-skill-toggle', disabled: saving,
+              onClick: () => changeSetting({ enabled: !enabled }),
+            }, enabled ? t('libraryDisableAction') : t('libraryEnableAction')),
             h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('libraryEnableHint')),
+          ]),
+          saveError === null ? null : h('p', {
+            key: 'save-error', className: 'wb-error-text wb-small', role: 'alert',
+            'data-testid': 'library-skill-save-error', title: String(saveError?.message ?? saveError),
+          }, fmt(t('skillSaveFailed'), { reason: errorTitle(saveError, t) })),
+          h('fieldset', { key: 'invocation', className: 'wb-skill-invocation', disabled: !enabled || saving }, [
+            h('legend', { key: 'legend', className: 'wb-muted wb-small' }, t('libraryInvocation')),
+            h('label', { key: 'model', className: 'wb-skill-scope' }, [
+              h('input', {
+                key: 'input', type: 'checkbox', checked: modelInvocable,
+                'data-testid': 'library-skill-model', disabled: lastScope && modelInvocable,
+                onChange: (event) => changeSetting({ modelInvocable: event.target.checked }),
+              }),
+              h('span', { key: 'label' }, t('skillModelInvocable')),
+            ]),
+            h('label', { key: 'user', className: 'wb-skill-scope' }, [
+              h('input', {
+                key: 'input', type: 'checkbox', checked: userInvocable,
+                'data-testid': 'library-skill-user', disabled: lastScope && userInvocable,
+                onChange: (event) => changeSetting({ userInvocable: event.target.checked }),
+              }),
+              h('span', { key: 'label' }, t('skillUserInvocable')),
+            ]),
+            h('span', { key: 'hint', className: 'wb-muted wb-small' },
+              enabled ? t('libraryInvocationLast') : t('libraryInvocationOff')),
           ]),
           // Prose gets prose, not a dump of runtime field names: description
           // and when-to-use read as two short sections; provider and
@@ -10200,6 +10947,8 @@ window.__ModuleLoader__.load({
                 h('h3', { key: 'h' }, t('skillWhen')),
                 h('p', { key: 'p' }, skillText(skill, 'whenToUse')),
               ]),
+            ioList('inputs', t('skillInputs'), inputs),
+            ioList('outputs', t('skillOutputs'), outputs),
             h('dl', { key: 'facts', className: 'wb-facts wb-skill-facts' }, [
               skillLabel(skill) === skillName(skill) ? null : h('div', { key: 'id' }, [
                 h('dt', { key: 'k' }, t('skillIdentifier')),
@@ -10212,13 +10961,64 @@ window.__ModuleLoader__.load({
                   skill.source === 'bundled' ? t('skillSourceBundled') : (skill.source ?? ''),
                 ].filter((part) => part !== '').join(' · ')),
               ]),
+              h('div', { key: 'version' }, [
+                h('dt', { key: 'k' }, t('skillVersion')),
+                h('dd', { key: 'v' }, typeof shown?.version === 'string'
+                  ? fmt(t('skillVersionBundled'), { version: shown.version })
+                  : t('skillNotConfigured')),
+              ]),
               h('div', { key: 'invoke' }, [
                 h('dt', { key: 'k' }, t('skillInvocation')),
                 h('dd', { key: 'v' }, [
-                  skill.invocation?.modelInvocable === true ? t('skillModelInvocable') : null,
-                  skill.invocation?.userInvocable === true ? t('skillUserInvocable') : null,
+                  modelInvocable ? t('skillModelInvocable') : null,
+                  userInvocable ? t('skillUserInvocable') : null,
                 ].filter(Boolean).join(' · ') || '—'),
               ]),
+              h('div', { key: 'used' }, [
+                h('dt', { key: 'k' }, t('skillLastUsed')),
+                h('dd', { key: 'v' }, t('skillLastUsedUnknown')),
+              ]),
+              typeof shown?.updatedAt === 'string' ? h('div', { key: 'changed' }, [
+                h('dt', { key: 'k' }, t('skillSettingChanged')),
+                h('dd', { key: 'v' }, [shown.updatedBy ?? '', shortTime(shown.updatedAt, t)]
+                  .filter((part) => part !== '').join(' · ')),
+              ]) : null,
+            ]),
+            h('section', {
+              key: 'evaluation', className: 'wb-skill-field', 'data-testid': 'library-skill-evaluation',
+            }, [
+              h('div', { key: 'head', className: 'wb-inline' }, [
+                h('h3', { key: 'h' }, t('skillEvaluate')),
+                checks.length === 0 ? null : h('span', {
+                  key: 'summary', className: 'wb-muted wb-small',
+                  'data-testid': 'library-skill-evaluation-summary',
+                }, fmt(t('skillEvaluateSummary'), { passed, total: checks.length })),
+                h('button', {
+                  key: 'recheck', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'library-skill-recheck',
+                  onClick: () => setDetailReload((value) => value + 1),
+                }, t('skillRecheck')),
+              ]),
+              detailError !== null
+                ? h('p', {
+                  key: 'failed', className: 'wb-error-text wb-small',
+                  'data-testid': 'library-skill-detail-error',
+                  title: String(detailError?.message ?? detailError),
+                }, t('skillDetailFailed'))
+                : shown === null
+                  ? h('p', { key: 'loading', className: 'wb-muted' }, t('loading'))
+                  : h('ul', { key: 'checks', className: 'wb-skill-checks' }, checks.map((check) => h('li', {
+                    key: check.id,
+                    'data-testid': `library-skill-check-${check.id}`,
+                    className: `wb-skill-check wb-skill-check-${check.ok === true ? 'ok' : check.ok === false ? 'failed' : 'unknown'}`,
+                  }, [
+                    h('span', { key: 'mark', className: 'wb-skill-check-mark', 'aria-hidden': 'true' },
+                      check.ok === true ? '✓' : check.ok === false ? '✕' : '–'),
+                    h('span', { key: 'label' }, dictLabel(`skillCheck_${check.id}`, check.id, t)),
+                    h('span', { key: 'state', className: 'wb-muted wb-small' },
+                      check.ok === true ? t('skillCheckPassed') : check.ok === false ? t('skillCheckFailed') : t('skillCheckUnknown')),
+                  ]))),
+              h('p', { key: 'usage', className: 'wb-muted wb-small' }, t('skillUsageNote')),
             ]),
           ]),
         ]),
@@ -10251,8 +11051,13 @@ window.__ModuleLoader__.load({
                 // differently.
                 onClick: () => onOpenSkill(openSkill === skillKey ? null : skillKey),
               }, [
-              h('span', { key: 'name', className: 'wb-row-title wb-skill-name' },
-                dictLabel(`skillTitle_${skillId}`, skillId, t)),
+              h('span', { key: 'name', className: 'wb-row-title wb-skill-name' }, [
+                dictLabel(`skillTitle_${skillId}`, skillId, t),
+                entry.enabled === false ? h('span', {
+                  key: 'off', className: 'wb-review-chip wb-skill-off',
+                  'data-testid': `library-skill-off-${skillKey}`,
+                }, t('libraryDisabled')) : null,
+              ]),
               entry.description === undefined
                 ? null
                 : h('span', {
@@ -10433,7 +11238,7 @@ window.__ModuleLoader__.load({
                   : fmt(t('principlesExpand'), { n: principlesRules(principles.content) })),
               ]),
         ]),
-        h(TriggersSection, { key: 'triggers', t }),
+        h(TriggersSection, { key: 'triggers', t, openTask }),
       ])
     }
 
@@ -15121,6 +15926,15 @@ window.__ModuleLoader__.load({
     // alone.
 
     const ANALYTICS_RANGES = [7, 14, 30]
+    /** The longest custom window the server answers with, in days. */
+    const ANALYTICS_CUSTOM_MAX_DAYS = 366
+
+    /** A UTC day `offset` days from today, as the date inputs and the server read it. */
+    function analyticsDay(offset = 0) {
+      const now = new Date()
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset))
+        .toISOString().slice(0, 10)
+    }
 
     function analyticsScale(maxValue) {
       const max = Math.max(1, Number(maxValue) || 0)
@@ -15320,6 +16134,13 @@ window.__ModuleLoader__.load({
 
     function AnalyticsPage({ t }) {
       const [days, setDays] = React.useState(14)
+      // A preset and a custom window are one control: the mode says which one
+      // is live, `applied` is the window the charts were last asked for, and
+      // `draft` is what the two date boxes hold until 应用 is pressed.
+      const [mode, setMode] = React.useState('days')
+      const [applied, setApplied] = React.useState(null)
+      const [draft, setDraft] = React.useState(() => ({ from: analyticsDay(-13), to: analyticsDay(0) }))
+      const [rangeError, setRangeError] = React.useState(null)
       const [state, setState] = React.useState({ data: null, error: null, loaded: false, refreshing: false })
       const ticketRef = React.useRef(0)
 
@@ -15328,16 +16149,40 @@ window.__ModuleLoader__.load({
         ticketRef.current = ticket
         setState((previous) => ({ ...previous, error: null, refreshing: true }))
         try {
-          const data = await queries.analytics(days)
+          const data = await queries.analytics(mode === 'custom' && applied !== null ? applied : days)
           if (ticketRef.current !== ticket) return
           setState({ data, error: null, loaded: true, refreshing: false })
         } catch (error) {
           if (ticketRef.current !== ticket) return
           setState((previous) => ({ ...previous, error, loaded: true, refreshing: false }))
         }
-      }, [days])
+      }, [days, mode, applied])
 
       React.useEffect(() => { load() }, [load])
+
+      // The same rules the server applies, checked before the request so an
+      // impossible window is answered here instead of as a failed chart.
+      const applyCustom = () => {
+        const day = /^\d{4}-\d{2}-\d{2}$/
+        const span = (Date.parse(`${draft.to}T00:00:00Z`) - Date.parse(`${draft.from}T00:00:00Z`)) / 86400000
+        if (!day.test(draft.from) || !day.test(draft.to)
+          || !Number.isFinite(span) || span < 0 || span > ANALYTICS_CUSTOM_MAX_DAYS - 1) {
+          setRangeError(t('analyticsRangeInvalid'))
+          return
+        }
+        setRangeError(null)
+        setApplied({ from: draft.from, to: draft.to })
+      }
+      const choosePreset = (value) => {
+        setMode('days')
+        setApplied(null)
+        setRangeError(null)
+        setDays(value)
+      }
+      const chooseCustom = () => {
+        setMode('custom')
+        applyCustom()
+      }
 
       const data = state.data
       const summary = data?.summary ?? null
@@ -15385,17 +16230,60 @@ window.__ModuleLoader__.load({
           h('div', { key: 'titles' }, [
             h('h1', { key: 'title', className: 'wb-page-title' }, t('analyticsTitle')),
             h('p', { key: 'lead', className: 'wb-muted' }, t('analyticsLead')),
+            // The window the charts actually show, whichever control set it.
+            data?.range === undefined ? null : h('p', {
+              key: 'window', className: 'wb-muted wb-small wb-analytics-window',
+              'data-testid': 'analytics-window',
+            }, fmt(t('analyticsWindow'), {
+              from: data.range.dates[0] ?? '', to: data.range.dates.at(-1) ?? '',
+            })),
+            rangeError === null ? null : h('p', {
+              key: 'range-error', className: 'wb-small wb-error-text', role: 'alert',
+              'data-testid': 'analytics-range-error',
+            }, rangeError),
           ]),
           h('div', { key: 'controls', className: 'wb-analytics-controls' }, [
-            h('div', { key: 'range', className: 'wb-analytics-range', role: 'group', 'aria-label': t('analyticsRange') },
-              ANALYTICS_RANGES.map((value) => h('button', {
+            h('div', { key: 'range', className: 'wb-analytics-range', role: 'group', 'aria-label': t('analyticsRange') }, [
+              ...ANALYTICS_RANGES.map((value) => h('button', {
                 key: value,
                 type: 'button',
-                className: `wb-btn wb-btn-small${days === value ? ' wb-btn-on' : ''}`,
-                'aria-pressed': days === value ? 'true' : 'false',
+                className: `wb-btn wb-btn-small${mode === 'days' && days === value ? ' wb-btn-on' : ''}`,
+                'aria-pressed': mode === 'days' && days === value ? 'true' : 'false',
                 'data-testid': `analytics-range-${value}`,
-                onClick: () => setDays(value),
-              }, fmt(t('analyticsDays'), { days: value })))),
+                onClick: () => choosePreset(value),
+              }, fmt(t('analyticsDays'), { days: value }))),
+              h('button', {
+                key: 'custom', type: 'button',
+                className: `wb-btn wb-btn-small${mode === 'custom' ? ' wb-btn-on' : ''}`,
+                'aria-pressed': mode === 'custom' ? 'true' : 'false',
+                'data-testid': 'analytics-range-custom',
+                onClick: chooseCustom,
+              }, t('analyticsCustom')),
+            ]),
+            // The two boxes appear beside the presets, in the same row: a
+            // range is one decision, not a second page of the page.
+            mode === 'custom' ? h('div', { key: 'custom-range', className: 'wb-analytics-custom' }, [
+              h('label', { key: 'from' }, [
+                h('span', { key: 'label', className: 'wb-muted wb-small' }, t('analyticsFrom')),
+                h('input', {
+                  key: 'input', type: 'date', className: 'wb-input',
+                  'data-testid': 'analytics-from', value: draft.from,
+                  onChange: (event) => setDraft((current) => ({ ...current, from: event.target.value })),
+                }),
+              ]),
+              h('label', { key: 'to' }, [
+                h('span', { key: 'label', className: 'wb-muted wb-small' }, t('analyticsTo')),
+                h('input', {
+                  key: 'input', type: 'date', className: 'wb-input',
+                  'data-testid': 'analytics-to', value: draft.to,
+                  onChange: (event) => setDraft((current) => ({ ...current, to: event.target.value })),
+                }),
+              ]),
+              h('button', {
+                key: 'apply', type: 'button', className: 'wb-btn wb-btn-small',
+                'data-testid': 'analytics-apply', onClick: applyCustom,
+              }, t('analyticsApply')),
+            ]) : null,
             h('button', {
               key: 'refresh', type: 'button', className: 'wb-btn wb-btn-small',
               'data-testid': 'analytics-refresh', disabled: state.refreshing,
@@ -15426,6 +16314,12 @@ window.__ModuleLoader__.load({
                     h('strong', { key: 'value', className: 'wb-analytics-tile-value' }, tile.value),
                     tile.sub === '' ? null : h('span', { key: 'sub', className: 'wb-muted wb-small' }, tile.sub),
                   ]))),
+                // No cost or token figure is shown: the host runtime reports
+                // no usage, and an estimate would be a number nobody measured.
+                h('p', {
+                  key: 'cost', className: 'wb-muted wb-small wb-analytics-cost',
+                  'data-testid': 'analytics-cost-note',
+                }, t('analyticsCostNote')),
                 h('div', { key: 'charts', className: 'wb-analytics-charts' }, [
                   h(TrendChart, {
                     key: 'tasks',
@@ -17410,6 +18304,7 @@ window.__ModuleLoader__.load({
     // The two recovery lists live under a count, so the count has to be able to
     // point at them; the ids are stable because the rows are toggled by buttons.
     const OUTBOX_SKIPPED_LIST_ID = 'wb-outbox-skipped-list'
+const RECOVER_STALE_MS = 15 * 60 * 1000
     const OUTBOX_FAILED_LIST_ID = 'wb-outbox-failed-list'
 
     // A row that swaps its buttons in place has to move focus with the swap:
@@ -17481,6 +18376,9 @@ window.__ModuleLoader__.load({
       const [integrityResult, setIntegrityResult] = React.useState(null)
       const [dispatchBusy, setDispatchBusy] = React.useState(false)
       const [dispatchResult, setDispatchResult] = React.useState(null)
+      const [recoverBusy, setRecoverBusy] = React.useState(false)
+      const [recoverResult, setRecoverResult] = React.useState(null)
+      const [recoverConfirm, setRecoverConfirm] = React.useState(false)
       const [pruneBusy, setPruneBusy] = React.useState(false)
       const [pruneResult, setPruneResult] = React.useState(null)
       const [projectBusy, setProjectBusy] = React.useState(false)
@@ -17698,6 +18596,24 @@ window.__ModuleLoader__.load({
           setDispatchResult({ error: cause })
         } finally {
           setDispatchBusy(false)
+        }
+      }
+
+      // Work the runtime no longer holds is not lost until someone says so.
+      // Boot asks the same question; this is the way to ask it again when the
+      // runtime was unavailable at boot and nothing has restarted since.
+      const runRecover = async () => {
+        setRecoverBusy(true)
+        setRecoverResult(null)
+        try {
+          const answer = await commands.recover({ staleMs: RECOVER_STALE_MS })
+          setRecoverResult({ answer })
+          await refresh()
+        } catch (cause) {
+          setRecoverResult({ error: cause })
+        } finally {
+          setRecoverBusy(false)
+          setRecoverConfirm(false)
         }
       }
 
@@ -18467,6 +19383,46 @@ window.__ModuleLoader__.load({
               h('dt', null, key),
               h('dd', { title: title === undefined ? undefined : String(title) }, String(value)))),
             outboxRow,
+            h('div', { key: 'recover' },
+              h('dt', null, t('recoverTitle')),
+              h('dd', null, [
+                h('p', { key: 'intro', className: 'wb-muted wb-small' }, t('recoverIntro')),
+                recoverResult === null ? null : h('p', {
+                  key: 'result',
+                  className: `wb-result ${recoverResult.error !== undefined
+                    || recoverResult.answer?.reason === 'runtime_unavailable'
+                    ? 'wb-error-text' : 'wb-muted'}`,
+                  'data-testid': 'recover-result',
+                  role: recoverResult.error !== undefined
+                    || recoverResult.answer?.reason === 'runtime_unavailable' ? 'alert' : 'status',
+                  title: recoverResult.error === undefined
+                    ? undefined : String(recoverResult.error?.message ?? recoverResult.error),
+                }, recoverResult.error !== undefined
+                  ? fmt(t('recoverFailed'), { message: errorTitle(recoverResult.error, t) })
+                  : recoverResult.answer?.reason === 'runtime_unavailable'
+                    ? fmt(t('recoverUnavailable'), {
+                      detail: recoverResult.answer.detail ?? recoverResult.answer.runtime ?? '',
+                    })
+                    : (recoverResult.answer?.recovered ?? []).length === 0
+                      ? t('recoverNone')
+                      : [
+                        fmt(t('recoverOk'), {
+                          count: recoverResult.answer.recovered.length,
+                          scanned: recoverResult.answer.scanned ?? 0,
+                        }),
+                        recoverResult.answer.recovered.some((entry) => entry.budgetExhausted === true)
+                          ? ` ${fmt(t('recoverBlocked'), {
+                            count: recoverResult.answer.recovered
+                              .filter((entry) => entry.budgetExhausted === true).length,
+                          })}`
+                          : '',
+                      ].join('')),
+                h('button', {
+                  key: 'run', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'recover', disabled: busy || recoverBusy,
+                  onClick: () => { setRecoverResult(null); setRecoverConfirm(true) },
+                }, recoverBusy ? t('recoverBusy') : t('recoverAction')),
+              ])),
           ]),
           h('h3', { key: 'adapters-heading', className: 'wb-section-heading' }, t('runtimeAdapter')),
           h('ul', { key: 'adapters', className: 'wb-list' }, (runtime.adapters ?? []).map((adapter) => {
@@ -18730,7 +19686,18 @@ window.__ModuleLoader__.load({
             testid: 'workspace-root-confirm',
             onCancel: () => { if (!rootBusy) setRootConfirm(null) },
             onConfirm: () => { runSetRoot(rootConfirm) },
-          })))
+          }),
+          recoverConfirm ? h(ConfirmDialog, {
+            key: 'recover-confirm-dialog',
+            t,
+            title: t('recoverConfirmTitle'),
+            body: fmt(t('recoverConfirmBody'), { minutes: RECOVER_STALE_MS / 60000 }),
+            confirmLabel: t('recoverConfirm'),
+            busy: recoverBusy,
+            testid: 'recover-confirm',
+            onCancel: () => { if (!recoverBusy) setRecoverConfirm(false) },
+            onConfirm: () => { runRecover() },
+          }) : null))
     }
 
     // Six ways work usually starts. A recipe fills the brief and the rubric;
@@ -18769,6 +19736,12 @@ window.__ModuleLoader__.load({
       const [plan, setPlan] = React.useState(null)
       const [previewing, setPreviewing] = React.useState(false)
       const [previewError, setPreviewError] = React.useState(null)
+      // Drafting turns the intent into the brief's other fields. It is a
+      // separate request from the plan preview, so each says what it is
+      // waiting for, and the source of the draft is shown where it lands.
+      const [drafting, setDrafting] = React.useState(false)
+      const [draftError, setDraftError] = React.useState(null)
+      const [drafted, setDrafted] = React.useState(null)
       const [askDiscard, setAskDiscard] = React.useState(false)
       // Files the stages will be given. They are chosen in step two, beside the
       // brief they belong to, and are uploaded once the task exists.
@@ -18852,6 +19825,63 @@ window.__ModuleLoader__.load({
           setPreviewError(cause)
         } finally {
           setPreviewing(false)
+        }
+      }
+
+      // Ask the workbench to write the brief from the intent, then show it in
+      // step two where every field can be edited. What the person typed is
+      // replaced only by what they asked for: the title stays theirs once
+      // they have touched it, and a type they chose is not second-guessed.
+      const goDraft = async () => {
+        if (!stepOneValid || drafting || previewing) return
+        setDrafting(true)
+        setDraftError(null)
+        try {
+          const result = await commands.draftBrief({
+            title: draft.title.trim(),
+            objective: draft.objective.trim(),
+            type: draft.type,
+          })
+          const brief = result?.brief ?? {}
+          const next = {
+            ...draft,
+            objective: typeof brief.objective === 'string' && brief.objective.trim() !== ''
+              ? brief.objective
+              : draft.objective,
+            scope: (Array.isArray(brief.scope) ? brief.scope : []).join('\n'),
+            exclusions: (Array.isArray(brief.exclusions) ? brief.exclusions : []).join('\n'),
+            acceptance: (Array.isArray(brief.acceptanceCriteria) ? brief.acceptanceCriteria : [])
+              .map((entry) => (typeof entry === 'string' ? entry : entry?.description ?? ''))
+              .filter((line) => line !== '')
+              .join('\n'),
+          }
+          if (!titleTouchedRef.current && typeof brief.title === 'string' && brief.title.trim() !== '') {
+            next.title = brief.title
+          }
+          if (typeof result?.type === 'string' && result.type !== '') next.type = result.type
+          setDraft(next)
+          setDrafted({
+            by: result?.draftedBy === 'agent' ? 'agent' : 'auto',
+            model: typeof result?.model === 'string' ? result.model : null,
+          })
+          setPreviewing(true)
+          try {
+            const preview = await commands.previewPlan({
+              title: next.title.trim(),
+              objective: next.objective.trim(),
+              type: next.type,
+            })
+            setPlan(preview)
+            setStep(2)
+          } catch (cause) {
+            setPreviewError(cause)
+          } finally {
+            setPreviewing(false)
+          }
+        } catch (cause) {
+          setDraftError(cause)
+        } finally {
+          setDrafting(false)
         }
       }
 
@@ -19044,6 +20074,18 @@ window.__ModuleLoader__.load({
                   'aria-required': 'true', required: true,
                 })),
               h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('nwIntentHint')),
+              // Drafting is offered beside the intent, not instead of it: the
+              // person still confirms every field in the next step.
+              h('div', { key: 'draft', className: 'wb-attach-picker' }, [
+                h('button', {
+                  key: 'go', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'task-draft-brief',
+                  disabled: drafting || previewing || !stepOneValid,
+                  'aria-busy': drafting ? 'true' : 'false',
+                  onClick: goDraft,
+                }, drafting ? t('nwDrafting') : t('nwDraftBrief')),
+                h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('nwDraftHint')),
+              ]),
             ]),
             // A recipe is a starting point, not a mode: it fills the same
             // fields the person would type, and every field stays editable.
@@ -19092,6 +20134,10 @@ window.__ModuleLoader__.load({
             previewError === null ? null : h('p', {
               key: 'preview-error', className: 'wb-create-hint', role: 'alert',
             }, errorTitle(previewError, t)),
+            draftError === null ? null : h('p', {
+              key: 'draft-error', className: 'wb-create-hint', role: 'alert',
+              'data-testid': 'create-draft-error',
+            }, errorTitle(draftError, t)),
             // The confirm replaces the footer instead of stacking beside it:
             // two sticky bars shared the bottom edge on a phone and the form's
             // buttons sat behind the question, still reachable by Tab.
@@ -19112,6 +20158,15 @@ window.__ModuleLoader__.load({
                 onClick: goPreview,
               }, previewing ? t('nwPreviewing') : t('nwNext'))),
           ] : [
+            // Who wrote the brief is said where the brief appears: a draft is
+            // a starting point, and a person must know whether a model or a
+            // rule wrote it before they rely on it.
+            drafted === null ? null : h('p', {
+              key: 'drafted', className: 'wb-muted wb-small', role: 'status',
+              'data-testid': 'create-drafted-by',
+            }, drafted.by === 'agent'
+              ? (drafted.model === null ? t('nwDraftedByAgent') : fmt(t('nwDraftedByAgentModel'), { model: drafted.model }))
+              : t('nwDraftedByAuto')),
             h('div', { key: 'plan', className: 'wb-plan-card', 'data-testid': 'create-plan' }, [
               h('div', { key: 'route', className: 'wb-plan-route' }, [
                 h('span', { key: 'label', className: 'wb-plan-label' }, t('nwRoute')),
@@ -19635,6 +20690,23 @@ window.__ModuleLoader__.load({
       .wb-skill-field p { margin:0; font-size:14px; line-height:1.65;
         color:var(--wb-ink-soft); text-wrap:pretty; }
       .wb-skill-facts { max-width:420px; }
+      /* The switch and who-may-invoke-it sit above the prose: they are what a
+         reader changes here, and the text below explains what they change. */
+      .wb-skill-state { margin-top:2px; }
+      .wb-skill-invocation { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px;
+        margin:10px 0 0; padding:8px 10px; border:0.5px solid var(--wb-line); border-radius:8px; }
+      .wb-skill-invocation legend { padding:0 4px; }
+      .wb-skill-scope { display:inline-flex; align-items:center; gap:6px; font-size:13px; cursor:pointer; }
+      .wb-skill-scope input { accent-color:var(--wb-check); cursor:pointer; }
+      .wb-skill-invocation:disabled .wb-skill-scope { cursor:default; color:var(--wb-ink-faint); }
+      .wb-skill-io { margin:0; padding-left:18px; font-size:14px; line-height:1.65; color:var(--wb-ink-soft); }
+      .wb-skill-checks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+      .wb-skill-check { display:flex; align-items:baseline; gap:8px; font-size:13px; }
+      .wb-skill-check-mark { width:14px; text-align:center; font-weight:600; }
+      .wb-skill-check-ok .wb-skill-check-mark { color:var(--wb-st-completed); }
+      .wb-skill-check-failed .wb-skill-check-mark { color:var(--wb-st-blocked); }
+      .wb-skill-check-unknown .wb-skill-check-mark { color:var(--wb-ink-faint); }
+      .wb-skill-off { margin-left:6px; font-weight:400; }
       .wb-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
       /* A row that is a button element and sets no size takes Chrome's default,
          13.3333px — a size that exists nowhere in this file's scale, between
@@ -20618,6 +21690,13 @@ window.__ModuleLoader__.load({
       .wb-trigger-form { display:flex; flex-direction:column; gap:6px; margin-top:10px;
         padding:10px; border-radius:var(--dsw-radius-sm); background:var(--wb-tint); }
       .wb-trigger-form label { display:flex; flex-direction:column; gap:3px; font-size:12px; }
+      /* The firing history opens under the row it belongs to, not as another
+         column of the row: a failed firing's message is as long as the error. */
+      .wb-trigger-history { margin:6px 0 10px; padding:8px 10px;
+        border-radius:var(--dsw-radius-sm); background:var(--wb-tint); }
+      .wb-trigger-history h4 { margin:0 0 4px; font-weight:600; }
+      .wb-trigger-run-summary { display:inline-block; max-width:46ch; overflow:hidden;
+        text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
       .wb-wakeups { margin-top:12px; }
       .wb-wakeups h3 { font-size:13px; margin:10px 0 4px; }
       .wb-receipt { margin-top:6px; padding:6px 8px; border-radius:var(--dsw-radius-sm);
@@ -20783,6 +21862,26 @@ window.__ModuleLoader__.load({
       .wb-inbox-count { display:inline-flex; align-items:center; gap:6px; }
       .wb-inbox-count .wb-count { margin-left:0; }
       .wb-inbox-count-zero { color:var(--wb-ink-faint); }
+      /* Batch: one quiet bar above the queues. It names the selection and
+         offers the only two things a selection can do together — every other
+         action here is a decision about one row. */
+      .wb-inbox-bulk { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+      .wb-inbox-bulk-all { display:inline-flex; align-items:center; gap:6px;
+        font-size:13px; color:var(--wb-ink); cursor:pointer; }
+      .wb-inbox-bulk .wb-inline { margin-top:0; margin-left:auto; }
+      /* The checkbox is the row's first control; the title still starts where
+         it always did, because a row is one thing to open with a box beside it. */
+      .wb-inbox-row { flex-wrap:wrap; }
+      .wb-inbox-check { flex:none; width:16px; height:16px; margin:0 2px 0 4px;
+        accent-color:var(--wb-check); cursor:pointer; }
+      .wb-inbox-row-selected { background:var(--wb-tint); }
+      /* The two choices sit under the whole row, right-aligned under the link
+         that opened them, as the bell's menu does. */
+      .wb-inbox-menu { flex:1 1 100%; flex-direction:row; flex-wrap:wrap; gap:4px;
+        min-width:0; margin-top:4px; }
+      .wb-inbox-menu .wb-notif-menu-item { width:auto; border:0.5px solid var(--wb-line);
+        background:var(--wb-surface); }
+      .wb-inbox-snoozed-row { cursor:default; }
       .wb-count-quiet { background:transparent; color:var(--wb-ink-faint);
         font-weight:500; min-width:0; padding:0; }
       /* Steps are a single quiet line: the outline numbers carry the order,
@@ -21287,6 +22386,11 @@ window.__ModuleLoader__.load({
            below it instead of squeezing the title to a stub. */
         .wb-focus-row { flex-wrap:wrap; row-gap:6px; }
         .wb-focus-open { flex:1 1 100%; }
+        /* With a checkbox in front of it the title keeps the rest of the line;
+           a 100% title would push the box onto a line of its own. */
+        .wb-inbox-row .wb-focus-open { flex:1 1 calc(100% - 30px); }
+        .wb-inbox-check { width:20px; height:20px; }
+        .wb-inbox-bulk .wb-inline { margin-left:0; }
         /* Time and action share the line under the title, as one right-aligned
            cluster: the age stays beside its button instead of drifting to the
            far margin where it would read as the next row's label. */
@@ -22275,6 +23379,13 @@ window.__ModuleLoader__.load({
         gap:12px; flex-wrap:wrap; }
       .wb-analytics-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
       .wb-analytics-range { display:inline-flex; gap:4px; flex-wrap:wrap; }
+      /* The custom window joins the presets' row instead of opening a second
+         one: a range is one decision. The boxes size to their own content. */
+      .wb-analytics-custom { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      .wb-analytics-custom label { display:inline-flex; align-items:center; gap:4px; }
+      .wb-analytics-custom input { width:auto; min-width:0; padding:3px 6px; font-size:12px; }
+      .wb-analytics-window { margin:2px 0 0; font-variant-numeric:tabular-nums; }
+      .wb-analytics-cost { margin:-4px 0 0; }
       .wb-analytics-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
       .wb-analytics-tile { border:0.5px solid var(--wb-line); border-radius:var(--wb-radius);
         background:var(--wb-surface); padding:12px 14px; display:flex; flex-direction:column; gap:2px;
@@ -22325,6 +23436,13 @@ window.__ModuleLoader__.load({
         /* The add-project row carries its own 13px rule; on a touch screen it
            is the same field as every other one and takes the same size. */
         .wb-project-create .wb-input { font-size:16px; }
+        /* The custom range's own 12px rule outranks the field floor above,
+           and a field under 16px makes a phone zoom in when it is focused. */
+        .wb-analytics-custom input { font-size:16px; }
+        /* A checkbox label is the whole tap target of its box: the skill
+           scopes and the Inbox's 全选 get the same 40px a button gets. */
+        .wb-skill-scope, .wb-inbox-bulk-all { min-height:40px; }
+        .wb-skill-scope input, .wb-inbox-bulk-all input { width:20px; height:20px; }
         .wb-textarea { min-height:96px; }
         .wb-form-card .wb-input { min-height:40px; }
         .wb-form-card .wb-textarea { min-height:96px; }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDshRuntime, promptFor } from '../src/runtime/dsh.js'
+import { createDshRuntime, parseBriefJson, promptFor } from '../src/runtime/dsh.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { createRuntimeRegistry } from '../src/runtime/port.js'
 import { createSessionTap, normalizeSessionEvent, summarizeArguments } from '../src/runtime/session-tap.js'
@@ -32,7 +32,7 @@ function fakeHost({
   const seen = {
     prompts: [], setup: null, setupScope: null, setupCalls: [], setupResult: null,
     mounted: [], order: [], disposed: 0, canceled: 0, cancelCauses: [], unsubscribed: 0,
-    appended: [], rejected: 0,
+    appended: [], rejected: 0, agentOptions: null,
   }
   let release = () => {}
   const gate = new Promise((resolve) => { release = resolve })
@@ -46,6 +46,9 @@ function fakeHost({
       const index = creations
       creations += 1
       seen.setup = options.setup
+      // The model selection the stage's agent was created with, so a test can
+      // tell which route decided it.
+      seen.agentOptions = options.agentOptions ?? null
       // A real host runs setup during create, before the first prompt. The
       // fake does the same, so a test can see what the brief and the report
       // were built from. Without `toolsVisible` its tools service cannot
@@ -1901,4 +1904,134 @@ test('a stage stops and fails once its tool calls exceed the grant budget', asyn
   assert.equal(await until(() => okEvents.some((event) => event.type === 'assignment.completed')), true)
   const report = okEvents.find((event) => event.type === 'assignment.completed').payload.report
   assert.equal(report.toolCalls.total, 3)
+})
+
+test('the brief drafter writes a brief, and answers with a type only when the intent names none', async () => {
+  const answer = (type) => `{"type":${JSON.stringify(type)},"typeReason":"要改代码","title":"修复登录超时","objective":"修复登录超时并补测试。","scope":["定位原因","修复"],"exclusions":[""],"acceptanceCriteria":["会话 30 分钟后过期"]}`
+  const draft = async (reply, type) => {
+    const host = fakeHost({ reply })
+    const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000 })
+    const drafted = await runtime.draftBrief({ brief: { title: '登录超时', objective: '用户反馈登录后会超时', type } })
+    return { drafted, prompt: host.seen.prompts.at(-1).content[0].text }
+  }
+
+  const open = await draft(answer('engineering'), 'general')
+  assert.equal(open.drafted.type, 'engineering')
+  assert.equal(open.drafted.typeReason, '要改代码')
+  assert.deepEqual(open.drafted.brief, {
+    title: '修复登录超时',
+    objective: '修复登录超时并补测试。',
+    scope: ['定位原因', '修复'],
+    exclusions: [],
+    acceptanceCriteria: ['会话 30 分钟后过期'],
+  })
+  assert.equal(open.drafted.runtime, 'dsh')
+  assert.match(open.drafted.sessionId, /^wb-brief-/)
+  assert.match(open.prompt, /类型：未指定，由你判断/)
+
+  // An intent that names a type is not asked for one, and an answer that
+  // volunteers one anyway is not taken.
+  const declared = await draft(answer('document'), 'engineering')
+  assert.equal(declared.drafted.type, null)
+  assert.equal(declared.drafted.typeReason, null)
+  assert.match(declared.prompt, /类型：engineering/)
+  assert.doesNotMatch(declared.prompt, /"type":/)
+
+  const unusable = await draft(answer('mystery'), 'general')
+  assert.equal(unusable.drafted.type, null)
+  assert.equal(unusable.drafted.typeReason, null)
+})
+
+test('a brief draft that is not a usable brief is refused, and a timed-out one stops its turn', async () => {
+  const host = fakeHost({ reply: '抱歉，我无法完成。' })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000 })
+  await assert.rejects(() => runtime.draftBrief({ brief: { title: 'T', objective: 'O' } }), /no JSON object/)
+  assert.equal(host.seen.disposed, 1)
+
+  const slow = fakeHost({ manual: true })
+  const slowRuntime = createDshRuntime({ getService: slow.getService, enabled: true, timeoutMs: 100 })
+  await assert.rejects(() => slowRuntime.draftBrief({ brief: { title: 'T', objective: 'O' } }), /timed out/)
+  assert.deepEqual(slow.seen.cancelCauses, [{ kind: 'disposed' }])
+})
+
+test('the brief drafter refuses an agent context with no tools service', async () => {
+  const agents = { factory: {}, async create(options) { options.setup({}) } }
+  const runtime = createDshRuntime({
+    getService: (name) => (name === 'agents' ? agents : name === 'agentDefaultModel' ? {} : undefined),
+    enabled: true,
+  })
+  await assert.rejects(
+    () => runtime.draftBrief({ brief: { title: 'T', objective: 'O' } }),
+    /refusing an unrestricted brief drafting/,
+  )
+})
+
+test('parseBriefJson keeps what is usable and refuses what is not a brief', () => {
+  const fenced = parseBriefJson('```json\n{"title":"  标题  ","objective":"目标","scope":["一",2,"","二"],"exclusions":[],"acceptanceCriteria":["标准"]}\n```')
+  assert.deepEqual(fenced.brief, {
+    title: '标题', objective: '目标', scope: ['一', '二'], exclusions: [], acceptanceCriteria: ['标准'],
+  })
+  assert.equal(fenced.type, null)
+
+  assert.throws(() => parseBriefJson('没有 JSON'), /no JSON object/)
+  assert.throws(() => parseBriefJson('{"scope":["一"]}'), /no usable brief/)
+  // Lists are capped: a model that writes a page of bullets does not get a
+  // page of bullets.
+  const many = parseBriefJson(JSON.stringify({
+    title: 'T', objective: 'O', scope: Array.from({ length: 20 }, (_, index) => `s${index}`),
+    exclusions: [], acceptanceCriteria: Array.from({ length: 20 }, (_, index) => `c${index}`),
+  }))
+  assert.equal(many.brief.scope.length, 8)
+  assert.equal(many.brief.acceptanceCriteria.length, 6)
+})
+
+test('a model route set in the workbench wins over the bundle route, and the report says which', async () => {
+  const run = async (options) => {
+    const host = fakeHost()
+    const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000, ...options })
+    const events = []
+    runtime.startAssignment({
+      assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
+    })
+    await until(() => events.some((event) => event.type === 'assignment.completed'))
+    const report = events.find((event) => event.type === 'assignment.completed').payload.report
+    return { report, selected: host.seen.agentOptions }
+  }
+
+  // Neither source names the role: the stage runs on the host's own selection.
+  const hostDefault = await run({})
+  assert.equal(hostDefault.selected, null)
+  assert.equal(hostDefault.report.modelRoute, 'default')
+  assert.equal(hostDefault.report.modelRouteSource, 'default')
+
+  const fromBundle = await run({ stageModels: { analyst: { provider: 'acme', model: 'bundle-model' } } })
+  assert.deepEqual(fromBundle.selected, { provider: 'acme', model: 'bundle-model' })
+  assert.equal(fromBundle.report.modelRoute, 'profile')
+  assert.equal(fromBundle.report.modelRouteSource, 'config')
+
+  // The workbench's own route is read at the moment the stage starts, and
+  // wins over the bundle's.
+  const fromWorkspace = await run({
+    stageModels: { analyst: { provider: 'acme', model: 'bundle-model' } },
+    modelRoutes: () => ({ analyst: 'other/workspace-model/high' }),
+  })
+  assert.deepEqual(fromWorkspace.selected, { provider: 'other', model: 'workspace-model', reasoningEffort: 'high' })
+  assert.equal(fromWorkspace.report.modelRoute, 'profile')
+  assert.equal(fromWorkspace.report.modelRouteSource, 'workspace')
+
+  // A role the workbench does not name keeps the bundle's route.
+  const otherRole = await run({
+    stageModels: { analyst: { provider: 'acme', model: 'bundle-model' } },
+    modelRoutes: () => ({ engineer: 'other/workspace-model' }),
+  })
+  assert.deepEqual(otherRole.selected, { provider: 'acme', model: 'bundle-model' })
+  assert.equal(otherRole.report.modelRouteSource, 'config')
+
+  // A store that cannot answer must not stop a stage from starting.
+  const unreadable = await run({
+    stageModels: { analyst: { provider: 'acme', model: 'bundle-model' } },
+    modelRoutes: () => { throw new Error('store is unreadable') },
+  })
+  assert.deepEqual(unreadable.selected, { provider: 'acme', model: 'bundle-model' })
+  assert.equal(unreadable.report.modelRouteSource, 'config')
 })

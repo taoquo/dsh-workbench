@@ -463,7 +463,13 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
       }
       case '/queries/analytics': {
         const days = search.get('days')
-        return service.analytics({ days: days === null ? undefined : days })
+        const from = search.get('from')
+        const to = search.get('to')
+        return service.analytics({
+          days: days === null ? undefined : days,
+          from: from === null ? undefined : from,
+          to: to === null ? undefined : to,
+        })
       }
       case '/queries/activity-global': {
         const limit = search.get('limit')
@@ -499,8 +505,23 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         if (typeof catalogs.skills !== 'function') {
           return { registered: false, skills: [] }
         }
-        const skills = await catalogs.skills()
-        return { registered: true, skills }
+        const catalog = await catalogs.skills()
+        // The catalogue answers with the whole read model. A wiring that hands
+        // over the list alone is the older shape and still gets an answer.
+        return Array.isArray(catalog) ? { registered: true, skills: catalog } : catalog
+      }
+      // One skill in full: its file's facts, the setting a person gave it,
+      // and the evaluation — each check traced to one of those two sources.
+      case '/queries/skill': {
+        if (typeof catalogs.skillDetail !== 'function') {
+          return { registered: false, skill: null }
+        }
+        const name = search.get('name')
+        const skill = await catalogs.skillDetail(name)
+        if (skill === null) {
+          throw new WorkbenchError('NOT_FOUND', `skill not found: ${name ?? ''}`, { name })
+        }
+        return skill
       }
       case '/queries/tools': {
         if (typeof catalogs.tools !== 'function') {
@@ -556,6 +577,10 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service.reorderWorkItem(body, actor)
       case '/commands/preview-plan':
         return service.previewPlan(body)
+      case '/commands/draft-brief':
+        // Drafting may call a model; the handler awaits it, so the response
+        // carries the finished brief (or the deterministic one).
+        return service.draftBrief(body)
       case '/commands/apply-plan':
         return service.applyPlan(body, actor)
 
@@ -600,6 +625,10 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service.snoozeNotification(body)
       case '/commands/notification-restore':
         return service.restoreNotification(body)
+      case '/commands/notifications-snooze':
+        return service.snoozeNotifications(body)
+      case '/commands/notifications-restore':
+        return service.restoreNotifications(body)
       case '/commands/preview-transition':
         return service.previewTransition(body)
       case '/commands/create-saved-view':
@@ -641,6 +670,8 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
         return service.createTrigger(body, actor)
       case '/commands/update-trigger':
         return service.updateTrigger(body, actor)
+      case '/commands/update-skill-setting':
+        return service.updateSkillSetting(body, actor)
       case '/commands/delete-trigger':
         return service.deleteTrigger(body, actor)
       case '/commands/fire-trigger':

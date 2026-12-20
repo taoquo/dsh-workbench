@@ -2,6 +2,15 @@
 name: investigation
 description: Establish what is actually true about a system by observation before changing anything.
 whenToUse: The question is why, where, or what the current state is, and the answer is not already written down.
+inputs:
+  - The question, written so that it can be falsified
+  - The territory in scope, such as directories, services, logs and a time window
+  - Read-only access to the system being observed
+outputs:
+  - The bounded question
+  - A candidate list with status and the observation that decided each
+  - Commands and outputs, quoted verbatim
+  - The conclusion, its confidence, and what would overturn it
 ---
 
 # Investigation

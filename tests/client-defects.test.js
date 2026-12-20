@@ -302,7 +302,10 @@ test('a host without a connection service: the panel sends its token, and asks f
 })
 
 test('the trigger form can set a secret and never reads one back', () => {
-  assert.match(source, /type: 'password', value: form\.secret, 'data-testid': 'trigger-secret'/)
+  // The field may carry its own attributes (the panel's field class) between
+  // the type and the value; what matters is that it is a password field bound
+  // to what was typed, and that nothing reads a stored secret back.
+  assert.match(source, /type: 'password',[^}]*value: form\.secret, 'data-testid': 'trigger-secret'/)
   assert.match(source, /\.\.\.\(form\.secret === '' \? \{\} : \{ secret: form\.secret \}\)/)
   assert.match(source, /trigger\.hasSecret === true/)
   definedTwice('triggerSecret')
@@ -436,7 +439,9 @@ test('a large change set is drawn in pieces', () => {
 })
 
 test('the inbox lists tasks, not entries', () => {
-  assert.match(source, /const pendingCount = taskNeeds\.length/)
+  // The count is of task rows (one per task, however many things it waits on),
+  // and of the rows still live — a snoozed row is not waiting on anyone.
+  assert.match(source, /const pendingCount = liveNeeds\.length/)
   assert.doesNotMatch(source, /\bneeds\.length/)
   assert.doesNotMatch(source, /\bneeds\.slice/)
   assert.match(source, /'data-testid': `focus-row-\$\{entry\.itemId\}`/)

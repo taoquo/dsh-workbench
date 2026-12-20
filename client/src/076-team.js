@@ -1,12 +1,20 @@
     /**
      * Roles are derived from workflow manifests: a profile exists because a
-     * stage names it. Model, provider and permission scope have no source in
-     * this system, so the detail says "not configured" instead of inventing
-     * metadata the runtime never supplied.
+     * stage names it. The model a role runs on has two sources — a route set
+     * here and a route in the bundle configuration — and the host's own
+     * selection when neither names one. What the workbench cannot know (what
+     * a run cost, what the host permits outside a run) is said, not invented.
      */
     function TeamPage({ roster, t, openTask, onNewWork, stale, onRetry }) {
       const [workflows, setWorkflows] = React.useState([])
       const [selected, setSelected] = React.useState(null)
+      // The roster the page loaded, unless this page has just changed a model
+      // route: then it shows what the server answered until the page reloads.
+      const [rosterOverride, setRosterOverride] = React.useState(null)
+      const [editingModel, setEditingModel] = React.useState(false)
+      const [modelDraft, setModelDraft] = React.useState('')
+      const [modelBusy, setModelBusy] = React.useState(false)
+      const [modelError, setModelError] = React.useState(null)
       const detailRef = React.useRef(null)
       const detailTitleRef = React.useRef(null)
       const roleButtonRefs = React.useRef({})
@@ -19,6 +27,9 @@
       // straight into the next role and never reach 「关闭」. Closing hands
       // that focus back to the card that opened it.
       React.useEffect(() => {
+        setEditingModel(false)
+        setModelError(null)
+        setModelDraft('')
         if (selected !== null) {
           lastOpenRef.current = selected
           if (detailRef.current !== null) detailRef.current.scrollIntoView({ block: 'nearest' })
@@ -38,13 +49,38 @@
           .catch(() => {})
         return () => { live = false }
       }, [])
+      // A roster the page loaded later is the newer one.
+      React.useEffect(() => { setRosterOverride(null) }, [roster])
+      const list = rosterOverride ?? roster ?? []
+      const routeText = (route) => (route === null || route === undefined
+        ? ''
+        : [route.provider, route.model, route.reasoningEffort].filter(Boolean).join('/'))
+      // The route decides what this role's next attempt is created with. It is
+      // the workbench's own setting: the host's model configuration is not
+      // touched, and a role with no route keeps the host's selection.
+      const saveModel = async (value) => {
+        if (modelBusy) return
+        setModelBusy(true)
+        setModelError(null)
+        try {
+          await commands.updateWorkspacePolicy({ policy: { models: { [selected]: value } } })
+          const next = await queries.team()
+          setRosterOverride(Array.isArray(next) ? next : (next?.roles ?? []))
+          setEditingModel(false)
+          setModelDraft('')
+        } catch (cause) {
+          setModelError(cause)
+        } finally {
+          setModelBusy(false)
+        }
+      }
       const stagesFor = (profile) => workflows.flatMap((workflow) =>
         (workflow.stages ?? [])
           .filter((stage) => stage.agentProfile === profile)
           .map((stage) => ({ workflow: workflow.title, stage: stage.title })))
       const role = selected === null
         ? null
-        : ((roster ?? []).find((entry) => entry.profile === selected) ?? null)
+        : (list.find((entry) => entry.profile === selected) ?? null)
       const roleStages = role === null ? [] : stagesFor(role.profile)
       // 「缺陷修复 · 复现 / · 诊断 / · 修复 …」 repeated the workflow name on
       // every line: the list is a set of stages per workflow, so say it that
@@ -130,17 +166,89 @@
                   : ` · ${fmt(t('teamSuccessRate'), { rate: `${Math.round(role.activity.successRate * 100)}%` })}`,
               ]),
             ]),
-            // Model, provider and permission scope share one answer here,
-            // because this system has no source for any of them: three
-            // rows of "not configured" only spread the same fact out.
+            // The model row says which of the three sources applies, and lets
+            // a person set one. The last model the host actually ran is a
+            // fact about the past and is shown as such.
             h('div', { key: 'model' }, [
-              h('dt', { key: 'k' }, t('teamModelAccess')),
-              h('dd', { key: 'v', className: 'wb-muted' }, t('teamNotConfigured')),
+              h('dt', { key: 'k' }, t('teamModel')),
+              h('dd', { key: 'v' }, [
+                h('p', { key: 'route', 'data-testid': `team-model-${role.profile}` },
+                  role.model?.source === 'workspace'
+                    ? fmt(t('teamModelWorkspace'), { model: routeText(role.model.route) })
+                    : role.model?.source === 'config'
+                      ? fmt(t('teamModelConfig'), { model: routeText(role.model.route) })
+                      : t('teamModelDefault')),
+                role.model?.lastUsed === null || role.model?.lastUsed === undefined ? null : h('p', {
+                  key: 'used', className: 'wb-muted wb-small',
+                  'data-testid': `team-model-used-${role.profile}`,
+                }, fmt(t('teamModelLastUsed'), {
+                  model: role.model.lastUsed.model,
+                  time: shortTime(role.model.lastUsed.at, t),
+                })),
+                editingModel ? h('div', { key: 'form', className: 'wb-attach-picker' }, [
+                  h('input', {
+                    key: 'input', className: 'wb-input', value: modelDraft,
+                    placeholder: t('teamModelPlaceholder'),
+                    'aria-label': t('teamModel'),
+                    'data-testid': 'team-model-input',
+                    disabled: modelBusy,
+                    onChange: (event) => setModelDraft(event.target.value),
+                  }),
+                  h('button', {
+                    key: 'save', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
+                    'data-testid': 'team-model-save',
+                    disabled: modelBusy || modelDraft.trim() === '',
+                    onClick: () => saveModel(modelDraft.trim()),
+                  }, t('save')),
+                  h('button', {
+                    key: 'clear', type: 'button', className: 'wb-btn wb-btn-small',
+                    'data-testid': 'team-model-clear',
+                    disabled: modelBusy || role.model?.source !== 'workspace',
+                    onClick: () => saveModel(null),
+                  }, t('teamModelClear')),
+                  h('button', {
+                    key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+                    disabled: modelBusy, onClick: () => setEditingModel(false),
+                  }, t('cancel')),
+                ]) : h('button', {
+                  key: 'edit', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': `team-model-edit-${role.profile}`,
+                  onClick: () => setEditingModel(true),
+                }, t('teamModelEdit')),
+                editingModel ? h('p', {
+                  key: 'hint', className: 'wb-muted wb-small',
+                }, t('teamModelHint')) : null,
+                modelError === null ? null : h('p', {
+                  key: 'error', className: 'wb-error-text', role: 'alert',
+                  'data-testid': 'team-model-error',
+                }, errorTitle(modelError, t)),
+              ]),
+            ]),
+            h('div', { key: 'latency' }, [
+              h('dt', { key: 'k' }, t('teamLatency')),
+              h('dd', { key: 'v', 'data-testid': `team-latency-${role.profile}` },
+                role.latency?.avgMinutes === null || role.latency?.avgMinutes === undefined
+                  ? fmt(t('teamLatencyNone'), { days: role.latency?.windowDays ?? 7 })
+                  : fmt(t('teamLatencyValue'), {
+                    days: role.latency.windowDays,
+                    minutes: role.latency.avgMinutes,
+                    count: role.latency.count,
+                  })),
+            ]),
+            // Cost has no source: the host reports no billing, so the row
+            // says that instead of showing a number nobody measured.
+            h('div', { key: 'cost' }, [
+              h('dt', { key: 'k' }, t('teamCost')),
+              h('dd', { key: 'v', className: 'wb-muted' }, t('teamCostNone')),
+            ]),
+            h('div', { key: 'permissions' }, [
+              h('dt', { key: 'k' }, t('teamPermissions')),
+              h('dd', { key: 'v', className: 'wb-muted' }, t('teamPermissionsNote')),
             ]),
           ]),
           h('p', { key: 'note', className: 'wb-muted wb-small' }, t('teamRolesFromWorkflows')),
         ]),
-        (roster ?? []).length === 0
+        list.length === 0
           ? h(EmptyState, {
             key: 'empty',
             testid: 'team-empty',
@@ -157,7 +265,7 @@
           // the intro sentence above already says what the grid is.
           : h('section', { key: 'roles', 'aria-labelledby': 'wb-team-roster' }, [
             h('h2', { key: 'label', id: 'wb-team-roster', className: 'wb-sr-only' }, t('teamRoles')),
-            h('div', { key: 'grid', className: 'wb-cards wb-team-grid' }, (roster ?? []).map((entry) => {
+            h('div', { key: 'grid', className: 'wb-cards wb-team-grid' }, list.map((entry) => {
             // One work item can be assigned more than once (pause/retry). The
             // card lists work, not attempts, so the row appears once.
             const recent = (entry.recent ?? []).filter((row, index, all) =>

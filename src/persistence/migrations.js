@@ -697,6 +697,24 @@ const MIGRATIONS = [
       ALTER TABLE work_item ADD COLUMN agent_profile TEXT;
     `,
   },
+  {
+    version: 19,
+    name: 'skill settings',
+    // What a person decided about a bundled methodology skill: whether the
+    // host is offered it at all, and who may invoke it. A row exists only
+    // once a skill has been changed; an absent row is the default (enabled,
+    // invocable by both the model and the user).
+    sql: `
+      CREATE TABLE skill_setting (
+        name             TEXT PRIMARY KEY,
+        enabled          INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        model_invocable  INTEGER NOT NULL DEFAULT 1 CHECK (model_invocable IN (0, 1)),
+        user_invocable   INTEGER NOT NULL DEFAULT 1 CHECK (user_invocable IN (0, 1)),
+        updated_at       TEXT NOT NULL,
+        updated_by       TEXT NOT NULL
+      );
+    `,
+  },
 ]
 
 /**

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nowIso } from '../domain/ids.js'
 import { DECIDABLE_TYPES } from '../domain/task-type.js'
+import { parseModelRef } from '../domain/model-ref.js'
 import { diffEntry, sessionStartEntries, systemEntry } from '../application/activity.js'
 import { briefAttachments } from '../application/attachments.js'
 import { briefSources } from '../application/sources.js'
@@ -439,6 +440,70 @@ function parseCriteriaJson(text, decideType = true) {
   }
 }
 
+const BRIEF_TEXT_CHARS = 6000
+
+function briefPrompt({ brief }) {
+  const declared = DECIDABLE_TYPES.includes(brief.type)
+  const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : '（未填写）')
+  return [
+    '你是 DSH 工作台的任务起草员。把下面这段意图整理成一份结构化的任务说明，供人确认后创建任务。',
+    '',
+    `标题：${text(brief.title).slice(0, 300)}`,
+    `意图：${String(brief.objective ?? '').slice(0, BRIEF_TEXT_CHARS) || '（未填写）'}`,
+    `类型：${declared ? brief.type : '未指定，由你判断'}`,
+    '',
+    '要求：',
+    '1. 只整理和澄清已经写明的内容，不增加意图里没有的要求、范围或产出。',
+    '2. title：不超过 30 字，概括要做什么。',
+    '3. objective：2–5 句，把目标说清楚（做什么、为了什么），不写实现细节。',
+    '4. scope：2–6 条，每条一个要点。exclusions：0–4 条，只写意图里明确排除的事，没有就给空数组。',
+    '5. acceptanceCriteria：3–5 条，每条都能对照交付物判断「通过 / 不通过」；不写「质量好」这类无法核对的词。',
+    '6. 用中文。',
+    declared ? '' : '7. 判断类型：看任务要做的动作，不要看它提到的产物。「修复 README 里的错别字」是 engineering，不是 document。',
+    declared ? '' : `   只能取 ${DECIDABLE_TYPES.join(' / ')} 之一：research=调研与选型；engineering=改代码、修缺陷、新建功能；document=撰写文档；analysis=分析与排查；automation=自动化与发布；review=评审。`,
+    '',
+    '只输出一个 JSON 对象，不要代码围栏、不要解释：',
+    declared
+      ? '{"title":"…","objective":"…","scope":["…"],"exclusions":[],"acceptanceCriteria":["…"]}'
+      : '{"type":"上面六个值之一","typeReason":"一句话理由","title":"…","objective":"…","scope":["…"],"exclusions":[],"acceptanceCriteria":["…"]}',
+  ].filter((line) => line !== '').join('\n')
+}
+
+/**
+ * Drafted output is model text; take the first JSON object and keep what is
+ * usable. A brief without a title and without an objective is no brief at
+ * all, and the caller falls back to its deterministic answer.
+ */
+export function parseBriefJson(text, decideType = true) {
+  const source = String(text ?? '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+  const start = source.indexOf('{')
+  const end = source.lastIndexOf('}')
+  if (start < 0 || end <= start) throw new Error('brief drafting returned no JSON object')
+  const parsed = JSON.parse(source.slice(start, end + 1))
+  const strings = (list, max, limit) => (Array.isArray(list) ? list : [])
+    .filter((entry) => typeof entry === 'string' && entry.trim() !== '')
+    .slice(0, limit)
+    .map((entry) => entry.trim().slice(0, max))
+  const brief = {
+    title: typeof parsed.title === 'string' ? parsed.title.trim().slice(0, 300) : '',
+    objective: typeof parsed.objective === 'string' ? parsed.objective.trim().slice(0, 8000) : '',
+    scope: strings(parsed.scope, 300, 8),
+    exclusions: strings(parsed.exclusions, 300, 8),
+    acceptanceCriteria: strings(parsed.acceptanceCriteria, 1000, 6),
+  }
+  if (brief.title === '' && brief.objective === '') throw new Error('brief drafting returned no usable brief')
+  const type = decideType && DECIDABLE_TYPES.includes(parsed.type) ? parsed.type : null
+  return {
+    brief,
+    type,
+    typeReason: type !== null && typeof parsed.typeReason === 'string' && parsed.typeReason.trim() !== ''
+      ? parsed.typeReason.trim().slice(0, 200)
+      : null,
+  }
+}
+
 /** The last assistant text in the live session, read from the projection or its log. */
 function lastAssistantText(session) {
   if (typeof session.deriveMessages === 'function') {
@@ -521,6 +586,13 @@ export function createDshRuntime({
   stageModels = {},
   reviewModel = null,
   /**
+   * The model routes a person set in the workbench, read at the moment a
+   * stage starts: `() => ({ profile: 'provider/model' | { provider, model } })`.
+   * These win over the bundle's `stageModels`; a role neither names runs on
+   * the host's own selection.
+   */
+  modelRoutes = null,
+  /**
    * The run's git workspace, as `{ diff, summarize }`. Without it a stage that
    * changed files has no way to show what it changed.
    */
@@ -569,13 +641,31 @@ export function createDshRuntime({
   /** One-shot sessions (criteria drafting, review) need unique ids. */
   let oneShot = 0
 
-  /** The model this stage records and runs on; a profile route wins. */
+  /**
+   * The model this stage records and runs on. A route a person set in the
+   * workbench wins over the bundle's, and either wins over the host's own
+   * selection; `source` says which of the three it was.
+   */
   function routeFor(stage, defaultSelection) {
-    const routed = stage?.agentProfile !== undefined ? stageModels[stage.agentProfile] : undefined
-    if (routed === undefined) return { selection: defaultSelection, route: 'default' }
+    const profile = stage?.agentProfile
+    let stored
+    if (profile !== undefined && typeof modelRoutes === 'function') {
+      try {
+        stored = modelRoutes()?.[profile]
+      } catch {
+        // A store that cannot answer must not stop a stage from starting.
+        stored = undefined
+      }
+    }
+    const fromWorkspace = typeof stored === 'string' ? parseModelRef(stored) : stored
+    const routed = fromWorkspace ?? (profile !== undefined ? stageModels[profile] : undefined)
+    if (routed === undefined || routed === null) {
+      return { selection: defaultSelection, route: 'default', source: 'default' }
+    }
     return {
       selection: { ...(defaultSelection ?? {}), ...routed },
       route: 'profile',
+      source: fromWorkspace === undefined || fromWorkspace === null ? 'config' : 'workspace',
     }
   }
 
@@ -872,7 +962,7 @@ export function createDshRuntime({
     const defaultSelection = typeof defaultModel?.currentSelection === 'function'
       ? defaultModel.currentSelection()
       : undefined
-    const { selection, route } = routeFor(stage, defaultSelection)
+    const { selection, route, source: routeSource } = routeFor(stage, defaultSelection)
     const fanoutCount = Number.isInteger(stage?.fanout?.count)
       ? Math.max(1, Math.min(MAX_FANOUT, stage.fanout.count))
       : 1
@@ -1302,6 +1392,7 @@ export function createDshRuntime({
             sessionId: baseSessionId,
             model: first.model,
             modelRoute: route,
+            modelRouteSource: routeSource,
             runtime: 'dsh',
             tools: first.tools,
             toolCalls: fanoutCount === 1
@@ -1481,6 +1572,71 @@ export function createDshRuntime({
       } finally {
         // A wait that timed out left the turn running; it is stopped before
         // the session is disposed.
+        if (agent !== null && !settled) stopTurn(agent, 'disposed', sessionId)
+        if (handle !== null) {
+          try {
+            await handle.dispose()
+          } catch (error) {
+            warn(`workbench: could not dispose ${sessionId}: ${error.message}`)
+          }
+        }
+      }
+    },
+
+    /**
+     * Turn an intent into a structured brief, before the WorkItem exists —
+     * and, when the intent names no type, say which type the task is. One
+     * no-tool turn on the same model as the stages. The service shows the
+     * result for a person to edit, and falls back to its deterministic answer
+     * when this throws or times out.
+     */
+    async draftBrief({ brief = {}, timeoutMs: draftTimeout = timeoutMs } = {}) {
+      const state = hostState()
+      if (state.reason !== null) {
+        const error = new Error(`DSH runtime is unavailable: ${state.reason}`)
+        error.code = 'RUNTIME_UNAVAILABLE'
+        throw error
+      }
+      oneShot += 1
+      const sessionId = `wb-brief-${Date.now()}-${oneShot}`
+      let handle = null
+      let agent = null
+      let settled = false
+      try {
+        const selection = typeof state.defaultModel?.currentSelection === 'function'
+          ? state.defaultModel.currentSelection()
+          : undefined
+        handle = await createNarrowedAgent(state.agents, {
+          sessionId,
+          meta: { cwd: neutralCwd, delegationDepth: 1 },
+          agentOptions: selection,
+          // Drafting reads an intent; it needs no tools at all.
+          restrict: (agentCtx) => restrictToNone(agentCtx, 'brief drafting'),
+        })
+        agent = handle.agent
+        await withTimeout(agent.whenIdle(), draftTimeout, 'brief idle')
+        agent.followup({
+          id: `wb_brief_${Date.now()}`,
+          role: 'user',
+          content: [{ type: 'text', text: briefPrompt({ brief }) }],
+          source: { kind: 'user' },
+        })
+        await withTimeout(agent.whenIdle(), draftTimeout, 'brief')
+        settled = true
+        const text = lastAssistantText(agent.session)
+        if (text === '') {
+          const reason = lastTurnReason(agent.session)
+          throw new Error(`brief drafting finished without a message${reason === null ? '' : `: ${JSON.stringify(reason)}`}`)
+        }
+        const parsed = parseBriefJson(text, !DECIDABLE_TYPES.includes(brief.type))
+        return {
+          ...parsed,
+          sessionId,
+          model: agent.model?.current?.() ?? null,
+          runtime: 'dsh',
+          finishedAt: nowIso(),
+        }
+      } finally {
         if (agent !== null && !settled) stopTurn(agent, 'disposed', sessionId)
         if (handle !== null) {
           try {

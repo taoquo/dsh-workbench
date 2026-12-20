@@ -9,7 +9,7 @@
       return [...groups.entries()]
     }
 
-    function LibraryPage({ library, t, openSkill, onOpenSkill, stale, onRetry }) {
+    function LibraryPage({ library, t, openSkill, onOpenSkill, stale, onRetry, openTask, reload = onRetry }) {
       const skills = library?.skills ?? []
       const [principles, setPrinciples] = React.useState(null)
       const [principlesOpen, setPrinciplesOpen] = React.useState(false)
@@ -100,6 +100,64 @@
       const skillName = (entry) => entry.name ?? entry.id ?? String(entry)
       const skillLabel = (entry) => dictLabel(`skillTitle_${skillName(entry)}`, skillName(entry), t)
 
+      // What the host says about the open skill: its file's facts, the setting
+      // a person gave it, and the evaluation. A list row carries only the
+      // summary, so the card asks for the one it shows.
+      const [detail, setDetail] = React.useState(null)
+      const [detailError, setDetailError] = React.useState(null)
+      const [detailReload, setDetailReload] = React.useState(0)
+      const [saving, setSaving] = React.useState(false)
+      const [saveError, setSaveError] = React.useState(null)
+      const openName = skill === null ? null : skillName(skill)
+      React.useEffect(() => {
+        if (openName === null) {
+          setDetail(null)
+          setDetailError(null)
+          setSaveError(null)
+          return undefined
+        }
+        let live = true
+        queries.skill(openName)
+          .then((value) => { if (live) { setDetail(value); setDetailError(null) } })
+          .catch((cause) => { if (live) { setDetail(null); setDetailError(cause) } })
+        return () => { live = false }
+      }, [openName, detailReload])
+      // Until the detail lands the row's own state is shown, so the card never
+      // carries the previous skill's switch into the next one.
+      const shown = detail !== null && detail.name === openName ? detail : null
+      const enabled = shown === null ? skill?.enabled !== false : shown.enabled
+      const modelInvocable = shown === null
+        ? skill?.invocation?.modelInvocable !== false
+        : shown.invocation.modelInvocable
+      const userInvocable = shown === null
+        ? skill?.invocation?.userInvocable !== false
+        : shown.invocation.userInvocable
+      const inputs = shown?.inputs ?? skill?.inputs ?? []
+      const outputs = shown?.outputs ?? skill?.outputs ?? []
+      // The last scope left cannot be taken away: a skill nobody may invoke is
+      // a disabled skill, and that is the other control's decision.
+      const lastScope = modelInvocable !== userInvocable
+      const changeSetting = (patch) => {
+        if (openName === null || saving) return
+        setSaving(true)
+        setSaveError(null)
+        commands.updateSkillSetting({ name: openName, ...patch })
+          .then(() => {
+            setDetailReload((value) => value + 1)
+            reload()
+          })
+          .catch((cause) => setSaveError(cause))
+          .finally(() => setSaving(false))
+      }
+      const ioList = (key, title, items) => h('section', { key, className: 'wb-skill-field' }, [
+        h('h3', { key: 'h' }, title),
+        items.length === 0
+          ? h('p', { key: 'none', className: 'wb-muted' }, t('skillNotConfigured'))
+          : h('ul', { key: 'list', className: 'wb-skill-io' }, items.map((item, index) => h('li', { key: index }, item))),
+      ])
+      const checks = shown?.checks ?? []
+      const passed = checks.filter((check) => check.ok === true).length
+
       return h('div', { className: 'wb-page', 'data-testid': 'library-page' }, [
         h('div', { key: 'head', className: 'wb-focus-head' }, [
           h('div', { key: 'title' }, [
@@ -139,9 +197,42 @@
               onClick: () => onOpenSkill(null),
             }, t('close')),
           ]),
-          h('div', { key: 'state', className: 'wb-inline' }, [
-            h('span', { key: 'chip', className: 'wb-review-chip wb-review-accepted' }, t('libraryEnabled')),
+          h('div', { key: 'state', className: 'wb-inline wb-skill-state' }, [
+            h('span', {
+              key: 'chip', className: `wb-review-chip${enabled ? ' wb-review-accepted' : ''}`,
+              'data-testid': 'library-skill-state',
+            }, enabled ? t('libraryEnabled') : t('libraryDisabled')),
+            h('button', {
+              key: 'toggle', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'library-skill-toggle', disabled: saving,
+              onClick: () => changeSetting({ enabled: !enabled }),
+            }, enabled ? t('libraryDisableAction') : t('libraryEnableAction')),
             h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('libraryEnableHint')),
+          ]),
+          saveError === null ? null : h('p', {
+            key: 'save-error', className: 'wb-error-text wb-small', role: 'alert',
+            'data-testid': 'library-skill-save-error', title: String(saveError?.message ?? saveError),
+          }, fmt(t('skillSaveFailed'), { reason: errorTitle(saveError, t) })),
+          h('fieldset', { key: 'invocation', className: 'wb-skill-invocation', disabled: !enabled || saving }, [
+            h('legend', { key: 'legend', className: 'wb-muted wb-small' }, t('libraryInvocation')),
+            h('label', { key: 'model', className: 'wb-skill-scope' }, [
+              h('input', {
+                key: 'input', type: 'checkbox', checked: modelInvocable,
+                'data-testid': 'library-skill-model', disabled: lastScope && modelInvocable,
+                onChange: (event) => changeSetting({ modelInvocable: event.target.checked }),
+              }),
+              h('span', { key: 'label' }, t('skillModelInvocable')),
+            ]),
+            h('label', { key: 'user', className: 'wb-skill-scope' }, [
+              h('input', {
+                key: 'input', type: 'checkbox', checked: userInvocable,
+                'data-testid': 'library-skill-user', disabled: lastScope && userInvocable,
+                onChange: (event) => changeSetting({ userInvocable: event.target.checked }),
+              }),
+              h('span', { key: 'label' }, t('skillUserInvocable')),
+            ]),
+            h('span', { key: 'hint', className: 'wb-muted wb-small' },
+              enabled ? t('libraryInvocationLast') : t('libraryInvocationOff')),
           ]),
           // Prose gets prose, not a dump of runtime field names: description
           // and when-to-use read as two short sections; provider and
@@ -157,6 +248,8 @@
                 h('h3', { key: 'h' }, t('skillWhen')),
                 h('p', { key: 'p' }, skillText(skill, 'whenToUse')),
               ]),
+            ioList('inputs', t('skillInputs'), inputs),
+            ioList('outputs', t('skillOutputs'), outputs),
             h('dl', { key: 'facts', className: 'wb-facts wb-skill-facts' }, [
               skillLabel(skill) === skillName(skill) ? null : h('div', { key: 'id' }, [
                 h('dt', { key: 'k' }, t('skillIdentifier')),
@@ -169,13 +262,64 @@
                   skill.source === 'bundled' ? t('skillSourceBundled') : (skill.source ?? ''),
                 ].filter((part) => part !== '').join(' · ')),
               ]),
+              h('div', { key: 'version' }, [
+                h('dt', { key: 'k' }, t('skillVersion')),
+                h('dd', { key: 'v' }, typeof shown?.version === 'string'
+                  ? fmt(t('skillVersionBundled'), { version: shown.version })
+                  : t('skillNotConfigured')),
+              ]),
               h('div', { key: 'invoke' }, [
                 h('dt', { key: 'k' }, t('skillInvocation')),
                 h('dd', { key: 'v' }, [
-                  skill.invocation?.modelInvocable === true ? t('skillModelInvocable') : null,
-                  skill.invocation?.userInvocable === true ? t('skillUserInvocable') : null,
+                  modelInvocable ? t('skillModelInvocable') : null,
+                  userInvocable ? t('skillUserInvocable') : null,
                 ].filter(Boolean).join(' · ') || '—'),
               ]),
+              h('div', { key: 'used' }, [
+                h('dt', { key: 'k' }, t('skillLastUsed')),
+                h('dd', { key: 'v' }, t('skillLastUsedUnknown')),
+              ]),
+              typeof shown?.updatedAt === 'string' ? h('div', { key: 'changed' }, [
+                h('dt', { key: 'k' }, t('skillSettingChanged')),
+                h('dd', { key: 'v' }, [shown.updatedBy ?? '', shortTime(shown.updatedAt, t)]
+                  .filter((part) => part !== '').join(' · ')),
+              ]) : null,
+            ]),
+            h('section', {
+              key: 'evaluation', className: 'wb-skill-field', 'data-testid': 'library-skill-evaluation',
+            }, [
+              h('div', { key: 'head', className: 'wb-inline' }, [
+                h('h3', { key: 'h' }, t('skillEvaluate')),
+                checks.length === 0 ? null : h('span', {
+                  key: 'summary', className: 'wb-muted wb-small',
+                  'data-testid': 'library-skill-evaluation-summary',
+                }, fmt(t('skillEvaluateSummary'), { passed, total: checks.length })),
+                h('button', {
+                  key: 'recheck', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'library-skill-recheck',
+                  onClick: () => setDetailReload((value) => value + 1),
+                }, t('skillRecheck')),
+              ]),
+              detailError !== null
+                ? h('p', {
+                  key: 'failed', className: 'wb-error-text wb-small',
+                  'data-testid': 'library-skill-detail-error',
+                  title: String(detailError?.message ?? detailError),
+                }, t('skillDetailFailed'))
+                : shown === null
+                  ? h('p', { key: 'loading', className: 'wb-muted' }, t('loading'))
+                  : h('ul', { key: 'checks', className: 'wb-skill-checks' }, checks.map((check) => h('li', {
+                    key: check.id,
+                    'data-testid': `library-skill-check-${check.id}`,
+                    className: `wb-skill-check wb-skill-check-${check.ok === true ? 'ok' : check.ok === false ? 'failed' : 'unknown'}`,
+                  }, [
+                    h('span', { key: 'mark', className: 'wb-skill-check-mark', 'aria-hidden': 'true' },
+                      check.ok === true ? '✓' : check.ok === false ? '✕' : '–'),
+                    h('span', { key: 'label' }, dictLabel(`skillCheck_${check.id}`, check.id, t)),
+                    h('span', { key: 'state', className: 'wb-muted wb-small' },
+                      check.ok === true ? t('skillCheckPassed') : check.ok === false ? t('skillCheckFailed') : t('skillCheckUnknown')),
+                  ]))),
+              h('p', { key: 'usage', className: 'wb-muted wb-small' }, t('skillUsageNote')),
             ]),
           ]),
         ]),
@@ -208,8 +352,13 @@
                 // differently.
                 onClick: () => onOpenSkill(openSkill === skillKey ? null : skillKey),
               }, [
-              h('span', { key: 'name', className: 'wb-row-title wb-skill-name' },
-                dictLabel(`skillTitle_${skillId}`, skillId, t)),
+              h('span', { key: 'name', className: 'wb-row-title wb-skill-name' }, [
+                dictLabel(`skillTitle_${skillId}`, skillId, t),
+                entry.enabled === false ? h('span', {
+                  key: 'off', className: 'wb-review-chip wb-skill-off',
+                  'data-testid': `library-skill-off-${skillKey}`,
+                }, t('libraryDisabled')) : null,
+              ]),
               entry.description === undefined
                 ? null
                 : h('span', {
@@ -390,7 +539,7 @@
                   : fmt(t('principlesExpand'), { n: principlesRules(principles.content) })),
               ]),
         ]),
-        h(TriggersSection, { key: 'triggers', t }),
+        h(TriggersSection, { key: 'triggers', t, openTask }),
       ])
     }
 

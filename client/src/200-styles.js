@@ -231,6 +231,23 @@
       .wb-skill-field p { margin:0; font-size:14px; line-height:1.65;
         color:var(--wb-ink-soft); text-wrap:pretty; }
       .wb-skill-facts { max-width:420px; }
+      /* The switch and who-may-invoke-it sit above the prose: they are what a
+         reader changes here, and the text below explains what they change. */
+      .wb-skill-state { margin-top:2px; }
+      .wb-skill-invocation { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px;
+        margin:10px 0 0; padding:8px 10px; border:0.5px solid var(--wb-line); border-radius:8px; }
+      .wb-skill-invocation legend { padding:0 4px; }
+      .wb-skill-scope { display:inline-flex; align-items:center; gap:6px; font-size:13px; cursor:pointer; }
+      .wb-skill-scope input { accent-color:var(--wb-check); cursor:pointer; }
+      .wb-skill-invocation:disabled .wb-skill-scope { cursor:default; color:var(--wb-ink-faint); }
+      .wb-skill-io { margin:0; padding-left:18px; font-size:14px; line-height:1.65; color:var(--wb-ink-soft); }
+      .wb-skill-checks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+      .wb-skill-check { display:flex; align-items:baseline; gap:8px; font-size:13px; }
+      .wb-skill-check-mark { width:14px; text-align:center; font-weight:600; }
+      .wb-skill-check-ok .wb-skill-check-mark { color:var(--wb-st-completed); }
+      .wb-skill-check-failed .wb-skill-check-mark { color:var(--wb-st-blocked); }
+      .wb-skill-check-unknown .wb-skill-check-mark { color:var(--wb-ink-faint); }
+      .wb-skill-off { margin-left:6px; font-weight:400; }
       .wb-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
       /* A row that is a button element and sets no size takes Chrome's default,
          13.3333px — a size that exists nowhere in this file's scale, between
@@ -1214,6 +1231,13 @@
       .wb-trigger-form { display:flex; flex-direction:column; gap:6px; margin-top:10px;
         padding:10px; border-radius:var(--dsw-radius-sm); background:var(--wb-tint); }
       .wb-trigger-form label { display:flex; flex-direction:column; gap:3px; font-size:12px; }
+      /* The firing history opens under the row it belongs to, not as another
+         column of the row: a failed firing's message is as long as the error. */
+      .wb-trigger-history { margin:6px 0 10px; padding:8px 10px;
+        border-radius:var(--dsw-radius-sm); background:var(--wb-tint); }
+      .wb-trigger-history h4 { margin:0 0 4px; font-weight:600; }
+      .wb-trigger-run-summary { display:inline-block; max-width:46ch; overflow:hidden;
+        text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
       .wb-wakeups { margin-top:12px; }
       .wb-wakeups h3 { font-size:13px; margin:10px 0 4px; }
       .wb-receipt { margin-top:6px; padding:6px 8px; border-radius:var(--dsw-radius-sm);
@@ -1379,6 +1403,26 @@
       .wb-inbox-count { display:inline-flex; align-items:center; gap:6px; }
       .wb-inbox-count .wb-count { margin-left:0; }
       .wb-inbox-count-zero { color:var(--wb-ink-faint); }
+      /* Batch: one quiet bar above the queues. It names the selection and
+         offers the only two things a selection can do together — every other
+         action here is a decision about one row. */
+      .wb-inbox-bulk { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+      .wb-inbox-bulk-all { display:inline-flex; align-items:center; gap:6px;
+        font-size:13px; color:var(--wb-ink); cursor:pointer; }
+      .wb-inbox-bulk .wb-inline { margin-top:0; margin-left:auto; }
+      /* The checkbox is the row's first control; the title still starts where
+         it always did, because a row is one thing to open with a box beside it. */
+      .wb-inbox-row { flex-wrap:wrap; }
+      .wb-inbox-check { flex:none; width:16px; height:16px; margin:0 2px 0 4px;
+        accent-color:var(--wb-check); cursor:pointer; }
+      .wb-inbox-row-selected { background:var(--wb-tint); }
+      /* The two choices sit under the whole row, right-aligned under the link
+         that opened them, as the bell's menu does. */
+      .wb-inbox-menu { flex:1 1 100%; flex-direction:row; flex-wrap:wrap; gap:4px;
+        min-width:0; margin-top:4px; }
+      .wb-inbox-menu .wb-notif-menu-item { width:auto; border:0.5px solid var(--wb-line);
+        background:var(--wb-surface); }
+      .wb-inbox-snoozed-row { cursor:default; }
       .wb-count-quiet { background:transparent; color:var(--wb-ink-faint);
         font-weight:500; min-width:0; padding:0; }
       /* Steps are a single quiet line: the outline numbers carry the order,
@@ -1883,6 +1927,11 @@
            below it instead of squeezing the title to a stub. */
         .wb-focus-row { flex-wrap:wrap; row-gap:6px; }
         .wb-focus-open { flex:1 1 100%; }
+        /* With a checkbox in front of it the title keeps the rest of the line;
+           a 100% title would push the box onto a line of its own. */
+        .wb-inbox-row .wb-focus-open { flex:1 1 calc(100% - 30px); }
+        .wb-inbox-check { width:20px; height:20px; }
+        .wb-inbox-bulk .wb-inline { margin-left:0; }
         /* Time and action share the line under the title, as one right-aligned
            cluster: the age stays beside its button instead of drifting to the
            far margin where it would read as the next row's label. */
@@ -2871,6 +2920,13 @@
         gap:12px; flex-wrap:wrap; }
       .wb-analytics-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
       .wb-analytics-range { display:inline-flex; gap:4px; flex-wrap:wrap; }
+      /* The custom window joins the presets' row instead of opening a second
+         one: a range is one decision. The boxes size to their own content. */
+      .wb-analytics-custom { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      .wb-analytics-custom label { display:inline-flex; align-items:center; gap:4px; }
+      .wb-analytics-custom input { width:auto; min-width:0; padding:3px 6px; font-size:12px; }
+      .wb-analytics-window { margin:2px 0 0; font-variant-numeric:tabular-nums; }
+      .wb-analytics-cost { margin:-4px 0 0; }
       .wb-analytics-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
       .wb-analytics-tile { border:0.5px solid var(--wb-line); border-radius:var(--wb-radius);
         background:var(--wb-surface); padding:12px 14px; display:flex; flex-direction:column; gap:2px;
@@ -2921,6 +2977,13 @@
         /* The add-project row carries its own 13px rule; on a touch screen it
            is the same field as every other one and takes the same size. */
         .wb-project-create .wb-input { font-size:16px; }
+        /* The custom range's own 12px rule outranks the field floor above,
+           and a field under 16px makes a phone zoom in when it is focused. */
+        .wb-analytics-custom input { font-size:16px; }
+        /* A checkbox label is the whole tap target of its box: the skill
+           scopes and the Inbox's 全选 get the same 40px a button gets. */
+        .wb-skill-scope, .wb-inbox-bulk-all { min-height:40px; }
+        .wb-skill-scope input, .wb-inbox-bulk-all input { width:20px; height:20px; }
         .wb-textarea { min-height:96px; }
         .wb-form-card .wb-input { min-height:40px; }
         .wb-form-card .wb-textarea { min-height:96px; }

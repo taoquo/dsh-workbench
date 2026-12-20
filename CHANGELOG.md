@@ -3,6 +3,61 @@
 The version is written in one place, `package.json`. `tests/version.test.js`
 fails when a page or this file names a different one.
 
+## 0.2.9 — 2026-12-19
+
+### Added
+
+- **Brief drafting.** `POST /commands/draft-brief` turns a title or objective
+  into an editable brief (title, objective, scope, exclusions, criteria) and
+  writes nothing. The runtime's drafting agent writes it when it has one and
+  the deterministic organizer otherwise, and `draftedBy` says which. New
+  Work's 整理成 Brief step fills the form from what was typed and says who
+  wrote it; the person edits the brief before the task exists.
+- **Role model routes.** A model route per role (`provider/model[/effort]`) can
+  be set on the Team page and is stored in the workspace policy
+  (`policy.models`), where it takes precedence over the bundle's
+  `stageModels`. The host's own model configuration is not touched, a
+  malformed ref is refused, and a stage report records `modelRoute` and where
+  it came from.
+- **Inbox snooze and bulk actions.** Inbox rows can be selected (全选), snoozed
+  in place or in bulk until one shared time (up to 7 days), and restored one
+  by one or all at once (`POST /commands/notifications-snooze`,
+  `…-restore`). A snoozed item comes back by itself when its time passes and
+  is hidden from the bell meanwhile.
+- **Trigger editing and firing history.** `POST /commands/update-trigger`
+  edits a trigger's name, brief template, interval, enabled state and secret,
+  each field optional. The Triggers page edits in place and opens what the
+  trigger started (`GET /queries/trigger-runs?id=`).
+- **Recovery on demand.** 设置 → 投递队列 has 恢复丢失的执行
+  (`POST /commands/recover`), which runs boot recovery for executions that
+  have made no progress for 15 minutes and that the runtime no longer holds,
+  after a confirmation, and reports how many it recovered.
+- **Custom analytics ranges.** `GET /queries/analytics` takes `from` and `to`
+  (UTC days, at most 366 apart, either may be left out), and the 分析 tab has
+  two date fields and an 应用 button; an impossible window is refused before a
+  request is made.
+- **Skill settings and evaluation.** Schema v19 adds `skill_setting`. The
+  Library's skill card enables or disables a bundled skill and narrows who
+  may invoke it (`POST /commands/update-skill-setting`); the plugin's
+  provider reads the setting on every listing and tells the host to drop its
+  cache, so a disabled skill leaves the host catalogue at once. The card also
+  shows the skill's inputs and outputs and an evaluation of four checks, each
+  naming its source (`GET /queries/skill?name=`). The host reports no usage,
+  so last use is shown as unknown.
+- **Site checks and coverage in CI.** `tests/site.test.js` checks that every
+  reference in the two site pages and the share card resolves, that none of
+  them carries script or inline style, that the stylesheet reads only values
+  it defines, and that the two languages are the same page. `npm run
+  test:coverage` runs the suite with a 90% line-coverage floor for `src/` and
+  `index.js`, and CI runs it.
+
+### Changed
+
+- **Docs.** The design status tables, the known limits in both READMEs and
+  `docs/RELEASE.md` describe the implemented features and the boundaries that
+  remain on purpose.
+- **Tests.** 730 → 777.
+
 ## 0.2.8 — 2026-12-17
 
 ### Added

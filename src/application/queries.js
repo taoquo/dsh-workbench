@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { nowIso } from '../domain/ids.js'
 import { completionGate, isStatus, nextStatuses } from '../domain/state-machine.js'
 import { notFound, validation } from '../domain/errors.js'
+import { modelLabel, parseModelRef } from '../domain/model-ref.js'
 import { WAITING_STATUSES, bounded, requireId } from './validators.js'
 import { LIVE_RUN_STATUSES } from './read-model.js'
 import { ACTIVITY_KINDS, listActivity, listGlobalActivity } from './activity.js'
@@ -21,6 +22,35 @@ import { isWorkspaceScopeReason } from './workspace-scope.js'
 
 /** The lifecycle phases a playbook may declare, in pipeline order. */
 const PLAYBOOK_PHASES = Object.freeze(['shape', 'investigate', 'build', 'verify', 'deliver', 'govern'])
+
+/** A UTC day moved by whole days: the date arithmetic the analytics window uses. */
+function shiftUtcDay(day, delta) {
+  const next = new Date(day)
+  next.setUTCDate(day.getUTCDate() + delta)
+  return next
+}
+
+/** Whole days since the epoch, so a window is counted without a clock surprise. */
+function utcDayNumber(day) {
+  return Math.round(day.getTime() / 86400000)
+}
+
+/**
+ * A UTC day from a request: `YYYY-MM-DD`, or the date of an ISO timestamp.
+ * A calendar date that does not exist (2026-02-30) is refused rather than
+ * rolled over into March.
+ */
+function utcDay(value, field) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(String(value ?? '').trim())
+  if (match === null) validation(`${field} must be a UTC date (YYYY-MM-DD)`, { field })
+  const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const day = new Date(Date.UTC(year, month - 1, date))
+  if (Number.isNaN(day.getTime()) || day.getUTCFullYear() !== year
+    || day.getUTCMonth() !== month - 1 || day.getUTCDate() !== date) {
+    validation(`${field} is not a real date`, { field })
+  }
+  return day
+}
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -447,6 +477,18 @@ export function createQueries(ctx) {
     return entries
   }
 
+  /** The kind a waiting status is in the feed, and the key of this occurrence. */
+  function waitingKind(status) {
+    if (status === 'awaiting_input') return 'decision'
+    if (status === 'awaiting_review') return 'review'
+    if (status === 'blocked') return 'attention'
+    return null
+  }
+
+  function notificationKey(kind, item) {
+    return `${kind}:${item.id}:${item.revision}`
+  }
+
   function notificationFeed() {
     const items = repo.listWorkItems({ limit: 500 })
     const read = repo.readNotificationKeys()
@@ -470,9 +512,8 @@ export function createQueries(ctx) {
         waiting: waitingFor(item, model),
       }
       const add = (kind, key, extra = {}) => entries.push({ ...base, kind, key, ...extra })
-      if (item.status === 'awaiting_input') add('decision', `decision:${item.id}:${item.revision}`)
-      if (item.status === 'awaiting_review') add('review', `review:${item.id}:${item.revision}`)
-      if (item.status === 'blocked') add('attention', `attention:${item.id}:${item.revision}`)
+      const kind = waitingKind(item.status)
+      if (kind !== null) add(kind, notificationKey(kind, item))
       for (const approval of approvals.get(item.id) ?? []) {
         add('approval', `approval:${approval.id}`, {
           approvalId: approval.id,
@@ -541,9 +582,18 @@ export function createQueries(ctx) {
         },
         outbox: repo.outboxCounts(),
         notifications: { counts: feed.counts, total: feed.total },
-        pendingApprovals: ro.listApprovals('pending', 20),
+        // The Inbox acts on the same occurrences the feed does (snooze, undo),
+        // so each row carries the key the feed gave it instead of the client
+        // rebuilding the key format for itself.
+        pendingApprovals: ro.listApprovals('pending', 20)
+          .map((approval) => ({ ...approval, notificationKey: `approval:${approval.id}` })),
         liveRuns,
-        needsAttention: attention.slice(0, 20).map((item) => decorate(item, model)),
+        needsAttention: attention.slice(0, 20).map((item) => ({
+          ...decorate(item, model),
+          notificationKey: waitingKind(item.status) === null
+            ? null
+            : notificationKey(waitingKind(item.status), item),
+        })),
         active: active.slice(0, 20).map((item) => decorate(item, model)),
         recentEvents: repo.listRecentEvents(25),
         projects,
@@ -860,8 +910,9 @@ export function createQueries(ctx) {
       const current = new Map()
       for (const assignment of ro.currentAssignments()) current.set(assignment.profile, assignment)
       const activityWindowMs = 7 * 24 * 60 * 60 * 1000
+      const windowIso = new Date(now - activityWindowMs).toISOString()
       const activity = new Map()
-      for (const row of ro.activityCounts(new Date(now - activityWindowMs).toISOString())) {
+      for (const row of ro.activityCounts(windowIso)) {
         const entry = activity.get(row.profile) ?? {
           windowDays: 7, completed: 0, failed: 0, lastActiveAt: null,
         }
@@ -872,6 +923,24 @@ export function createQueries(ctx) {
         }
         activity.set(row.profile, entry)
       }
+      // How long a role's finished attempts took in the same window. The
+      // store records when an attempt started and ended, so this is measured,
+      // not estimated; a role with no finished attempt has no average.
+      const duration = new Map()
+      for (const row of ro.analyticsInputs(windowIso).assignments) {
+        const startedMs = Date.parse(row.startedAt ?? row.createdAt)
+        const endedMs = Date.parse(row.endedAt ?? row.createdAt)
+        if (!Number.isFinite(startedMs) || !Number.isFinite(endedMs) || endedMs < startedMs) continue
+        const entry = duration.get(row.profile) ?? { totalMs: 0, count: 0 }
+        entry.totalMs += endedMs - startedMs
+        entry.count += 1
+        duration.set(row.profile, entry)
+      }
+      // What each role runs on: a route set in the workbench wins over the
+      // bundle's, and either wins over the host's own selection. The roster
+      // says which of the three applies; it never guesses a model.
+      const policyModels = repo.workspaceInfo()?.policy?.models ?? {}
+      const bundleModels = ctx.stageModels ?? {}
       const roles = new Map()
       for (const definition of ctx.runs.definitions()) {
         for (const stage of definition.stages) {
@@ -899,6 +968,20 @@ export function createQueries(ctx) {
         }
         const verdicts = stats.completed + stats.failed
         const lastActiveMs = stats.lastActiveAt === null ? NaN : Date.parse(stats.lastActiveAt)
+        const recentAssignments = ro.recentAssignmentsForProfile(role.profile, 3)
+        const storedRef = typeof policyModels[role.profile] === 'string' ? policyModels[role.profile] : null
+        const stored = storedRef === null ? null : parseModelRef(storedRef)
+        const configured = bundleModels[role.profile] ?? null
+        const route = stored ?? configured
+        const timings = duration.get(role.profile) ?? { totalMs: 0, count: 0 }
+        // The model the host actually ran, from the latest attempt that
+        // reported one — a fact about the past, not a claim about the next.
+        const used = recentAssignments
+          .map((assignment) => ({
+            model: modelLabel(assignment.report?.model),
+            at: assignment.updatedAt ?? assignment.createdAt ?? null,
+          }))
+          .find((entry) => entry.model !== null) ?? null
         return {
           ...role,
           counts: counts.get(role.profile) ?? { total: 0, active: 0, completed: 0, failed: 0 },
@@ -907,6 +990,22 @@ export function createQueries(ctx) {
             ...stats,
             successRate: verdicts === 0 ? null : Math.round((stats.completed / verdicts) * 100) / 100,
           },
+          model: {
+            route: route === null ? null : {
+              provider: route.provider ?? null,
+              model: route.model,
+              reasoningEffort: route.reasoningEffort ?? null,
+            },
+            source: stored !== null ? 'workspace' : (configured === null ? 'default' : 'config'),
+            lastUsed: used,
+          },
+          latency: {
+            windowDays: 7,
+            count: timings.count,
+            avgMinutes: timings.count === 0
+              ? null
+              : Math.round((timings.totalMs / timings.count / 60000) * 10) / 10,
+          },
           current: live === null ? null : {
             assignmentId: live.assignmentId,
             workItemId: live.workItemId,
@@ -914,7 +1013,7 @@ export function createQueries(ctx) {
             stageId: live.stageId,
             startedAt: live.startedAt,
           },
-          recent: ro.recentAssignmentsForProfile(role.profile, 3).map((assignment) => ({
+          recent: recentAssignments.map((assignment) => ({
             id: assignment.id,
             workItemId: assignment.workItemId,
             itemTitle: assignment.itemTitle,
@@ -1026,20 +1125,35 @@ export function createQueries(ctx) {
 
     /**
      * Daily trends for the basic Analytics view: task creation and completion,
-     * run outcomes, and assignment outcomes by role, all bucketed by UTC day
-     * over the requested window (default 14 days, 7..90). Every number is
-     * derived from rows the store already keeps; nothing is sampled.
+     * run outcomes, and assignment outcomes by role, all bucketed by UTC day.
+     * The window is either the last N days (default 14, 7..90) or two UTC days
+     * the caller names (`from` and `to`, at most 366 days apart; `to` defaults
+     * to today and `from` to 13 days before `to`). Open tasks are a now-number
+     * and do not change with the window. Every number is derived from rows the
+     * store already keeps; nothing is sampled.
      */
-    analytics({ days } = {}) {
-      const span = bounded(days, { field: 'days', fallback: 14, min: 7, max: 90 })
+    analytics({ days, from, to } = {}) {
       const now = new Date()
       const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+      let start
+      let end
+      if (from === undefined && to === undefined) {
+        const preset = bounded(days, { field: 'days', fallback: 14, min: 7, max: 90 })
+        end = today
+        start = shiftUtcDay(today, -(preset - 1))
+      } else {
+        end = to === undefined ? today : utcDay(to, 'to')
+        start = from === undefined ? shiftUtcDay(end, -13) : utcDay(from, 'from')
+        if (start.getTime() > end.getTime()) validation('from must not be after to', { field: 'from' })
+        if (utcDayNumber(end) - utcDayNumber(start) > 365) {
+          validation('the range must be at most 366 days', { field: 'from' })
+        }
+      }
+      const span = utcDayNumber(end) - utcDayNumber(start) + 1
       const dates = []
       const buckets = new Map()
       for (let offset = 0; offset < span; offset += 1) {
-        const day = new Date(today)
-        day.setUTCDate(today.getUTCDate() - (span - 1 - offset))
-        const key = day.toISOString().slice(0, 10)
+        const key = shiftUtcDay(start, offset).toISOString().slice(0, 10)
         dates.push(key)
         buckets.set(key, {
           date: key,
@@ -1051,9 +1165,10 @@ export function createQueries(ctx) {
           assignmentsFailed: 0,
         })
       }
-      const since = new Date(today)
-      since.setUTCDate(today.getUTCDate() - (span - 1))
-      const sinceIso = since.toISOString()
+      // Half-open: the whole last day belongs to the window, and nothing after
+      // it is counted in a summary whose chart does not show it.
+      const sinceIso = start.toISOString()
+      const untilIso = shiftUtcDay(end, 1).toISOString()
       const inputs = ro.analyticsInputs(sinceIso)
       const bucketOf = (timestamp) => {
         if (typeof timestamp !== 'string') return null
@@ -1067,12 +1182,12 @@ export function createQueries(ctx) {
       let cycleCount = 0
       for (const row of inputs.tasks) {
         if (!['completed', 'archived', 'canceled'].includes(row.status)) openTasks += 1
-        if (typeof row.createdAt === 'string' && row.createdAt >= sinceIso) {
+        if (typeof row.createdAt === 'string' && row.createdAt >= sinceIso && row.createdAt < untilIso) {
           createdTasks += 1
           const bucket = bucketOf(row.createdAt)
           if (bucket !== null) bucket.tasksCreated += 1
         }
-        if (typeof row.completedAt === 'string' && row.completedAt >= sinceIso) {
+        if (typeof row.completedAt === 'string' && row.completedAt >= sinceIso && row.completedAt < untilIso) {
           completedTasks += 1
           const bucket = bucketOf(row.completedAt)
           if (bucket !== null) bucket.tasksCompleted += 1
@@ -1088,7 +1203,7 @@ export function createQueries(ctx) {
       let runsFailed = 0
       for (const row of inputs.runs) {
         if (row.status !== 'completed' && row.status !== 'failed') continue
-        if (typeof row.updatedAt !== 'string' || row.updatedAt < sinceIso) continue
+        if (typeof row.updatedAt !== 'string' || row.updatedAt < sinceIso || row.updatedAt >= untilIso) continue
         if (row.status === 'completed') runsCompleted += 1
         else runsFailed += 1
         const bucket = bucketOf(row.updatedAt)
@@ -1104,7 +1219,7 @@ export function createQueries(ctx) {
       const roleMap = new Map()
       for (const row of inputs.assignments) {
         const endedAt = row.endedAt ?? row.createdAt
-        if (typeof endedAt !== 'string' || endedAt < sinceIso) continue
+        if (typeof endedAt !== 'string' || endedAt < sinceIso || endedAt >= untilIso) continue
         const role = roleMap.get(row.profile) ?? {
           profile: row.profile, completed: 0, failed: 0, durationMs: 0, durationCount: 0,
         }
@@ -1142,7 +1257,7 @@ export function createQueries(ctx) {
           : Math.round((role.durationMs / role.durationCount / 60000) * 10) / 10,
       })).sort((a, b) => (b.completed + b.failed) - (a.completed + a.failed) || a.profile.localeCompare(b.profile))
       return {
-        range: { days: span, from: sinceIso, to: now.toISOString(), dates },
+        range: { days: span, from: sinceIso, to: untilIso, dates },
         summary: {
           openTasks,
           createdTasks,
@@ -1170,6 +1285,15 @@ export function createQueries(ctx) {
 
     savedViews() {
       return repo.listSavedViews()
-    }
+    },
+
+    /**
+     * What a person decided about each skill they changed, by name. A skill
+     * that is absent is at the defaults, which the provider and the Library
+     * both supply — this query never repeats them as rows.
+     */
+    skillSettings() {
+      return repo.skillSettings()
+    },
   }
 }

@@ -19,7 +19,7 @@ import { openDatabase, storeHealth } from './src/persistence/db.js'
 import { cancelStagedRestore, listBackups, stageRestore, stagedRestoreInfo } from './src/persistence/store-recovery.js'
 import { createWorkbenchService } from './src/application/service.js'
 import { requireOperator } from './src/application/actors.js'
-import { registerSkills } from './src/adapters/skills.js'
+import { describeSkill, registerSkills } from './src/adapters/skills.js'
 import { registerTools } from './src/adapters/tools.js'
 import { createHttpHandler, API_PREFIX } from './src/adapters/http.js'
 import { resolveConfig } from './src/config.js'
@@ -153,6 +153,10 @@ export function apply(ctx, config = {}) {
     agentPreset: cfg.agentPreset,
     stageModels: cfg.stageModels,
     reviewModel: cfg.reviewModel,
+    // Read at the moment a stage starts, so a route a person changes in the
+    // Team page applies to the next stage without a restart. `service` is
+    // assigned below; the runtime is only asked for routes after boot.
+    modelRoutes: () => service?.workspaceInfo()?.policy?.models ?? null,
     workspace: workspaces,
     warn,
   })
@@ -167,6 +171,10 @@ export function apply(ctx, config = {}) {
   let db = null
   let service = null
   let storeError = null
+  // Filled in when the host injects its skill registry: the way to tell the
+  // host that what this plugin offers has changed. Until then a change is
+  // still stored, and the host sees it whenever it next lists.
+  let announceSkillChange = () => {}
   try {
     db = openDatabase(cfg.dbPath, { rootPath: cfg.rootPath })
     service = createWorkbenchService({
@@ -182,9 +190,13 @@ export function apply(ctx, config = {}) {
       criteriaDraftTimeoutMs: cfg.criteriaDraftTimeoutMs,
       autoDispatch: cfg.autoDispatch,
       maxAttachmentBytes: cfg.maxAttachmentBytes,
+      // The bundle's per-role model routes, so the roster can show what a role
+      // runs on when the workbench itself has no route for it.
+      stageModels: cfg.stageModels,
       workspaces,
       worktreesDir: cfg.worktreesDir,
       warn,
+      onSkillSettingChanged: (saved) => announceSkillChange(saved),
     })
   } catch (error) {
     storeError = error
@@ -252,20 +264,51 @@ export function apply(ctx, config = {}) {
   }, 'http api')
 
   const registerSkillProvider = () => optional(['skills'], (scoped) => {
-    const info = registerSkills(scoped, cfg)
-    catalogs.skills = async () => {
-      const list = await scoped.skills.list()
-      return list
-        .filter((skill) => skill.provider === info.provider)
-        .map((skill) => ({
-          name: skill.name,
-          description: skill.description,
-          whenToUse: skill.whenToUse,
-          invocation: skill.invocation,
-          provider: skill.provider,
-          source: skill.source,
-        }))
+    const info = registerSkills(scoped, {
+      skillsDir: cfg.skillsDir,
+      // The injected scope carries the host's services, not necessarily its
+      // logger; what the provider has to say belongs in this plugin's log.
+      logger: ctx.logger,
+      // Read at listing time, so a setting a person changes applies to the
+      // next listing without a restart. A store that could not be opened has
+      // no settings to honour: saying so keeps every skill out of the host's
+      // catalogue rather than offering one somebody disabled.
+      settings: () => {
+        if (service === null) throw new Error('the workbench store could not be opened')
+        return service.skillSettings()
+      },
+    })
+    // What the host itself answers with. It is the only proof that a setting
+    // took effect there and not just in this plugin's own catalogue.
+    const hostNames = async () => {
+      try {
+        const list = await scoped.skills.list()
+        return new Set(list.filter((skill) => skill.provider === info.provider).map((skill) => skill.name))
+      } catch (error) {
+        ctx.logger?.warn?.(`workbench: the host skill list could not be read: ${reasonOf(error)}`)
+        return null
+      }
     }
+    const withHostState = (skill, listed) => ({
+      ...skill,
+      hostListed: listed === null ? null : listed.has(skill.name),
+    })
+    catalogs.skills = async () => {
+      const listed = await hostNames()
+      const { readable, skills } = info.catalog()
+      return { registered: true, readable, skills: skills.map((skill) => withHostState(skill, listed)) }
+    }
+    catalogs.skillDetail = async (name) => {
+      const entry = info.catalog().skills.find((skill) => skill.name === name)
+      if (entry === undefined) return null
+      const listed = await hostNames()
+      const loaded = await info.load(name)
+      return describeSkill(withHostState(entry, listed), {
+        body: loaded?.content ?? '',
+        version: PLUGIN_VERSION,
+      })
+    }
+    announceSkillChange = () => info.invalidate()
     ctx.logger?.info?.(`workbench: ${info.count} methodology skills registered`)
   }, 'skill provider')
 

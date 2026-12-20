@@ -511,7 +511,9 @@ test('git runs with three variables and nothing else from the workbench process'
       'echo "git version 9.9.9"',
     ].join('\n'))
     const names = (readOnly) => [
-      ...['PATH', 'HOME', 'LANG'].filter((name) => process.env[name] !== undefined),
+      // NODE_V8_COVERAGE is the test runner's own: Node adds it to every child
+      // when coverage is on, whatever env the caller passes.
+      ...['PATH', 'HOME', 'LANG', 'NODE_V8_COVERAGE'].filter((name) => process.env[name] !== undefined),
       'GIT_TERMINAL_PROMPT', 'GIT_EDITOR', ...(readOnly ? ['GIT_OPTIONAL_LOCKS'] : []), 'WB_ARGS', 'WB_ENV',
     ].sort()
     const args = async () => (await readFile(argsFile, 'utf8')).split('\n').slice(0, -1)

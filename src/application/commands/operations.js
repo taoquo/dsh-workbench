@@ -10,6 +10,7 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { transaction, databaseInfo } from '../../persistence/db.js'
 import { conflict, validation } from '../../domain/errors.js'
+import { parseModelRef } from '../../domain/model-ref.js'
 import { bounded, stringList } from '../validators.js'
 import { applyPolicyUpdate } from '../policy.js'
 import { integrityOf } from '../../persistence/integrity.js'
@@ -222,6 +223,38 @@ export function createOperationCommands(ctx) {
             scripts.envPassthrough = stringList(source.scripts.envPassthrough, 'scripts.envPassthrough')
           }
           next.scripts = scripts
+        }
+      }
+      // Which model each role runs on. The workbench cannot write the host's
+      // model configuration; what it can do is choose, per role, the model
+      // the stage's own agent is created with. A merge, like scripts: a caller
+      // that names one role leaves the others alone, and null or an empty
+      // string removes that role's route.
+      if (source.models !== undefined) {
+        if (source.models === null) {
+          delete next.models
+        } else {
+          if (typeof source.models !== 'object' || Array.isArray(source.models)) {
+            validation('models must be an object or null', { field: 'models' })
+          }
+          const roles = new Set(definitions.flatMap((definition) =>
+            definition.manifest.stages.map((stage) => stage.agentProfile)))
+          const models = { ...(current.models ?? {}) }
+          for (const [profile, ref] of Object.entries(source.models)) {
+            if (!roles.has(profile)) {
+              validation(`models.${profile} is not a role in any workflow`, { field: `models.${profile}` })
+            }
+            if (ref === null || ref === '') {
+              delete models[profile]
+              continue
+            }
+            if (parseModelRef(ref) === null) {
+              validation(`models.${profile} must be provider/model[/effort]`, { field: `models.${profile}` })
+            }
+            models[profile] = ref.trim()
+          }
+          if (Object.keys(models).length === 0) delete next.models
+          else next.models = models
         }
       }
       const saved = repo.updateWorkspacePolicy(next)

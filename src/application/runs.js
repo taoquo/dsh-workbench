@@ -1198,7 +1198,11 @@ export function createRunService({
         durationMs: Number.isFinite(startedMs) && Number.isFinite(endedMs)
           ? Math.max(0, endedMs - startedMs)
           : null,
-        model: report?.modelRoute ?? report?.modelSelection ?? null,
+        // The model the host ran, as it reported it. Which route chose it is a
+        // separate fact, and a stage that named neither has neither.
+        model: report?.model ?? report?.modelSelection ?? null,
+        modelRoute: report?.modelRoute ?? null,
+        modelRouteSource: report?.modelRouteSource ?? null,
         toolCalls: report?.toolCalls ?? null,
         fanout: report?.fanout ?? null,
       }

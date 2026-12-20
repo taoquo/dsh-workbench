@@ -17,7 +17,13 @@
       return t('triggerPausedGeneric')
     }
 
-    function TriggersSection({ t }) {
+    const EMPTY_TRIGGER_FORM = {
+      name: '', kind: 'manual', intervalMinutes: '30', title: '', objective: '', secret: '',
+    }
+    /** How many firings one open history lists before it counts the rest. */
+    const TRIGGER_HISTORY_SHOWN = 20
+
+    function TriggersSection({ t, openTask }) {
       const [triggers, setTriggers] = React.useState(null)
       const [wakeups, setWakeups] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
@@ -27,9 +33,18 @@
       const [messageIsError, setMessageIsError] = React.useState(false)
       const [loadError, setLoadError] = React.useState(null)
       const [deleteTarget, setDeleteTarget] = React.useState(null)
-      const [form, setForm] = React.useState({
-        name: '', kind: 'manual', intervalMinutes: '30', title: '', objective: '', secret: '',
-      })
+      // Editing reuses the create form: the row being edited is the form's
+      // subject, and a trigger's kind never changes once it exists.
+      const [editing, setEditing] = React.useState(null)
+      // The firing history is read when it is opened, not with the list: a
+      // trigger that fires every minute would otherwise carry its rows into
+      // every list read.
+      const [historyFor, setHistoryFor] = React.useState(null)
+      const [history, setHistory] = React.useState(null)
+      const [historyError, setHistoryError] = React.useState(null)
+      const historyRef = React.useRef(null)
+      const nameRef = React.useRef(null)
+      const [form, setForm] = React.useState(EMPTY_TRIGGER_FORM)
       const load = React.useCallback(() => {
         setLoadError(null)
         queries.triggers()
@@ -60,7 +75,79 @@
           })
           .finally(() => setBusy(false))
       }
-      const create = () => {
+      const stopEdit = () => {
+        setEditing(null)
+        setForm(EMPTY_TRIGGER_FORM)
+      }
+      const startEdit = (trigger) => {
+        setEditing(trigger)
+        setForm({
+          name: trigger.name,
+          kind: trigger.kind,
+          intervalMinutes: trigger.intervalMinutes === null ? '30' : String(trigger.intervalMinutes),
+          title: trigger.template?.title ?? '',
+          objective: trigger.template?.objective ?? '',
+          // A secret is never read back, so the box starts empty and an empty
+          // box keeps the one the trigger already has.
+          secret: '',
+        })
+        setMessage('')
+        setMessageDetail('')
+        setMessageIsError(false)
+        nameRef.current?.focus?.()
+      }
+      const toggleHistory = (trigger) => {
+        if (historyFor === trigger.id) {
+          historyRef.current = null
+          setHistoryFor(null)
+          return
+        }
+        historyRef.current = trigger.id
+        setHistoryFor(trigger.id)
+        setHistory(null)
+        setHistoryError(null)
+        queries.triggerRuns(trigger.id)
+          .then((rows) => { if (historyRef.current === trigger.id) setHistory(rows ?? []) })
+          .catch((cause) => { if (historyRef.current === trigger.id) setHistoryError(cause) })
+      }
+      const historyPanel = (trigger) => {
+        if (historyFor !== trigger.id) return null
+        const rows = history ?? []
+        return h('div', {
+          key: 'history', className: 'wb-trigger-history', 'data-testid': `trigger-history-${trigger.id}`,
+        }, [
+          h('h4', { key: 'h', className: 'wb-small' }, t('triggerHistoryTitle')),
+          historyError !== null
+            ? h('p', {
+              key: 'error', className: 'wb-small wb-error-text', role: 'alert',
+              title: String(historyError?.message ?? historyError),
+            }, t('triggerHistoryFailed'))
+            : history === null
+              ? h('p', { key: 'loading', className: 'wb-muted wb-small' }, t('loading'))
+              : rows.length === 0
+                ? h('p', { key: 'empty', className: 'wb-muted wb-small' }, t('triggerHistoryEmpty'))
+                : h('ul', { key: 'rows', className: 'wb-list wb-small' }, rows.slice(0, TRIGGER_HISTORY_SHOWN).map((entry) => h('li', {
+                  key: entry.id, 'data-testid': `trigger-run-${entry.id}`,
+                }, [
+                  h('span', { key: 'time' }, shortTime(entry.createdAt)),
+                  h('span', {
+                    key: 'status', className: entry.status === 'failed' ? 'wb-error-text' : 'wb-muted',
+                  }, ` · ${triggerRunText(entry, t)}`),
+                  entry.summary === null || entry.summary === undefined ? null : h('span', {
+                    key: 'summary', className: 'wb-muted wb-trigger-run-summary', title: entry.summary,
+                  }, ` · ${entry.summary}`),
+                  entry.workItemId === null || typeof openTask !== 'function' ? null : h('button', {
+                    key: 'open', type: 'button', className: 'wb-link wb-small',
+                    'data-testid': `trigger-run-open-${entry.id}`, onClick: () => openTask(entry.workItemId),
+                  }, t('openWork')),
+                ]))),
+          history !== null && rows.length > TRIGGER_HISTORY_SHOWN ? h('p', {
+            key: 'more', className: 'wb-muted wb-small',
+          }, fmt(t('triggerHistoryMore'), { count: rows.length })) : null,
+        ])
+      }
+
+      const submit = () => {
         // The server says only "the submitted content is invalid"; name the
         // field that is missing before sending the request.
         const name = form.name.trim()
@@ -81,6 +168,22 @@
           setMessageIsError(true)
           return
         }
+        if (editing !== null) {
+          // Only what the form shows is rewritten; the rest of the template
+          // (type, project, rubric) is the trigger's own and stays as it is.
+          run(commands.updateTrigger({
+            id: editing.id,
+            name: form.name,
+            ...(editing.kind === 'interval' ? { intervalMinutes: Number(form.intervalMinutes) } : {}),
+            // An empty box keeps the secret the trigger already has.
+            ...(form.secret === '' ? {} : { secret: form.secret }),
+            template: { ...(editing.template ?? {}), title: form.title, objective: form.objective },
+          }), () => {
+            stopEdit()
+            return t('triggerSaved')
+          })
+          return
+        }
         run(commands.createTrigger({
           name: form.name,
           kind: form.kind,
@@ -91,7 +194,7 @@
           ...(form.secret === '' ? {} : { secret: form.secret }),
           template: { title: form.title, objective: form.objective, type: 'automation', status: 'ready' },
         }), () => {
-          setForm({ name: '', kind: 'manual', intervalMinutes: '30', title: '', objective: '', secret: '' })
+          stopEdit()
           return t('saved')
         })
       }
@@ -119,7 +222,8 @@
             ? h('p', { key: 'empty', className: 'wb-muted' }, t('triggersEmpty'))
             : h('ul', { key: 'list', className: 'wb-list' }, triggers.map((trigger) => h('li', {
               key: trigger.id, 'data-testid': `trigger-${trigger.id}`,
-            }, h('div', { className: 'wb-inline' }, [
+            }, [
+              h('div', { key: 'row', className: 'wb-inline' }, [
               h('strong', { key: 'name' }, trigger.name),
               h('span', { key: 'kind', className: 'wb-muted wb-small' },
                 dictLabel(`trigger${trigger.kind === 'interval' ? 'Interval' : trigger.kind === 'webhook' ? 'Webhook' : 'Manual'}`, trigger.kind, t)),
@@ -170,53 +274,82 @@
                   onClick: () => run(commands.resumeTrigger({ id: trigger.id }), t('saved')),
                 }, t('triggerResume')),
               h('button', {
+                key: 'edit', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `trigger-edit-${trigger.id}`,
+                onClick: () => startEdit(trigger),
+              }, t('triggerEdit')),
+              h('button', {
+                key: 'history', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `trigger-history-toggle-${trigger.id}`,
+                'aria-expanded': historyFor === trigger.id ? 'true' : 'false',
+                onClick: () => toggleHistory(trigger),
+              }, t('triggerHistory')),
+              h('button', {
                 key: 'delete', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
                 'data-testid': `trigger-delete-${trigger.id}`,
                 onClick: () => setDeleteTarget(trigger),
               }, t('triggerDelete')),
-            ])))),
+              ]),
+              historyPanel(trigger),
+            ]))),
         h('div', { key: 'form', className: 'wb-trigger-form' }, [
+          editing === null ? null : h('p', {
+            key: 'editing', className: 'wb-small', 'data-testid': 'trigger-editing',
+          }, fmt(t('triggerEditing'), { name: editing.name })),
+          // The fields take the panel's own field classes, as every other form
+          // does: a bare control has no focus treatment, and on a touch screen
+          // no 40px floor and a font small enough to make a phone zoom in.
           h('label', { key: 'name' }, [t('triggerName'),
             h('input', {
-              value: form.name, 'data-testid': 'trigger-name',
+              ref: nameRef, className: 'wb-input', value: form.name, 'data-testid': 'trigger-name',
               onChange: (event) => setForm({ ...form, name: event.target.value }),
             })]),
           h('label', { key: 'kind' }, [t('triggerKind'),
             h('select', {
-              value: form.kind, 'data-testid': 'trigger-kind',
+              className: 'wb-input', value: form.kind, 'data-testid': 'trigger-kind', disabled: editing !== null,
               onChange: (event) => setForm({ ...form, kind: event.target.value }),
             }, [
               h('option', { key: 'manual', value: 'manual' }, t('triggerManual')),
               h('option', { key: 'webhook', value: 'webhook' }, t('triggerWebhook')),
               h('option', { key: 'interval', value: 'interval' }, t('triggerInterval')),
-            ])]),
+            ]),
+            editing === null ? null : h('span', {
+              key: 'fixed', className: 'wb-muted wb-small',
+            }, t('triggerKindFixed'))]),
           form.kind !== 'interval' ? null : h('label', { key: 'interval' }, [t('triggerIntervalMinutes'),
             h('input', {
-              type: 'number', min: 1, value: form.intervalMinutes, 'data-testid': 'trigger-interval',
+              type: 'number', min: 1, className: 'wb-input', value: form.intervalMinutes, 'data-testid': 'trigger-interval',
               onChange: (event) => setForm({ ...form, intervalMinutes: event.target.value }),
             })]),
           h('label', { key: 'title' }, [t('triggerTemplateTitle'),
             h('input', {
-              value: form.title, 'data-testid': 'trigger-title',
+              className: 'wb-input', value: form.title, 'data-testid': 'trigger-title',
               onChange: (event) => setForm({ ...form, title: event.target.value }),
             })]),
           h('label', { key: 'objective' }, [t('triggerTemplateObjective'),
             h('textarea', {
-              rows: 2, value: form.objective, 'data-testid': 'trigger-objective',
+              rows: 2, className: 'wb-input wb-textarea', value: form.objective, 'data-testid': 'trigger-objective',
               onChange: (event) => setForm({ ...form, objective: event.target.value }),
             })]),
           h('label', { key: 'secret' }, [t('triggerSecret'),
             h('input', {
-              type: 'password', value: form.secret, 'data-testid': 'trigger-secret',
+              type: 'password', className: 'wb-input', value: form.secret, 'data-testid': 'trigger-secret',
               autoComplete: 'new-password', spellCheck: false,
               onChange: (event) => setForm({ ...form, secret: event.target.value }),
             })]),
-          h('p', { key: 'secret-hint', className: 'wb-muted wb-small' }, t('triggerSecretHint')),
-          h('button', {
-            key: 'create', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
-            'data-testid': 'trigger-create', disabled: busy,
-            onClick: create,
-          }, t('triggerCreate')),
+          h('p', { key: 'secret-hint', className: 'wb-muted wb-small' },
+            editing === null ? t('triggerSecretHint') : t('triggerSecretEditHint')),
+          h('div', { key: 'submit', className: 'wb-inline' }, [
+            h('button', {
+              key: 'create', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary',
+              'data-testid': editing === null ? 'trigger-create' : 'trigger-save', disabled: busy,
+              onClick: submit,
+            }, editing === null ? t('triggerCreate') : t('triggerSave')),
+            editing === null ? null : h('button', {
+              key: 'cancel', type: 'button', className: 'wb-btn wb-btn-small',
+              'data-testid': 'trigger-cancel', disabled: busy, onClick: stopEdit,
+            }, t('cancel')),
+          ]),
         ]),
         message === '' ? null : h('p', {
           key: 'message',
@@ -271,6 +404,7 @@
           onConfirm: () => {
             const target = deleteTarget
             setDeleteTarget(null)
+            if (editing !== null && editing.id === target.id) stopEdit()
             run(commands.deleteTrigger({ id: target.id }), t('triggerDeleted'))
           },
           testid: 'trigger-delete-confirm',

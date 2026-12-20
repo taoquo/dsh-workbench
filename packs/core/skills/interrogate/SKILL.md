@@ -2,6 +2,15 @@
 name: interrogate
 description: Adversarially test a proposal or artifact against its own claims before accepting it.
 whenToUse: A deliverable is presented for approval and a wrong acceptance costs more than one more question.
+inputs:
+  - The artifact or proposal under review
+  - The original objective it was meant to meet
+  - The evidence already attached to its claims
+outputs:
+  - A claim list with the evidence status of each claim
+  - Findings with severity, location and the failing input or reasoning
+  - The unanswered questions, stated explicitly
+  - A verdict (accept, accept with conditions, or return) with checkable conditions
 ---
 
 # Interrogate

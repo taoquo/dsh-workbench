@@ -172,6 +172,11 @@ export function createProjectCommands(ctx) {
       if (source.scripts !== undefined) {
         validation('project policies cannot set scripts; scripts belong to the workspace', { field: 'scripts' })
       }
+      // A model route is not a narrowing of the workspace's: a project that
+      // named its own would be a second place that decides what runs.
+      if (source.models !== undefined) {
+        validation('project policies cannot set models; model routes belong to the workspace', { field: 'models' })
+      }
       const next = applyPolicyUpdate(project.policy ?? {}, source, { inheritNull: true })
       const saved = repo.updateProjectPolicy(id, next)
       event('project.policy_updated', { policy: next }, { aggregateType: 'project', aggregateId: id })

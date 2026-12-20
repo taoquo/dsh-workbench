@@ -2,6 +2,15 @@
 name: prove-it-works
 description: Demonstrate that each acceptance criterion holds against the real artifact, with captured evidence.
 whenToUse: Work is about to be called done, reviewed, or handed off and the claim must survive someone else checking it.
+inputs:
+  - The acceptance criteria, copied verbatim from the WorkItem
+  - The real artifact to demonstrate against
+  - A clean state to run from, with commit, branch, version and config recorded
+outputs:
+  - One entry per criterion with action, output and environment
+  - The negative case for each check
+  - A status per criterion (passed, failed or inconclusive)
+  - Any criterion that could not be tested, and why
 ---
 
 # Prove It Works

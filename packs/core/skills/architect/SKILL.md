@@ -2,6 +2,15 @@
 name: architect
 description: Decide structure, boundaries, and interfaces before implementation so the build has a shape that can be reviewed.
 whenToUse: The work adds a component, changes a boundary between systems, or has more than one plausible structure.
+inputs:
+  - The change being designed, and what it adds or moves
+  - The constraints that bind it, such as load, latency, stack, deadline and compatibility
+  - The components, contracts and data it has to live with
+outputs:
+  - A decision record with context, options, decision, consequences and a reopen trigger
+  - An interface listing with signatures, message shapes or schemas
+  - The rejected options and why each lost
+  - A validation plan naming a concrete command or check
 ---
 
 # Architect

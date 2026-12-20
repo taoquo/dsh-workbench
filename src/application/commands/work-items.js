@@ -18,6 +18,8 @@ import {
   nextStatuses,
 } from '../../domain/state-machine.js'
 import { draftCriteria } from '../../domain/criteria.js'
+import { draftBrief as organizeBrief } from '../../domain/brief.js'
+import { modelLabel } from '../../domain/model-ref.js'
 import { DECIDABLE_TYPES, inferTaskType } from '../../domain/task-type.js'
 import { conflict, forbidden, notFound, validation } from '../../domain/errors.js'
 import {
@@ -561,7 +563,7 @@ export function createWorkItemCommands(ctx) {
               required: entry.required !== false,
               source: 'agent',
             }))
-            draftedBy = typeof result.model === 'string' ? result.model : 'agent'
+            draftedBy = modelLabel(result.model) ?? 'agent'
           }
           if (undecided && DECIDABLE_TYPES.includes(result?.type)) {
             inference = { type: result.type, source: 'agent', reason: result.typeReason ?? null }
@@ -580,6 +582,91 @@ export function createWorkItemCommands(ctx) {
         inference = resolved.source === null ? null : resolved
       }
       return createWorkItemNow({ ...input, acceptanceCriteria: drafted, draftedBy }, actor, inference)
+    },
+
+    /**
+     * Turn an intent into a brief the New Work form can show. Nothing is
+     * written: the person edits the draft and creates the task themselves.
+     * One no-tool agent writes it when the configured runtime has one; the
+     * deterministic organizer is the fallback, and `draftedBy` says which —
+     * the form labels the source instead of passing the draft off as a model's.
+     */
+    async draftBrief(input = {}) {
+      const title = typeof input.title === 'string' ? input.title.trim().slice(0, 300) : ''
+      const objective = typeof input.objective === 'string' ? input.objective.trim().slice(0, 8000) : ''
+      if (title === '' && objective === '') {
+        validation('draftBrief needs a title or an objective', { field: 'objective' })
+      }
+      const type = oneOf(input.type, TYPES, 'type', 'general')
+      const brief = { title, objective, type }
+      // A type the person chose is never second-guessed, here as in creation.
+      const undecided = !DECIDABLE_TYPES.includes(type)
+      const organized = () => ({
+        brief: organizeBrief(brief),
+        type: null,
+        typeReason: null,
+        draftedBy: 'auto',
+        model: null,
+        sessionId: null,
+        runtime: null,
+        finishedAt: null,
+      })
+
+      const status = runtimeStatus()
+      const adapter = status.available ? status.adapter : null
+      if (adapter === null) {
+        return { ...organized(), reason: `the configured runtime "${status.name}" is unavailable: ${status.reason}` }
+      }
+      if (typeof adapter.draftBrief !== 'function') {
+        return { ...organized(), reason: `the configured runtime "${status.name}" has no drafting agent` }
+      }
+      try {
+        const result = await adapter.draftBrief({ brief, timeoutMs: criteriaDraftTimeoutMs })
+        const drafted = result?.brief
+        if (drafted === null || typeof drafted !== 'object') {
+          throw new Error('brief drafting returned no brief')
+        }
+        const strings = (list, max, limit) => (Array.isArray(list) ? list : [])
+          .filter((entry) => typeof entry === 'string' && entry.trim() !== '')
+          .slice(0, limit)
+          .map((entry) => entry.trim().slice(0, max))
+        const nextObjective = typeof drafted.objective === 'string' && drafted.objective.trim() !== ''
+          ? drafted.objective.trim().slice(0, 8000)
+          : objective
+        const nextTitle = typeof drafted.title === 'string' && drafted.title.trim() !== ''
+          ? drafted.title.trim().slice(0, 300)
+          : title
+        const nextScope = strings(drafted.scope, 300, 8)
+        const inferred = undecided && DECIDABLE_TYPES.includes(result.type) ? result.type : null
+        const criteria = strings(drafted.acceptanceCriteria, 1000, 6)
+          .map((description) => ({ description, required: true }))
+        return {
+          brief: {
+            title: nextTitle,
+            objective: nextObjective,
+            scope: nextScope,
+            exclusions: strings(drafted.exclusions, 300, 8),
+            // A model that wrote a brief but no rubric has not finished the
+            // job; the rules supply the missing half rather than leaving the
+            // form's rubric empty.
+            acceptanceCriteria: criteria.length > 0
+              ? criteria
+              : draftCriteria({ title: nextTitle, objective: nextObjective, type: inferred ?? type, scope: nextScope }),
+          },
+          type: inferred,
+          typeReason: inferred === null ? null : (result.typeReason ?? null),
+          draftedBy: 'agent',
+          model: modelLabel(result.model),
+          sessionId: typeof result.sessionId === 'string' ? result.sessionId : null,
+          runtime: typeof result.runtime === 'string' ? result.runtime : status.name,
+          finishedAt: typeof result.finishedAt === 'string' ? result.finishedAt : null,
+          reason: null,
+        }
+      } catch (error) {
+        // A slow or unavailable model must not stop the brief from existing.
+        warn(`workbench: brief drafting failed: ${error?.message ?? error}`)
+        return { ...organized(), reason: String(error?.message ?? error).slice(0, 300) }
+      }
     },
 
     updateWorkItem: command({ tx: true, cas: 'id' }, (input = {}, actor, { item, event }) => {

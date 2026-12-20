@@ -16,6 +16,7 @@
  *   pending          () → assignmentId[]                      required
  *   steer?           (assignmentId, text) → { delivered, reason }
  *   interrupt?       (assignmentId, text) → Promise<{ delivered, reason, mode }>
+ *   draftBrief?      ({ brief, timeoutMs }) → Promise<{ brief, type? }>
  *   draftCriteria?   ({ brief, timeoutMs }) → Promise<{ criteria }>
  *   reviewReport?    ({ workItem, criteria, report, diff, timeoutMs }) → Promise<…>
  *   host?            object          what the host exposes, for `/queries/runtime`
@@ -40,7 +41,7 @@ import { WorkbenchError } from '../domain/errors.js'
 /** The methods an adapter must have, and the ones it may have. */
 export const RUNTIME_ADAPTER_METHODS = Object.freeze({
   required: Object.freeze(['startAssignment', 'cancel', 'pending']),
-  optional: Object.freeze(['steer', 'interrupt', 'draftCriteria', 'reviewReport']),
+  optional: Object.freeze(['steer', 'interrupt', 'draftBrief', 'draftCriteria', 'reviewReport']),
 })
 
 /**

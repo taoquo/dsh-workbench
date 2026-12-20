@@ -2,6 +2,16 @@
 name: verify-project
 description: Turn "does this project actually work?" into a repeatable Launch / Doctor / Drive / Evidence / Cleanup recipe.
 whenToUse: A project or service needs end-to-end verification, a change must be proven against the running app, or someone else will re-run the check.
+inputs:
+  - The project or service to verify
+  - Its documented launch command, port and data directory
+  - The user path the change is about, and one negative path
+outputs:
+  - The five steps in order (launch, doctor, drive, evidence, cleanup)
+  - What each step proves and what it does not
+  - Pass, fail or not-run per step, with the evidence attached
+  - The environment (commit, version, ports, store path)
+  - Cleanup status
 ---
 
 # Verify Project

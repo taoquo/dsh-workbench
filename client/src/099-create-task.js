@@ -31,6 +31,12 @@
       const [plan, setPlan] = React.useState(null)
       const [previewing, setPreviewing] = React.useState(false)
       const [previewError, setPreviewError] = React.useState(null)
+      // Drafting turns the intent into the brief's other fields. It is a
+      // separate request from the plan preview, so each says what it is
+      // waiting for, and the source of the draft is shown where it lands.
+      const [drafting, setDrafting] = React.useState(false)
+      const [draftError, setDraftError] = React.useState(null)
+      const [drafted, setDrafted] = React.useState(null)
       const [askDiscard, setAskDiscard] = React.useState(false)
       // Files the stages will be given. They are chosen in step two, beside the
       // brief they belong to, and are uploaded once the task exists.
@@ -114,6 +120,63 @@
           setPreviewError(cause)
         } finally {
           setPreviewing(false)
+        }
+      }
+
+      // Ask the workbench to write the brief from the intent, then show it in
+      // step two where every field can be edited. What the person typed is
+      // replaced only by what they asked for: the title stays theirs once
+      // they have touched it, and a type they chose is not second-guessed.
+      const goDraft = async () => {
+        if (!stepOneValid || drafting || previewing) return
+        setDrafting(true)
+        setDraftError(null)
+        try {
+          const result = await commands.draftBrief({
+            title: draft.title.trim(),
+            objective: draft.objective.trim(),
+            type: draft.type,
+          })
+          const brief = result?.brief ?? {}
+          const next = {
+            ...draft,
+            objective: typeof brief.objective === 'string' && brief.objective.trim() !== ''
+              ? brief.objective
+              : draft.objective,
+            scope: (Array.isArray(brief.scope) ? brief.scope : []).join('\n'),
+            exclusions: (Array.isArray(brief.exclusions) ? brief.exclusions : []).join('\n'),
+            acceptance: (Array.isArray(brief.acceptanceCriteria) ? brief.acceptanceCriteria : [])
+              .map((entry) => (typeof entry === 'string' ? entry : entry?.description ?? ''))
+              .filter((line) => line !== '')
+              .join('\n'),
+          }
+          if (!titleTouchedRef.current && typeof brief.title === 'string' && brief.title.trim() !== '') {
+            next.title = brief.title
+          }
+          if (typeof result?.type === 'string' && result.type !== '') next.type = result.type
+          setDraft(next)
+          setDrafted({
+            by: result?.draftedBy === 'agent' ? 'agent' : 'auto',
+            model: typeof result?.model === 'string' ? result.model : null,
+          })
+          setPreviewing(true)
+          try {
+            const preview = await commands.previewPlan({
+              title: next.title.trim(),
+              objective: next.objective.trim(),
+              type: next.type,
+            })
+            setPlan(preview)
+            setStep(2)
+          } catch (cause) {
+            setPreviewError(cause)
+          } finally {
+            setPreviewing(false)
+          }
+        } catch (cause) {
+          setDraftError(cause)
+        } finally {
+          setDrafting(false)
         }
       }
 
@@ -306,6 +369,18 @@
                   'aria-required': 'true', required: true,
                 })),
               h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('nwIntentHint')),
+              // Drafting is offered beside the intent, not instead of it: the
+              // person still confirms every field in the next step.
+              h('div', { key: 'draft', className: 'wb-attach-picker' }, [
+                h('button', {
+                  key: 'go', type: 'button', className: 'wb-btn wb-btn-small',
+                  'data-testid': 'task-draft-brief',
+                  disabled: drafting || previewing || !stepOneValid,
+                  'aria-busy': drafting ? 'true' : 'false',
+                  onClick: goDraft,
+                }, drafting ? t('nwDrafting') : t('nwDraftBrief')),
+                h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('nwDraftHint')),
+              ]),
             ]),
             // A recipe is a starting point, not a mode: it fills the same
             // fields the person would type, and every field stays editable.
@@ -354,6 +429,10 @@
             previewError === null ? null : h('p', {
               key: 'preview-error', className: 'wb-create-hint', role: 'alert',
             }, errorTitle(previewError, t)),
+            draftError === null ? null : h('p', {
+              key: 'draft-error', className: 'wb-create-hint', role: 'alert',
+              'data-testid': 'create-draft-error',
+            }, errorTitle(draftError, t)),
             // The confirm replaces the footer instead of stacking beside it:
             // two sticky bars shared the bottom edge on a phone and the form's
             // buttons sat behind the question, still reachable by Tab.
@@ -374,6 +453,15 @@
                 onClick: goPreview,
               }, previewing ? t('nwPreviewing') : t('nwNext'))),
           ] : [
+            // Who wrote the brief is said where the brief appears: a draft is
+            // a starting point, and a person must know whether a model or a
+            // rule wrote it before they rely on it.
+            drafted === null ? null : h('p', {
+              key: 'drafted', className: 'wb-muted wb-small', role: 'status',
+              'data-testid': 'create-drafted-by',
+            }, drafted.by === 'agent'
+              ? (drafted.model === null ? t('nwDraftedByAgent') : fmt(t('nwDraftedByAgentModel'), { model: drafted.model }))
+              : t('nwDraftedByAuto')),
             h('div', { key: 'plan', className: 'wb-plan-card', 'data-testid': 'create-plan' }, [
               h('div', { key: 'route', className: 'wb-plan-route' }, [
                 h('span', { key: 'label', className: 'wb-plan-label' }, t('nwRoute')),

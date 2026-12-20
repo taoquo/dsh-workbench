@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.8, pre-1.0.** The store schema (v18) and the HTTP API are
+> **Status: 0.2.9, pre-1.0.** The store schema (v19) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -38,7 +38,7 @@ can review. The workbench adds the parts around it:
 
 | Surface | What it does |
 |---|---|
-| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v18) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items (including a task-level preferred agent profile), dependencies (gate + inputs), artifact roles, task mounts, task sources (connector references), workspace and project policy, domain events, outbox, workflow runs/stages, assignments, grants with their policy snapshot, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
+| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v19) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items (including a task-level preferred agent profile), dependencies (gate + inputs), artifact roles, task mounts, task sources (connector references), workspace and project policy, domain events, outbox, workflow runs/stages, assignments, grants with their policy snapshot, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
 | Domain | 10-state work-item machine, revision CAS, acyclic dependencies, completion gated on verified required criteria **and acceptance of the run's primary deliverable**, one event per state change |
 | Orchestration | 7 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `review`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
 | Execution | runtime port with two adapters: `dsh` creates one real agent per stage, `local` is a deterministic simulator; per-profile model routing (`stageModels`), a cross-model independent reviewer (`reviewModel`), and stage-level fan-out (2–4 parallel slices whose text is merged); one ordered activity stream per run; stage tools resolved once per stage from the deployment lists, the workspace policy, the manifest capabilities, the run's isolation and the network switch; transactional outbox + dispatcher with backoff and boot recovery of lost assignments; a run is refused when the configured runtime is unavailable rather than quietly started on another adapter |
@@ -50,7 +50,7 @@ can review. The workbench adds the parts around it:
 | Policy & workspace | workspace policy (`readRoots`, `writeRoots`, `network`, `tools`, `defaultAutonomy`, `maxAutonomy`) is set in 设置 and a project policy can only narrow it; `defaultAutonomy` is where a new task starts, `maxAutonomy` caps every task; a task may add up to 10 read-only `mounts`; the runtime receives the resolved cwd, read roots and network, and each stage grant stores the effective policy snapshot and its `policyVersion` |
 | Network & budgets | `network` has two usable tiers: `web-read` keeps only read-only network tools, `web-full` also allows network action tools, and `none` removes every network tool; an unknown network tool needs `web-full`. A stage's `maxToolCalls` budget is enforced while the turn runs and again at completion, and `maxAttempts` gates resume, retry and recovery |
 | Task sources | a task can carry up to 20 external references added through a `web`, `feed` or `repo` connector, in New Work step 2 or the Brief room; they are deduplicated, included in the stage brief as untrusted data, and never fetched by the plugin itself |
-| Deliverables & analytics | deliverables preview Markdown, images, diffs, text, PDF (browser-native frame) and DOCX/PPTX/XLSX (dependency-free structural text preview), and compare versions of the same file name on a task; the Analytics tab shows daily task, run and role trends for 7, 14 or 30 days |
+| Deliverables & analytics | deliverables preview Markdown, images, diffs, text, PDF (browser-native frame) and DOCX/PPTX/XLSX (dependency-free structural text preview), and compare versions of the same file name on a task; the Analytics tab shows daily task, run and role trends for 7, 14 or 30 days or for a custom date range |
 | Governance | execution grants per stage, approvals bound to `sha256(canonical action)`, human-only decisions, single use, expiry; agent `passed` verdicts are stored as `inconclusive`; a closed task (completed, archived, canceled) refuses new verdicts until it is reopened |
 | Waiting & next step | every read model (`overview`, `listWorkItems`, `notifications`, `getWorkItem`) derives one `waiting` answer (`kind`, typed `code`, actor, since, age, overdue at 48 h) and one server-owned `nextStep` with actions; the task room shows a waiting chip and the 焦点 rows use the same text, so the list and the room cannot disagree |
 | HTTP API | `/workbench/api` — JSON envelopes, typed errors, origin guard, JSON-only POST, 1 MB body cap; every route but `/health` and `/hooks/trigger` needs the host owner's browser session |
@@ -58,7 +58,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 730 tests, `node --test`, no install step |
+| Tests | 777 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -554,7 +554,7 @@ fails when the two disagree.
 | `GET /queries/settings` | store path, schema version, journal mode, FK state, runtime adapters, workflow count, outbox counters |
 | `GET /queries/workspace` | workspace root and policy (`readRoots`, `writeRoots`, `network`, `defaultAutonomy`, `maxAutonomy`) |
 | `GET /queries/team` | the stage profiles that have run: presence, workload and 7-day activity |
-| `GET /queries/analytics?days=` | daily task, run and role trends for the last 7–90 days (default 14, UTC day buckets) |
+| `GET /queries/analytics?days=` | daily task, run and role trends for the last 7–90 days (default 14, UTC day buckets), or for the UTC days `from`–`to` (at most 366 days apart) |
 | `GET /queries/workflows` | the loaded workflow definitions with their hashes |
 | `GET /queries/playbooks` | the method library: every playbook in pipeline order, with the stages that name it |
 | `GET /queries/principles` | the principle text the stage prompts are built from |
@@ -572,7 +572,8 @@ fails when the two disagree.
 | `GET /queries/integrity` | `PRAGMA integrity_check` result |
 | `GET /queries/backups` | the backups a restore can name, newest first, each with what it carries (database only, or its files too) |
 | `GET /queries/restore` | the restore waiting for the next start (`staged`: backup name, time, whether an interrupted boot left it applying), or `null` |
-| `GET /queries/skills` | skills registered by this plugin, read back from DSH |
+| `GET /queries/skills` | every skill this plugin owns, with the setting a person gave it and whether DSH currently offers it |
+| `GET /queries/skill?name=` | one skill in full: its file's facts, its setting, and the evaluation checks |
 | `GET /queries/tools` | tools registered by this plugin, read back from DSH |
 | `GET /queries/services` | which host services this plugin can actually reach |
 
@@ -599,6 +600,7 @@ fails when the two disagree.
 | `POST /commands/auto-review` | ask the reviewer for one verdict per criterion; the answer is evidence, not a decision |
 | `POST /commands/apply-auto-review` | apply a stored review recommendation (only a `human:*` actor may) |
 | `POST /commands/preview-plan` | the router's choice and the stage list for a brief, without writing anything |
+| `POST /commands/draft-brief` | turn a title/objective into an editable brief (title, objective, scope, exclusions, criteria); a drafting agent writes it when the runtime has one, the deterministic organizer otherwise, and `draftedBy` says which. Writes nothing |
 | `POST /commands/apply-plan` | confirm a plan revision; accepts `patch.chain` to create child nodes and edges in one transaction |
 | `POST /commands/add-dependency` | add an edge, rejecting cycles; accepts `gate` and `inputs` |
 | `POST /commands/update-dependency` | change an edge's gate or inputs |
@@ -615,6 +617,8 @@ fails when the two disagree.
 | `POST /commands/notification-read` | mark one notification read |
 | `POST /commands/notification-snooze` | snooze one notification for up to 7 days |
 | `POST /commands/notification-restore` | clear the read and snoozed state of one notification |
+| `POST /commands/notifications-snooze` | snooze a selection of notifications until one shared time |
+| `POST /commands/notifications-restore` | clear the read and snoozed state of a selection of notifications |
 | `POST /commands/create-saved-view` | save a list filter under a name |
 | `POST /commands/delete-saved-view` | delete a saved filter |
 | `POST /commands/update-workspace-policy` | set the workspace permission policy |
@@ -635,6 +639,7 @@ fails when the two disagree.
 | `POST /commands/prune-outbox` | delete delivered and skipped outbox rows older than `retentionDays` days (1–3650, default 30; a person's decision); pending and failed rows are kept |
 | `POST /commands/create-trigger` | create a trigger with its brief template |
 | `POST /commands/update-trigger` | edit a trigger |
+| `POST /commands/update-skill-setting` | enable or disable a bundled skill, or narrow who may invoke it (`modelInvocable` / `userInvocable`); a person's decision |
 | `POST /commands/delete-trigger` | delete a trigger |
 | `POST /commands/fire-trigger` | fire a trigger by hand; the webhook takes the same body |
 | `POST /commands/pause-trigger` | pause a trigger, recording why |
@@ -745,7 +750,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 730 tests, node --test; there is nothing to install
+npm test               # 777 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 npm run lint           # syntax, whitespace, dictionary parity, stale bundle
@@ -787,8 +792,9 @@ docs/                 design, verification and operations documents
 - Office previews are structural text extraction with no converter dependency: DOCX paragraphs and headings, PPTX slide text and XLSX sheet cells are shown up to size and length limits, not pixel-accurate layout. PDF uses the browser's native viewer (20 MB cap); larger or malformed packages fall back to a clear message instead of a blank frame.
 - Version comparison groups artifacts by file name within one task; text and Office previews are diffed line by line, while binary versions report only their byte sizes and timestamps. A version list compares the selected artifact with its siblings, not across tasks.
 - Dragging a card onto an Agent lane records the role its next assignment attempts use (resume, retry, recovery or a new run); it does not interrupt an assignment already running. Project-lane moves change `projectId` after confirmation and are undoable.
-- Analytics is a basic trend view over stored rows: counts per UTC day, average task cycle time, run success rate and role outcomes. It has no cost or token accounting because the store does not record provider billing, and no arbitrary date-range picker beyond 7/14/30 days.
-- Still out of scope: AI-generated Briefs or Plans (the plan preview is the deterministic router), configuring a model or provider for an agent role (the UI reports it as not configured), and a full management UI on phones.
+- Analytics is a basic trend view over stored rows: counts per UTC day, average task cycle time, run success rate and role outcomes. It has no cost or token accounting because the store does not record provider billing. Besides 7/14/30 days it takes a custom start and end date (UTC days, at most 366 days).
+- A skill setting is the workbench's own: enabling, disabling and narrowing who may invoke a bundled skill changes what the plugin's provider offers the host, and the host is told to drop its cache. The host does not report skill usage back, so the Library shows last use as unknown rather than estimating it.
+- Still out of scope: AI-generated Plans (the plan preview is the deterministic router; a Brief is drafted from the intent and stays editable), configuring a provider, permissions or budget for an agent role (a model route can be set per role; the rest is reported as not configured), and a full management UI on phones.
 
 - Single local user. On a host with a `connection` service the API is reachable
   only with the owner's signed browser session, except `GET /health` and

@@ -15,16 +15,18 @@
 |---|---|---|---|
 | 0 | 基线校准与证据重拍 | 已完成 | 编号截图 + 五视口矩阵 + 深色，见 `~/.dsh/workbench/evidence/ux/INDEX.md` |
 | 1 | 数据与领域基座 | 已完成 | 产物正文落盘、`sort_order`、Plan Revision、通知已读 / Snooze、项目知识 / 决策 |
-| 2 | New Work：Intent → Brief → Plan Review | 部分 | 两段式 Composer 与确定性 Plan Preview 已上线；AI 生成 Brief 未做（无 Planner） |
+| 2 | New Work：Intent → Brief → Plan Review | 部分 | 两段式 Composer、确定性 Plan Preview 与 Brief 起草已上线；AI 生成 Plan 未做（无 Planner） |
 | 3 | Board 深度 | 已完成 | 同列排序持久化、分组（项目/优先级/Agent）、密度、已保存视图、批量；拖到 Agent 泳道（`reassign-workstream`）与项目泳道（`update-work-item` + 确认）已在 0.2.8 上线 |
 | 4 | Work Room：Timeline-first | 已完成 | 当前阶段、里程碑、可读事件、交付物、证据、计划版本 |
 | 5 | Deliverables / Evidence / Plan Map | 已完成 | 报告可读、接受 / 请求修改；Plan Map 画布、连线、循环与重复拒绝 |
 | 6 | Projects 深度 | 已完成 | 知识 / 决策 / Brief 与团队上下文 / 交付物 / 项目内新建 |
-| 7 | Team 与 Library 深度 | 部分 | 角色详情、Skill 详情、Principles 已上线；模型 / Provider 配置如实显示「未配置」 |
-| 8 | 全局交互收尾 | 部分 | 通知中心、主题切换、响应式已上线；N / `/` 快捷键未做 |
+| 7 | Team 与 Library 深度 | 部分 | 角色详情、Skill 详情、Principles、角色模型路由、Skill 启用 / 配置 / 评估已上线；Provider / 权限 / 成本如实显示「未配置」 |
+| 8 | 全局交互收尾 | 部分 | 通知中心、Inbox Snooze 与批量、快捷键、主题切换、响应式已上线；命令面板三类结果与逐页响应式回归未做，0.2.9 新增控件的 390px 走查也未做 |
 | 9 | 全量 QA 与发布候选 | 部分 | 82/82 测试、五视口与深色验收；富媒体预览与真实上传仍未覆盖 |
 
-> **0.2.8 更新（2026-12-17）：** 上表是 2026-11-19 的复核快照；之后的版本补齐了连接器来源、PDF/Office 预览与版本对比、Board Agent/项目泳道、全局 Activity Explorer 与 Inspector、基础 Analytics 以及 lint/typecheck 脚本。当前状态以 README 与 [RELEASE.md](RELEASE.md) 为准。
+> **0.2.8 更新（2026-12-17）：** 上表是 2026-11-19 的复核快照；之后的版本补齐了连接器来源、PDF/Office 预览与版本对比、Board Agent/项目泳道、全局 Activity Explorer 与 Inspector、基础 Analytics 以及 lint/typecheck 脚本。
+>
+> **0.2.9 更新（2026-12-19）：** 在 0.2.8 的基础上补齐了 Brief 起草、角色模型路由、Inbox Snooze 与批量、触发器编辑与触发记录、按需恢复、分析的自定义起止日期，以及 Skill 的启用 / 配置 / 评估。当前状态以 README 与 [RELEASE.md](RELEASE.md) 为准。
 
 **验证口径：** `node --check client.js`；`node --test tests/*.test.js`（82 通过）；
 ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhandledrejection`。
@@ -97,16 +99,16 @@ ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhand
 |---|---|---|---|---|
 | P1-1 | Work List + Plan Map（依赖连线编辑、循环检测、阻塞链） | ◐ | List 已完成；Plan Map 只有依赖列表与只读层次示意，没有画布、连线、删除边、自动布局、Plan Revision 对比 | 领域 + UI |
 | P1-2 | Projects：Brief、Work、Knowledge、Deliverables、Decisions、Team Context | ◐ | Brief / 工作 / 最近完成已在；Knowledge、Deliverables、Decisions、Team Context、项目内 New work 都缺；`project` 只有 title/description/context_ref | 数据 + UI |
-| P1-3 | Team：固定角色、Profile、Assignment 视图 | ◐ | 角色卡片已在；没有 Profile 详情（模型、Provider、权限、成本、延迟）、没有 Assignment 下钻到具体 Work | 数据（模型/Provider 无来源）+ UI |
-| P1-4 | Library：Pack、Skill、Playbook 浏览和启用 | ◐ | Skills / Playbooks 列表已在；缺 Packs、Principles、详情、启用/配置/评估、最近使用；`packs/core` 目前只有 workflows | 数据 + UI |
+| P1-3 | Team：固定角色、Profile、Assignment 视图 | ◐ | 角色卡片与详情已有，模型路由可设置；Provider / 权限 / 成本 / 延迟无来源，如实显示未配置；没有 Assignment 下钻到具体 Work | 数据（Provider/权限/成本无来源）+ UI |
+| P1-4 | Library：Pack、Skill、Playbook 浏览和启用 | ✅ | Skills / Playbooks / Principles / Skill 详情 / 启用 / 配置 / 评估已有；最近使用宿主不记录，如实显示未知 | — |
 
 ### 2.3 P2 与明确不做
 
 | 要求 | 现状 | 处理 |
 |---|---|---|
 | Activity Explorer（跨任务事件检索、Trace 过滤） | ✅ 基础版（0.2.8） | 「活动」页签：全局活动流、按类型/任务/运行/关键词筛选、游标分页、任务跳转与高级检查（原始 payload）；不承诺完整 Trace 检索 |
-| Analytics（成本、周期、质量趋势） | ✅ 基础版（0.2.8） | 「分析」页签：7/14/30 天的任务、运行与角色趋势，KPI 卡片、趋势图与数据表、角色表；没有成本/Token 统计（存储不记录计费），自定义区间留作后续 |
-| Automations（定时、事件触发） | ✗ | P2；本计划不做 |
+| Analytics（成本、周期、质量趋势） | ✅ 基础版（0.2.8，0.2.9 加自定义区间） | 「分析」页签：7/14/30 天或自选起止日期的任务、运行与角色趋势，KPI 卡片、趋势图与数据表、角色表；没有成本/Token 统计（存储不记录计费） |
+| Automations（定时、事件触发） | ✅ 基础版 | 外部触发器（`manual` / `webhook` / `interval`）按 brief 模板创建普通任务，可编辑、可看触发记录；不订阅领域事件 |
 | 文档第 15 节"不做"清单 | 已遵守 | 没有头像墙、没有聊天群、没有默认 DAG 编辑器、没有把 Tool Call 变成 WorkItem |
 
 ### 2.4 全局规范
@@ -115,13 +117,13 @@ ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhand
 |---|---|---|
 | Command Bar ⌘K | ◐ | 缺 Deliverable / Agent Profile / Recent Activity 三类结果；结果分组与键盘已可用 |
 | Quick Delegate ⌘J | ✅ | 带入当前项目；需补截图 |
-| N / `/` / ⌘Enter | ✗ | 未实现；需与 DSH 原生快捷键检查冲突 |
-| 通知策略 | ✗ | 没有通知中心；只有 Needs you 列表 |
-| Inbox Snooze / 批量 | ✗ | 无存储、无界面 |
+| N / `/` / ⌘Enter | ✅ | N 新建、`/` 命令面板、⌘Enter 提交已上线；文本输入框内不触发单键快捷键 |
+| 通知策略 | ✅ | 通知中心：四类通知、已读与延后 |
+| Inbox Snooze / 批量 | ✅ | Inbox 内 Snooze（最长 7 天，到期重现）与多选批量延后 / 恢复 |
 | 空状态 | ◐ | Focus / Board / List / Library 有基础空态；Project、Team 的空态还没按文档给"第一次成功体验" |
-| 深色主题 | ◐ | 跟随 `prefers-color-scheme`；没有应用内切换，也没有 Settings > Appearance |
+| 深色主题 | ✅ | 跟随系统 / 浅色 / 深色在设置里切换并持久化 |
 | 键盘与无障碍 | ◐ | 已扫无名称控件、按钮尺寸；拖拽的键盘替代只有 Board 的移动菜单，同列排序/连线没有；缺少完整焦点顺序回归 |
-| 响应式 | ◐ | 640px 以下有基础降级；没有按 390/768/1024 逐页回归；文档要求的移动端 Inbox / 状态 / 批准 / 预览未验证 |
+| 响应式 | ◐ | 640px 以下有基础降级，390px 已验收 Inbox / 状态 / 批准 / 预览；没有按 390/768/1024 逐页回归；0.2.9 新增控件只核对了样式规则，390px 走查未完成 |
 | 布局尺寸 | ◐ | 已用语义 token；未核对 1440px 最大宽度、28–40px 页面 padding、60–68px Header、300–360px Inspector |
 | 动效 | ◐ | 有 reduced-motion；页进入、状态变化、产物出现、Inbox 计数的动效未系统实现 |
 | 术语分离 | ✅ | Work / Deliverable / Evidence / Needs you / Run 已统一；内部 ID 只在高级区 |
@@ -295,6 +297,8 @@ ego lite 在运行应用里断言 DOM 后截图；无 `window.onerror` / `unhand
 
 **DoD：** 全局快捷键冲突为 0；通知只来自四类事件；Snooze 到期重新出现；390 / 768 / 1024 无横向滚动；深色切换即时生效且持久化。
 
+> 2026-12-19：通知中心、Snooze 与批量、快捷键、主题已上线；Inbox 排序与「建议 / 选项 / 下一步」、命令面板三类结果、布局尺寸核对未做。
+
 ### Phase 9｜全量 QA 与发布候选（2 人日）
 
 - 跑完整验证矩阵（第 5 节），修回归。
@@ -407,7 +411,7 @@ Phase 8 依赖 1（通知/Snooze）与 3/4/5 的入口，放在 6/7 之后
 | ID | 决策 | 选项 | 我的建议 | 影响 |
 |---|---|---|---|---|
 | D1 | 产物正文存哪里 | A. 工作区内容寻址目录 + `artifact.content_path`；B. SQLite BLOB | A | 大文件、预览、备份、清理都更简单；需要定义工作区根目录与清理策略 |
-| D2 | Brief / Plan 由谁生成 | A. 确定性模板 + 可编辑；B. 接模型生成；C. 先 A 后 B | A（并明确标注"根据描述整理"） | 选 B 需要 Provider 配置、失败降级、成本与延迟；选 A 不会有"AI 生成"的假象 |
+| D2 | Brief / Plan 由谁生成 | A. 确定性模板 + 可编辑；B. 接模型生成；C. 先 A 后 B | C（已按此实现：A 是底，B 可用时替换并标明来源，失败或超时回落 A） | Brief 起草按 C 实现，结果始终可编辑；Plan 仍是 A（没有 Planner）。选 B 需要 Provider 配置、失败降级、成本与延迟；只选 A 不会有"AI 生成"的假象 |
 | D3 | Plan Revision 的范围 | A. 只记录依赖结构变更；B. 覆盖 Brief / 验收项 / 阶段 / 依赖 | B | B 更符合文档 5.3.6，但迁移和 UI 对比工作更大 |
 | D4 | Saved Views 存哪 | A. 浏览器 localStorage；B. 服务端表 | A 起步，跨设备再迁 B | A 无迁移成本，但换设备丢失；B 需要表与 API |
 | D5 | 文档格式预览范围 | A. Markdown / 图片 / JSON / 文本 / Diff / PDF；B. 再加 DOCX/PPTX/XLSX 转换 | A，B 作为后续 | B 需要转换依赖与安全边界，MVP 容易拖慢 |

@@ -1,13 +1,53 @@
 # Release Notes and Operations
 
-Version **0.2.8**, schema **v18**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.9**, schema **v19**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
-0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7 and 0.2.8 probes are described in §1.
+0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7, 0.2.8 and 0.2.9 probes are described in §1.
 `CHANGELOG.md` in the repository root lists the same changes by release.
 
-## 1. What changed in 0.2.8
+## 1. What changed in 0.2.9
+
+| Area | Before (0.2.8) | Now |
+|---|---|---|
+| Brief drafting | the New Work form was filled in by hand; only the acceptance criteria of a task created without them were drafted for you | `POST /commands/draft-brief` turns a title or objective into an editable brief (title, objective, scope, exclusions, criteria) and writes nothing. The runtime's drafting agent writes it when it has one and the deterministic organizer otherwise, and `draftedBy` says which; the form's 整理成 Brief step fills the fields from what was typed and says who wrote them. The person edits the brief before the task exists |
+| Role model routes | a role ran on whatever model the host had selected, unless the bundle configuration's `stageModels` named one | the Team page sets a route per role (`provider/model[/effort]`) in the workspace policy (`POST /commands/update-workspace-policy`, `policy.models`), which takes precedence over `stageModels`; a role with no route keeps the host's selection. The host's own model configuration is not touched, a malformed ref is refused, and a stage report records `modelRoute` and where it came from (`workspace`, `config` or `default`) |
+| Inbox snooze and bulk | the notification centre could mark one notification read or snooze it; the Inbox could only open an item or answer it | every Inbox row has a checkbox, with 全选 and a bulk bar that snoozes the selection until one shared time (up to 7 days) or clears its read and snoozed state (`POST /commands/notifications-snooze`, `…-restore`); a single row can be snoozed in place. Snoozed items are listed under the live ones with their return time and can be restored one by one or all at once; they come back by themselves when the time passes, and the bell hides them meanwhile |
+| Trigger editing and history | a trigger could be created, fired, paused, resumed and deleted, never edited; what it had started could only be inferred from the tasks it created | `POST /commands/update-trigger` edits a trigger's name, brief template, interval, enabled state and secret, each field optional. The Triggers page edits in place and opens a firing history (`GET /queries/trigger-runs?id=`) listing what the trigger started, newest first, with a link into each task |
+| Recovery on demand | boot recovery (a lost assignment gets attempt N+1) ran only when the host started | 设置 → 投递队列 has 恢复丢失的执行, which runs the same recovery on demand (`POST /commands/recover`) for executions that have made no progress for 15 minutes and that the runtime no longer holds; it asks first, leaves executions in other processes alone, and reports how many it recovered |
+| Analytics range | `GET /queries/analytics?days=` answered for the last 7, 14 or 30 days | the same route takes `from` and `to` (UTC days, at most 366 apart, either may be left out), and the 分析 tab has two date fields and an 应用 button; an impossible window is refused before a request is made and said so under the fields |
+| Skill settings | every bundled skill was offered to the host, and a skill card showed its file's facts | schema v19 adds `skill_setting`. The Library's skill card enables or disables a skill and narrows who may invoke it (the model, a person); `POST /commands/update-skill-setting` stores the decision — a person's only, and an enabled skill keeps at least one caller. The plugin's provider reads the setting on every listing and tells the host to drop its cache, so a disabled skill leaves the host catalogue at once. The card also shows the skill's inputs and outputs and an evaluation of four checks, each naming its source; the host reports no usage, so 最近使用 says so |
+| Site and coverage checks | CI ran the tests, the bundle check, lint and typecheck; nothing checked the site | `tests/site.test.js` checks that every reference in the two site pages and the share card resolves, that none of them carries script or inline style, that the stylesheet reads only values it defines and carries the eight roles the site document lists, and that the two languages are the same page. `npm run test:coverage` runs the suite with a 90% line-coverage floor for `src/` and `index.js`, and CI runs it; the browser bundle is not in that report because Node's coverage does not see its functions inside the test harness |
+| Docs | the design status tables still listed Brief generation, Inbox snooze and bulk, skill enable / configure / evaluate and custom analytics ranges as not done | the status tables in `docs/REDESIGN_IMPLEMENTATION.md` and `docs/REDESIGN_EXECUTION_PLAN.md`, the known limits in both READMEs and §8 below describe what is implemented and what is still an intentional boundary |
+| Tests | 730 | 777 (new coverage for brief drafting, model routes, Inbox snooze and bulk, trigger editing and history, manual recovery, custom analytics ranges, skill settings, and the site) |
+| Schema | v18 | v19 (`skill_setting`, see §6) |
+| Touch targets | the trigger form's fields were bare controls, the analytics date fields kept a 12px font on touch screens, and the skill-scope and Inbox 全选 checkboxes had no touch floor | the trigger form uses the panel's field classes (40px floor and 16px text on touch, as every other form); the analytics date fields are 16px on touch; the two checkbox labels are 40px tall with 20px boxes on touch. This was verified by reading the stylesheet, not on a device (see the probe below) |
+
+The real-host probe for 0.2.9: the plugin was started in the DSH host named
+above on scratch paths with the local runtime, so the real store was never
+opened. The host reported plugin version 0.2.9, and the routes below were
+called from the authenticated browser session — the panel's API, not its UI.
+Three tasks were created, queued, and ran to `awaiting_review`. A trigger was
+created and fired once, starting a fourth task; `update-trigger` renamed it,
+and `GET /queries/trigger-runs` listed that one firing. `draft-brief` answered
+`draftedBy: "auto"` with the reason "the configured runtime \"local\" has no
+drafting agent" and four criteria — the local runtime has no drafting agent,
+so the model-written brief was not exercised on the host. `recover` answered
+`{recovered: [], scanned: 0}`. `GET /queries/analytics?from=…&to=…` returned
+seven UTC days with `to` exclusive, and a reversed window was refused with
+`400 VALIDATION`. A skill's detail reported `enabled` and `hostListed` true,
+`version: "0.2.9"` and `usage: null`, and its `offered` check agreed with the
+setting; disabling it with `update-skill-setting` made the detail and the list
+row report it disabled and not host-listed, and enabling it restored both.
+`notifications-snooze` with two keys for 60 minutes left two live and two
+snoozed items, `notifications-restore` returned all four to live, and an empty
+key list was refused. `update-workspace-policy` with
+`policy.models.engineer = "probe-provider/probe-model/high"` read back as that
+route from source `workspace`, and `null` cleared it. The 390px visual check of
+the new controls was not completed: the browser could not be driven for it.
+
+### What changed in 0.2.8 (previous release)
 
 | Area | Before (0.2.7) | Now |
 |---|---|---|
@@ -337,6 +377,7 @@ the boot rather than leaving a half-migrated store.
 | v16 | `project.policy_json` (a project's narrowing policy) and `execution_grant.policy_json` (the effective policy snapshot a stage grant ran under) |
 | v17 | `task_source`: external connector references attached to a task (connector, title, uri, note, creator, time) |
 | v18 | `work_item.agent_profile`: the task-level preferred agent profile for future assignment attempts (null keeps each stage's own profile) |
+| v19 | `skill_setting`: one row per skill a person decided about — enabled, whether the model may invoke it, whether a person may invoke it, when and by whom |
 
 v12 is the one migration that removes anything: two columns that were written
 and never read. Everything else is added. An older plugin refuses a newer store
@@ -351,7 +392,7 @@ the newer columns, so it would read them as absent and write rows the newer
 plugin cannot read back. `openDatabase()` throws before it changes anything:
 
 ```
-Error: workbench store schema v19 is newer than this plugin supports (v18); upgrade the plugin or restore a backup
+Error: workbench store schema v20 is newer than this plugin supports (v19); upgrade the plugin or restore a backup
   code: 'ERR_WORKBENCH_STORE_TOO_NEW'
 ```
 
@@ -501,3 +542,10 @@ service; the other two need the owner's browser session, so read them in 设置.
    that already exist, read the pending restore, stage one, and cancel a
    pending one; moving the workspace root is refused while work is in flight
    or a worktree is dirty.
+10. **A skill setting changes what this plugin offers, not what the host has.**
+    Enabling, disabling and narrowing the callers of a bundled skill change
+    the plugin's own provider; the host's own skills and its configuration are
+    untouched. When the store cannot be read the provider offers nothing
+    rather than guessing, so a store that will not open takes the bundled
+    skills offline with it. The host reports no skill usage, so the Library
+    shows last use as unknown instead of estimating it.

@@ -2,6 +2,16 @@
 name: task-shaping
 description: Turn a vague request into an objective, scope, exclusions, and observable acceptance criteria suitable for a WorkItem.
 whenToUse: A request is ambiguous, open-ended, or large enough that "done" could be argued about.
+inputs:
+  - The request as it was made
+  - What is known about the systems, files and time range in play
+outputs:
+  - An objective in one sentence
+  - Scope
+  - Exclusions
+  - Acceptance criteria, each marked required or optional
+  - The deliverable (file type and location, or the decision to be made)
+  - Open questions, or none
 ---
 
 # Task Shaping

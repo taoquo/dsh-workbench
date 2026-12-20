@@ -2,6 +2,15 @@
 name: workbench-mode
 description: Entry point for tracked work in the DSH Workbench. Classifies a request, shapes it into a WorkItem, and routes it to a workflow.
 whenToUse: The user asks for work that should be tracked, reviewed, handed to another agent, or resumed later rather than answered in one turn.
+inputs:
+  - The request as the user made it
+  - What the user has said about tracking, review, hand-off or timing
+outputs:
+  - A decision between a WorkItem and a direct answer
+  - A shaped WorkItem with objective, scope, exclusions, acceptance criteria and deliverable
+  - The workflow it is routed to
+  - Per-criterion verification with evidence
+  - An honest close, completed only when every required criterion passed and the primary deliverable was accepted
 ---
 
 # Workbench Mode

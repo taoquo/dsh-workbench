@@ -21,12 +21,17 @@ function fakeHost({ services = ['webServer', 'skills', 'tools'], connection = nu
   const log = { info: [], warn: [] }
   const registered = []
   const providers = []
+  const invalidations = []
   const tools = []
   const disposers = []
   const host = {
     webServer: { register: (spec) => { registered.push(spec) } },
     skills: {
-      registerProvider: (factory) => { providers.push(factory()) },
+      // The registry hands the factory a control; `invalidate` is how a
+      // provider says that what it lists has changed.
+      registerProvider: (factory) => {
+        providers.push(factory({ signal: new AbortController().signal, invalidate: () => invalidations.push(true) }))
+      },
       list: () => Promise.all(providers.map((provider) => provider.list())).then((lists) => lists.flat()),
     },
     tools: {
@@ -48,7 +53,7 @@ function fakeHost({ services = ['webServer', 'skills', 'tools'], connection = nu
     },
     get: (name) => (name === 'connection' ? connection : undefined),
   }
-  return { ctx, log, registered, providers, tools, disposers }
+  return { ctx, log, registered, providers, invalidations, tools, disposers }
 }
 
 function serve(handler) {
@@ -215,8 +220,86 @@ test('a store that cannot be opened still gets an API that says so and can list 
     const backups = await apiJson(api.base, '/queries/backups', { token: TOKEN })
     assert.equal(backups.status, 200)
     assert.ok(Array.isArray(backups.body.value))
+
+    // With no store there are no settings to honour, so the host is offered
+    // no methodology skill at all — never one somebody disabled.
+    assert.deepEqual(await host.providers[0].list(), [])
+    assert.ok(host.log.warn.some((message) => message.includes('skill settings could not be read')))
   } finally {
     await api.close()
+    dropTempDir(dir)
+  }
+})
+
+test('a skill a person disables leaves the host catalogue, and comes back when it is enabled', async () => {
+  const dir = tempDir('wb-entry-')
+  const host = fakeHost()
+  const { db } = apply(host.ctx, scratchConfig(dir))
+  const api = await serve(host.registered[0].handler)
+  const offered = () => host.providers[0].list()
+  try {
+    const before = await apiJson(api.base, '/queries/skills', { token: TOKEN })
+    assert.equal(before.status, 200)
+    assert.equal(before.body.value.registered, true)
+    assert.equal(before.body.value.readable, true)
+    assert.equal(before.body.value.skills.length, 8)
+    assert.ok(before.body.value.skills.every((skill) => skill.enabled === true && skill.hostListed === true))
+    assert.equal(host.invalidations.length, 0, 'nothing changed, so nothing was announced')
+
+    const disabled = await apiJson(api.base, '/commands/update-skill-setting', {
+      method: 'POST', token: TOKEN, body: { name: 'architect', enabled: false },
+    })
+    assert.equal(disabled.status, 200)
+    assert.equal(disabled.body.value.enabled, false)
+    // The host's own registry no longer offers it, and was told to look again.
+    assert.ok(!(await offered()).some((skill) => skill.name === 'architect'))
+    assert.equal(host.invalidations.length, 1)
+
+    const after = await apiJson(api.base, '/queries/skills', { token: TOKEN })
+    const architect = after.body.value.skills.find((skill) => skill.name === 'architect')
+    assert.equal(architect.enabled, false)
+    assert.equal(architect.hostListed, false)
+
+    const detail = await apiJson(api.base, '/queries/skill?name=architect', { token: TOKEN })
+    assert.equal(detail.status, 200)
+    assert.equal(detail.body.value.enabled, false)
+    assert.equal(detail.body.value.version, VERSION)
+    assert.equal(detail.body.value.usage, null)
+    assert.equal(detail.body.value.checks.find((check) => check.id === 'offered').ok, true,
+      'the host offers exactly what the setting says')
+    assert.ok(detail.body.value.body.characters > 500)
+
+    // Narrowing who may invoke it reaches the host as the invocation policy.
+    const narrowed = await apiJson(api.base, '/commands/update-skill-setting', {
+      method: 'POST', token: TOKEN, body: { name: 'research', modelInvocable: false },
+    })
+    assert.equal(narrowed.status, 200)
+    assert.deepEqual(
+      (await offered()).find((skill) => skill.name === 'research').invocation,
+      { modelInvocable: false, userInvocable: true },
+    )
+
+    // An agent may not make this decision.
+    const byAgent = await apiJson(api.base, '/commands/update-skill-setting', {
+      method: 'POST', token: TOKEN, body: { name: 'architect', enabled: true },
+      headers: { 'x-workbench-actor': 'agent:writer' },
+    })
+    assert.equal(byAgent.status, 403)
+    assert.ok(!(await offered()).some((skill) => skill.name === 'architect'))
+
+    const enabled = await apiJson(api.base, '/commands/update-skill-setting', {
+      method: 'POST', token: TOKEN, body: { name: 'architect', enabled: true },
+    })
+    assert.equal(enabled.status, 200)
+    assert.ok((await offered()).some((skill) => skill.name === 'architect'))
+    assert.equal(host.invalidations.length, 3)
+
+    const missing = await apiJson(api.base, '/queries/skill?name=no-such-skill', { token: TOKEN })
+    assert.equal(missing.status, 404)
+  } finally {
+    await api.close()
+    host.disposers[0]()
+    db.close()
     dropTempDir(dir)
   }
 })

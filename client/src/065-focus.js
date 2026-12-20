@@ -1,6 +1,9 @@
     const fallbackT = (key) => en[key] ?? key
     let localeRef = fallbackT
 
+    /** How many snoozed rows the Inbox lists before it counts the rest. */
+    const INBOX_SNOOZED_SHOWN = 20
+
     /**
      * Focus: the landing page. It answers four questions before any number:
      * what needs a decision, what is moving, what was delivered, and what can I
@@ -8,7 +11,7 @@
      */
     function Focus({
       overview, items, projects, settings, t, openTask, decideApproval, act, busy, delegate,
-      mode: modeProp, onModeChange,
+      mode: modeProp, onModeChange, feed, snooze, restore,
     }) {
       // The page owns the mode when it passes one, so a notification can open
       // the inbox queue directly; on its own Focus still changes its mode.
@@ -32,6 +35,14 @@
       const [confirmingApproval, setConfirmingApproval] = React.useState(null)
       const [answering, setAnswering] = React.useState(null)
       const [reason, setReason] = React.useState('')
+      // Inbox: rows are put aside one at a time or as a selection. `selected`
+      // holds rows, never notification keys, so a row that leaves the queue
+      // cannot be acted on by a selection made before it did.
+      const [selected, setSelected] = React.useState({})
+      const [menuKey, setMenuKey] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+      // Leaving the queue drops both: they belong to the list they were made in.
+      React.useEffect(() => { setSelected({}); setMenuKey(null) }, [mode])
 
       const itemById = new Map((items ?? []).map((item) => [item.id, item]))
       const waitingMeta = (item) => {
@@ -45,6 +56,7 @@
         key: `approval-${approval.id}`,
         kind: 'approval',
         approval,
+        notificationKey: approval.notificationKey ?? null,
         itemId: approval.workItemId,
         title: itemById.get(approval.workItemId)?.title ?? t('criterionGeneric'),
         meta: expiryText(approval, t),
@@ -61,6 +73,7 @@
           key: `decision-${item.id}`,
           kind: 'decision',
           item,
+          notificationKey: item.notificationKey ?? null,
           itemId: item.id,
           title: item.title,
           meta: waitingMeta(item),
@@ -72,6 +85,7 @@
           key: `attention-${item.id}`,
           kind: 'attention',
           item,
+          notificationKey: item.notificationKey ?? null,
           itemId: item.id,
           title: item.title,
           meta: waitingMeta(item),
@@ -83,6 +97,7 @@
           key: `review-${item.id}`,
           kind: 'review',
           item,
+          notificationKey: item.notificationKey ?? null,
           itemId: item.id,
           title: item.title,
           meta: waitingMeta(item),
@@ -106,6 +121,19 @@
           taskNeeds[at].entries.push(entry)
         }
       }
+      // A row the person put aside is out of every queue until it comes back.
+      // The bell already hides a snoozed occurrence; the Inbox has to agree
+      // with the bell, or the same row is both gone and still here.
+      const snoozedKeys = new Set((feed?.snoozed ?? []).map((entry) => entry.key))
+      const isSnoozed = (entry) => typeof entry.notificationKey === 'string'
+        && snoozedKeys.has(entry.notificationKey)
+      const liveNeeds = taskNeeds.filter((task) => !task.entries.every(isSnoozed))
+      // What a row would still put aside: the occurrences of it that are live.
+      const liveKeys = (task) => task.entries
+        .filter((entry) => !isSnoozed(entry))
+        .map((entry) => entry.notificationKey)
+        .filter((key) => typeof key === 'string')
+
       // The row's own line: where the task stands, and everything it waits
       // on. A status is already one of the things a task can wait on, so it
       // is not said twice.
@@ -123,7 +151,7 @@
       }
       // A task sits in the queue of the entry it was first seen in, so the
       // count strip, the section heading and the rows can never disagree.
-      const queue = (kind) => taskNeeds.filter((task) => task.kind === kind)
+      const queue = (kind) => liveNeeds.filter((task) => task.kind === kind)
       const inMotion = overview?.active ?? []
       // Both links below open the full work list. On a first run that list is
       // empty, so the two sections would spend their only affordance pointing
@@ -134,7 +162,7 @@
         .filter((item) => item.status === 'completed')
         .sort((a, b) => String(b.completedAt ?? b.updatedAt).localeCompare(String(a.completedAt ?? a.updatedAt)))
         .slice(0, 4)
-      const pendingCount = taskNeeds.length
+      const pendingCount = liveNeeds.length
       // The overview carries only a summary; the full row (objective, context,
       // revision) comes from the work list, which is the same row the board has.
       const answeringItem = answering === null
@@ -195,61 +223,136 @@
         }, t('answerSent'))
       }
 
-      const row = (entry) => h('li', {
-        key: entry.key,
-        className: `wb-focus-row${entry.overdue === true ? ' wb-focus-row-overdue' : ''}`,
-        // The whole row is the target. Pointing anywhere on it lights it up,
-        // so clicking the timestamp or the gap before the action has to work
-        // too — the buttons inside keep their own handlers.
-        onClick: (event) => {
-          if (event.target.closest('button') !== null) return
-          openTask(entry.itemId)
+      // A click on a control inside a row belongs to that control, not to the
+      // row behind it.
+      const inControl = (event) => event.target.closest('button') !== null
+        || event.target.closest('input') !== null
+
+      const toggleSelected = (key) => setSelected((current) => {
+        const next = { ...current }
+        if (next[key] === true) delete next[key]
+        else next[key] = true
+        return next
+      })
+
+      const putAside = async (keys, minutes) => {
+        setPending(true)
+        try {
+          await snooze(keys, minutes)
+        } finally {
+          setPending(false)
+        }
+      }
+
+      const bringBack = async (keys) => {
+        setPending(true)
+        try {
+          await restore(keys)
+        } finally {
+          setPending(false)
+        }
+      }
+
+      const row = (entry, inbox = false) => {
+        const keys = inbox ? liveKeys(entry) : []
+        const canSnooze = keys.length > 0 && typeof snooze === 'function'
+        const opened = canSnooze && menuKey === entry.key
+        const locked = busy === true || pending
+        return h('li', {
+          key: entry.key,
+          className: `wb-focus-row${entry.overdue === true ? ' wb-focus-row-overdue' : ''}${inbox ? ' wb-inbox-row' : ''}${inbox && selected[entry.key] === true ? ' wb-inbox-row-selected' : ''}`,
+          // The whole row is the target. Pointing anywhere on it lights it up,
+          // so clicking the timestamp or the gap before the action has to work
+          // too — the buttons inside keep their own handlers.
+          onClick: (event) => {
+            if (inControl(event)) return
+            openTask(entry.itemId)
+          },
         },
-      },
-        h('button', {
-          type: 'button', className: 'wb-focus-open',
-          'data-testid': `focus-row-${entry.itemId}`,
-          onClick: () => openTask(entry.itemId),
-        }, [
-          h('span', { key: 'title', className: 'wb-row-title', title: entry.title }, [
-            entry.title,
-            entry.critical === true ? h('span', {
-              key: 'sev', className: 'wb-tag wb-tag-danger wb-row-tag',
-            }, t('notificationSeverityCritical')) : null,
+          canSnooze ? h('input', {
+            key: 'select', type: 'checkbox', className: 'wb-inbox-check',
+            'data-testid': `inbox-select-${entry.itemId}`,
+            'aria-label': fmt(t('inboxSelectFor'), { title: entry.title }),
+            checked: selected[entry.key] === true,
+            onChange: () => toggleSelected(entry.key),
+          }) : null,
+          h('button', {
+            type: 'button', className: 'wb-focus-open',
+            'data-testid': `focus-row-${entry.itemId}`,
+            onClick: () => openTask(entry.itemId),
+          }, [
+            h('span', { key: 'title', className: 'wb-row-title', title: entry.title }, [
+              entry.title,
+              entry.critical === true ? h('span', {
+                key: 'sev', className: 'wb-tag wb-tag-danger wb-row-tag',
+              }, t('notificationSeverityCritical')) : null,
+            ]),
+            h('span', { key: 'detail', className: 'wb-muted wb-small' }, taskDetail(entry)),
           ]),
-          h('span', { key: 'detail', className: 'wb-muted wb-small' }, taskDetail(entry)),
-        ]),
-        // Time and action share one right-hand column: a timestamp floating
-        // 600px away from its button reads as belonging to the row below.
-        // The time goes last so every row's time ends at the same edge: with
-        // the button in front of it, a row that had no button (a blocked task
-        // in 需要你处理) put its time 57px further right than its neighbours,
-        // and the column read as ragged.
-        h('div', { key: 'trail', className: 'wb-focus-trail' }, [
-        entry.kind === 'approval' ? h('span', { key: 'actions', className: 'wb-inline' }, [
-          h('button', {
-            key: 'ok', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary', disabled: busy,
-            'data-testid': `focus-approve-${entry.approval.id}`,
-            onClick: () => setConfirmingApproval(entry.approval),
-          }, t('approveAndExecute')),
-          h('button', {
-            key: 'no', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
-            'data-testid': `focus-reject-${entry.approval.id}`,
-            onClick: () => { setReason(''); setRejecting(entry.approval) },
-          }, t('reject')),
-        ]) : null,
-        entry.kind === 'review' ? h('button', {
-          key: 'review', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
-          'data-testid': `focus-review-${entry.itemId}`,
-          onClick: () => openTask(entry.itemId),
-        }, t('reviewWork')) : null,
-        entry.kind === 'decision' ? h('button', {
-          key: 'answer', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
-          'data-testid': `focus-answer-${entry.itemId}`,
-          onClick: () => setAnswering(entry),
-        }, t('answerOpen')) : null,
-        h('span', { key: 'meta', className: `wb-small${entry.expired ? ' wb-error-text' : ' wb-muted'}` }, entry.meta ?? ''),
-        ]))
+          // Time and action share one right-hand column: a timestamp floating
+          // 600px away from its button reads as belonging to the row below.
+          // The time goes last so every row's time ends at the same edge: with
+          // the button in front of it, a row that had no button (a blocked task
+          // in 需要你处理) put its time 57px further right than its neighbours,
+          // and the column read as ragged.
+          h('div', { key: 'trail', className: 'wb-focus-trail' }, [
+            entry.kind === 'approval' ? h('span', { key: 'actions', className: 'wb-inline' }, [
+              h('button', {
+                key: 'ok', type: 'button', className: 'wb-btn wb-btn-small wb-btn-primary', disabled: busy,
+                'data-testid': `focus-approve-${entry.approval.id}`,
+                onClick: () => setConfirmingApproval(entry.approval),
+              }, t('approveAndExecute')),
+              h('button', {
+                key: 'no', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                'data-testid': `focus-reject-${entry.approval.id}`,
+                onClick: () => { setReason(''); setRejecting(entry.approval) },
+              }, t('reject')),
+            ]) : null,
+            entry.kind === 'review' ? h('button', {
+              key: 'review', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
+              'data-testid': `focus-review-${entry.itemId}`,
+              onClick: () => openTask(entry.itemId),
+            }, t('reviewWork')) : null,
+            entry.kind === 'decision' ? h('button', {
+              key: 'answer', type: 'button', className: 'wb-btn wb-btn-small wb-focus-action', disabled: busy,
+              'data-testid': `focus-answer-${entry.itemId}`,
+              onClick: () => setAnswering(entry),
+            }, t('answerOpen')) : null,
+            // 稍后提醒 is a disclosure, not a third button on the row: a row
+            // that offers 批准 / 拒绝 / 稍后提醒 / 更多 as four equal controls
+            // makes every one of them look like the next step.
+            canSnooze ? h('button', {
+              key: 'snooze', type: 'button', className: 'wb-link wb-small wb-inbox-snooze-toggle',
+              'data-testid': `inbox-snooze-${entry.itemId}`,
+              'data-inbox-menu': 'true',
+              'aria-expanded': opened ? 'true' : 'false',
+              'aria-controls': `inbox-snooze-menu-${entry.itemId}`,
+              disabled: locked,
+              onClick: () => setMenuKey(opened ? null : entry.key),
+            }, t('notificationSnooze')) : null,
+            h('span', { key: 'meta', className: `wb-small${entry.expired ? ' wb-error-text' : ' wb-muted'}` }, entry.meta ?? ''),
+          ]),
+          // The two choices open under the whole row rather than inside the
+          // trail: nested in the flex line they would drag the time out of line
+          // while open. It is a disclosure of two buttons, not an ARIA menu.
+          opened ? h('div', {
+            key: 'menu', id: `inbox-snooze-menu-${entry.itemId}`, role: 'group',
+            className: 'wb-notif-menu-list wb-inbox-menu', 'aria-label': entry.title,
+            'data-testid': `inbox-snooze-menu-${entry.itemId}`, 'data-inbox-menu': 'true',
+          }, [
+            h('button', {
+              key: '1h', type: 'button', className: 'wb-notif-menu-item',
+              'data-testid': `inbox-snooze-1h-${entry.itemId}`, disabled: locked,
+              onClick: () => { setMenuKey(null); putAside(keys, 60) },
+            }, t('notificationSnooze1h')),
+            h('button', {
+              key: 'tomorrow', type: 'button', className: 'wb-notif-menu-item',
+              'data-testid': `inbox-snooze-tomorrow-${entry.itemId}`, disabled: locked,
+              onClick: () => { setMenuKey(null); putAside(keys, 24 * 60) },
+            }, t('notificationSnoozeTomorrow')),
+          ]) : null,
+        )
+      }
 
       const section = (title, count, action, rows, emptyText) => h('section', { className: 'wb-focus-section' }, [
         h('div', { key: 'head', className: 'wb-section-title' }, [
@@ -366,6 +469,92 @@
         h('p', { key: 'hint', id: 'wb-focus-next', className: 'wb-muted wb-small' }, t('delegateHint')),
       ])
 
+      // Batch: the queue is worked through, not read once. The bar names what
+      // is selected and offers the two things a selection can do together —
+      // every other action in the Inbox is a decision about one row.
+      const selectedTasks = liveNeeds.filter((task) => selected[task.key] === true)
+      const allSelected = liveNeeds.length > 0 && selectedTasks.length === liveNeeds.length
+      const bulkSnooze = (minutes) => {
+        const keys = selectedTasks.flatMap(liveKeys)
+        setSelected({})
+        if (keys.length > 0) putAside(keys, minutes)
+      }
+      const bulkBar = liveNeeds.length === 0 || typeof snooze !== 'function' ? null : h('div', {
+        key: 'bulk', className: 'wb-inbox-bulk', role: 'group', 'aria-label': t('inboxBulkLabel'),
+        'data-testid': 'inbox-bulk',
+      }, [
+        h('label', { key: 'all', className: 'wb-inbox-bulk-all' }, [
+          h('input', {
+            key: 'box', type: 'checkbox', 'data-testid': 'inbox-select-all', checked: allSelected,
+            onChange: () => setSelected(allSelected
+              ? {}
+              : Object.fromEntries(liveNeeds.map((task) => [task.key, true]))),
+          }),
+          h('span', { key: 'label' }, t('inboxSelectAll')),
+        ]),
+        h('span', {
+          key: 'count', className: 'wb-muted wb-small', role: 'status',
+          'data-testid': 'inbox-selected-count',
+        }, fmt(t('inboxSelectedCount'), { count: selectedTasks.length })),
+        h('div', { key: 'actions', className: 'wb-inline' }, [
+          h('button', {
+            key: '1h', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'inbox-bulk-snooze-1h',
+            disabled: busy === true || pending || selectedTasks.length === 0,
+            onClick: () => bulkSnooze(60),
+          }, t('notificationSnooze1h')),
+          h('button', {
+            key: 'tomorrow', type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': 'inbox-bulk-snooze-tomorrow',
+            disabled: busy === true || pending || selectedTasks.length === 0,
+            onClick: () => bulkSnooze(24 * 60),
+          }, t('notificationSnoozeTomorrow')),
+          selectedTasks.length === 0 ? null : h('button', {
+            key: 'clear', type: 'button', className: 'wb-link wb-small',
+            'data-testid': 'inbox-bulk-clear', onClick: () => setSelected({}),
+          }, t('inboxClearSelection')),
+        ]),
+      ])
+
+      // What was put aside, with the way back. The bell has the same rows;
+      // the Inbox is where a person comes to take something back early.
+      const snoozedEntries = typeof restore === 'function' ? (feed?.snoozed ?? []) : []
+      const snoozedShown = snoozedEntries.slice(0, INBOX_SNOOZED_SHOWN)
+      const snoozedSection = snoozedEntries.length === 0 ? null : h('section', {
+        key: 'snoozed', className: 'wb-focus-section', 'data-testid': 'inbox-snoozed',
+      }, [
+        h('div', { key: 'head', className: 'wb-section-title' }, [
+          h('h2', { key: 'h' }, t('notificationSnoozed'),
+            h('span', { className: 'wb-count' }, String(snoozedEntries.length))),
+          snoozedEntries.length > 1 ? h('button', {
+            key: 'all', type: 'button', className: 'wb-link',
+            'data-testid': 'inbox-restore-all', disabled: busy === true || pending,
+            onClick: () => bringBack(snoozedEntries.map((entry) => entry.key)),
+          }, t('inboxRestoreAll')) : null,
+        ]),
+        h('ul', { key: 'rows', className: 'wb-focus-list' }, snoozedShown.map((entry) => h('li', {
+          key: entry.key, className: 'wb-focus-row wb-inbox-snoozed-row',
+          'data-testid': `inbox-snoozed-${entry.key}`,
+        }, [
+          h('span', { key: 'open', className: 'wb-focus-open' }, [
+            h('span', { key: 'title', className: 'wb-row-title', title: entry.title }, entry.title),
+            h('span', { key: 'detail', className: 'wb-muted wb-small' }, [
+              t(`notificationKind_${entry.kind}`),
+              ' · ',
+              fmt(t('inboxSnoozedUntil'), { time: shortTime(entry.snoozedUntil, t) }),
+            ].join('')),
+          ]),
+          h('div', { key: 'trail', className: 'wb-focus-trail' }, h('button', {
+            type: 'button', className: 'wb-btn wb-btn-small',
+            'data-testid': `inbox-restore-${entry.key}`, disabled: busy === true || pending,
+            onClick: () => bringBack([entry.key]),
+          }, t('inboxRestore'))),
+        ]))),
+        snoozedEntries.length > snoozedShown.length ? h('p', {
+          key: 'more', className: 'wb-muted wb-small',
+        }, fmt(t('inboxSnoozedMore'), { count: snoozedEntries.length - snoozedShown.length })) : null,
+      ])
+
       if (mode === 'inbox') {
         return h('div', { className: 'wb-focus', 'data-testid': 'focus-inbox' }, [
           // Back sits where every room puts it: above the title, on the left.
@@ -385,8 +574,10 @@
               h('p', { key: 'p', className: 'wb-muted' }, t('inboxFocusLead')),
             ]),
           ]),
-          taskNeeds.length === 0
-            ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'inbox-empty' }, t('inboxEmpty'))
+          bulkBar,
+          liveNeeds.length === 0
+            ? h('p', { key: 'empty', className: 'wb-muted', 'data-testid': 'inbox-empty' },
+              taskNeeds.length === 0 ? t('inboxEmpty') : t('inboxAllSnoozed'))
             : h('div', { key: 'groups', className: 'wb-inbox-groups' }, [
               // Counts for every queue, including the empty ones: hiding a
               // zero group is tidy, but then a user cannot tell whether there
@@ -414,14 +605,15 @@
               // Only groups with something in them: three empty headings would
               // make an empty inbox read as three separate failures.
               queue('decision').length === 0 ? null : section(t('inboxDecision'), queue('decision').length, null,
-                queue('decision').map(row), t('inboxEmpty')),
+                queue('decision').map((task) => row(task, true)), t('inboxEmpty')),
               queue('approval').length === 0 ? null : section(t('inboxApproval'), queue('approval').length, null,
-                queue('approval').map(row), t('inboxEmpty')),
+                queue('approval').map((task) => row(task, true)), t('inboxEmpty')),
               queue('review').length === 0 ? null : section(t('inboxReview'), queue('review').length, null,
-                queue('review').map(row), t('inboxEmpty')),
+                queue('review').map((task) => row(task, true)), t('inboxEmpty')),
               queue('attention').length === 0 ? null : section(t('inboxAttention'), queue('attention').length, null,
-                queue('attention').map(row), t('inboxEmpty')),
+                queue('attention').map((task) => row(task, true)), t('inboxEmpty')),
             ]),
+          snoozedSection,
           answeringItem === null ? null : h(AnswerDialog, {
             key: 'answer',
             item: answeringItem,
@@ -508,7 +700,7 @@
             key: 'all', type: 'button', className: 'wb-link',
             'data-testid': 'focus-view-inbox', onClick: () => setMode('inbox'),
           }, t('viewAllNeeds')),
-          taskNeeds.slice(0, 5).map(row), t('needsYouEmpty')) : null,
+          liveNeeds.slice(0, 5).map((task) => row(task)), t('needsYouEmpty')) : null,
         hasHistory && hasAnyWork ? h('div', { key: 'columns', className: 'wb-columns wb-focus-columns' }, [
           section(t('inMotion'), inMotion.length,
             hasAnyWork ? h('button', {

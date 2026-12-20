@@ -20,6 +20,11 @@ jobs:
       # No install step: the plugin has no npm dependencies and no lockfile.
       - name: Unit and integration tests
         run: npm test
+      # The server's line coverage must stay at 90% or more. The browser
+      # bundle is left out: it runs inside the test harness, where Node's
+      # coverage does not see its functions.
+      - name: Coverage
+        run: npm run test:coverage
       - name: The bundled client matches its sources
         run: npm run check:client
       - name: Lint

@@ -6,6 +6,15 @@
     // alone.
 
     const ANALYTICS_RANGES = [7, 14, 30]
+    /** The longest custom window the server answers with, in days. */
+    const ANALYTICS_CUSTOM_MAX_DAYS = 366
+
+    /** A UTC day `offset` days from today, as the date inputs and the server read it. */
+    function analyticsDay(offset = 0) {
+      const now = new Date()
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset))
+        .toISOString().slice(0, 10)
+    }
 
     function analyticsScale(maxValue) {
       const max = Math.max(1, Number(maxValue) || 0)
@@ -205,6 +214,13 @@
 
     function AnalyticsPage({ t }) {
       const [days, setDays] = React.useState(14)
+      // A preset and a custom window are one control: the mode says which one
+      // is live, `applied` is the window the charts were last asked for, and
+      // `draft` is what the two date boxes hold until 应用 is pressed.
+      const [mode, setMode] = React.useState('days')
+      const [applied, setApplied] = React.useState(null)
+      const [draft, setDraft] = React.useState(() => ({ from: analyticsDay(-13), to: analyticsDay(0) }))
+      const [rangeError, setRangeError] = React.useState(null)
       const [state, setState] = React.useState({ data: null, error: null, loaded: false, refreshing: false })
       const ticketRef = React.useRef(0)
 
@@ -213,16 +229,40 @@
         ticketRef.current = ticket
         setState((previous) => ({ ...previous, error: null, refreshing: true }))
         try {
-          const data = await queries.analytics(days)
+          const data = await queries.analytics(mode === 'custom' && applied !== null ? applied : days)
           if (ticketRef.current !== ticket) return
           setState({ data, error: null, loaded: true, refreshing: false })
         } catch (error) {
           if (ticketRef.current !== ticket) return
           setState((previous) => ({ ...previous, error, loaded: true, refreshing: false }))
         }
-      }, [days])
+      }, [days, mode, applied])
 
       React.useEffect(() => { load() }, [load])
+
+      // The same rules the server applies, checked before the request so an
+      // impossible window is answered here instead of as a failed chart.
+      const applyCustom = () => {
+        const day = /^\d{4}-\d{2}-\d{2}$/
+        const span = (Date.parse(`${draft.to}T00:00:00Z`) - Date.parse(`${draft.from}T00:00:00Z`)) / 86400000
+        if (!day.test(draft.from) || !day.test(draft.to)
+          || !Number.isFinite(span) || span < 0 || span > ANALYTICS_CUSTOM_MAX_DAYS - 1) {
+          setRangeError(t('analyticsRangeInvalid'))
+          return
+        }
+        setRangeError(null)
+        setApplied({ from: draft.from, to: draft.to })
+      }
+      const choosePreset = (value) => {
+        setMode('days')
+        setApplied(null)
+        setRangeError(null)
+        setDays(value)
+      }
+      const chooseCustom = () => {
+        setMode('custom')
+        applyCustom()
+      }
 
       const data = state.data
       const summary = data?.summary ?? null
@@ -270,17 +310,60 @@
           h('div', { key: 'titles' }, [
             h('h1', { key: 'title', className: 'wb-page-title' }, t('analyticsTitle')),
             h('p', { key: 'lead', className: 'wb-muted' }, t('analyticsLead')),
+            // The window the charts actually show, whichever control set it.
+            data?.range === undefined ? null : h('p', {
+              key: 'window', className: 'wb-muted wb-small wb-analytics-window',
+              'data-testid': 'analytics-window',
+            }, fmt(t('analyticsWindow'), {
+              from: data.range.dates[0] ?? '', to: data.range.dates.at(-1) ?? '',
+            })),
+            rangeError === null ? null : h('p', {
+              key: 'range-error', className: 'wb-small wb-error-text', role: 'alert',
+              'data-testid': 'analytics-range-error',
+            }, rangeError),
           ]),
           h('div', { key: 'controls', className: 'wb-analytics-controls' }, [
-            h('div', { key: 'range', className: 'wb-analytics-range', role: 'group', 'aria-label': t('analyticsRange') },
-              ANALYTICS_RANGES.map((value) => h('button', {
+            h('div', { key: 'range', className: 'wb-analytics-range', role: 'group', 'aria-label': t('analyticsRange') }, [
+              ...ANALYTICS_RANGES.map((value) => h('button', {
                 key: value,
                 type: 'button',
-                className: `wb-btn wb-btn-small${days === value ? ' wb-btn-on' : ''}`,
-                'aria-pressed': days === value ? 'true' : 'false',
+                className: `wb-btn wb-btn-small${mode === 'days' && days === value ? ' wb-btn-on' : ''}`,
+                'aria-pressed': mode === 'days' && days === value ? 'true' : 'false',
                 'data-testid': `analytics-range-${value}`,
-                onClick: () => setDays(value),
-              }, fmt(t('analyticsDays'), { days: value })))),
+                onClick: () => choosePreset(value),
+              }, fmt(t('analyticsDays'), { days: value }))),
+              h('button', {
+                key: 'custom', type: 'button',
+                className: `wb-btn wb-btn-small${mode === 'custom' ? ' wb-btn-on' : ''}`,
+                'aria-pressed': mode === 'custom' ? 'true' : 'false',
+                'data-testid': 'analytics-range-custom',
+                onClick: chooseCustom,
+              }, t('analyticsCustom')),
+            ]),
+            // The two boxes appear beside the presets, in the same row: a
+            // range is one decision, not a second page of the page.
+            mode === 'custom' ? h('div', { key: 'custom-range', className: 'wb-analytics-custom' }, [
+              h('label', { key: 'from' }, [
+                h('span', { key: 'label', className: 'wb-muted wb-small' }, t('analyticsFrom')),
+                h('input', {
+                  key: 'input', type: 'date', className: 'wb-input',
+                  'data-testid': 'analytics-from', value: draft.from,
+                  onChange: (event) => setDraft((current) => ({ ...current, from: event.target.value })),
+                }),
+              ]),
+              h('label', { key: 'to' }, [
+                h('span', { key: 'label', className: 'wb-muted wb-small' }, t('analyticsTo')),
+                h('input', {
+                  key: 'input', type: 'date', className: 'wb-input',
+                  'data-testid': 'analytics-to', value: draft.to,
+                  onChange: (event) => setDraft((current) => ({ ...current, to: event.target.value })),
+                }),
+              ]),
+              h('button', {
+                key: 'apply', type: 'button', className: 'wb-btn wb-btn-small',
+                'data-testid': 'analytics-apply', onClick: applyCustom,
+              }, t('analyticsApply')),
+            ]) : null,
             h('button', {
               key: 'refresh', type: 'button', className: 'wb-btn wb-btn-small',
               'data-testid': 'analytics-refresh', disabled: state.refreshing,
@@ -311,6 +394,12 @@
                     h('strong', { key: 'value', className: 'wb-analytics-tile-value' }, tile.value),
                     tile.sub === '' ? null : h('span', { key: 'sub', className: 'wb-muted wb-small' }, tile.sub),
                   ]))),
+                // No cost or token figure is shown: the host runtime reports
+                // no usage, and an estimate would be a number nobody measured.
+                h('p', {
+                  key: 'cost', className: 'wb-muted wb-small wb-analytics-cost',
+                  'data-testid': 'analytics-cost-note',
+                }, t('analyticsCostNote')),
                 h('div', { key: 'charts', className: 'wb-analytics-charts' }, [
                   h(TrendChart, {
                     key: 'tasks',
