@@ -228,7 +228,11 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
    */
   async function identify(req) {
     const connection = resolveConnection()
-    if (connection === null || typeof connection.admit !== 'function') {
+    // A host that has no connection service answers its lookup with undefined
+    // as readily as null, and the plugin passes that answer on as it is.
+    // Neither may be read for `admit`: either one means "no service", and
+    // reading the property threw, which turned every route into a 500.
+    if (connection === null || connection === undefined || typeof connection.admit !== 'function') {
       if (!fallbackAnnounced) {
         fallbackAnnounced = true
         // The first request that finds no connection service is when the

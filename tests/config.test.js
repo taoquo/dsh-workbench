@@ -8,6 +8,9 @@ import { tempDir } from './helpers.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const MB = 1024 * 1024
+// Every config below that names no tool gets this one warning, after the
+// ones about its own values.
+const NO_TOOLS = 'no tool is configured for stages (runtimeTools, writableTools and shellTools are empty); every stage will run without tools'
 
 test('a model ref is provider/model, with an optional recognised effort', () => {
   assert.deepEqual(parseModelRef('acme/fast-model'), { provider: 'acme', model: 'fast-model' })
@@ -30,9 +33,18 @@ test('an unusable ref is not the default in silence: it is dropped, and named', 
   assert.deepEqual(config.stageModels, { engineer: { provider: 'acme', model: 'strong' } })
   assert.equal(config.reviewModel, null)
   assert.deepEqual(config.warnings, [
+    NO_TOOLS,
     'stageModels.analyst: "bad" is not provider/model[/effort]; the profile default is used',
     'reviewModel: "nope" is not provider/model[/effort]; the profile default is used',
   ])
+})
+
+test('a real runtime with no tool configured is named as such; the simulator is not', () => {
+  assert.deepEqual(resolveConfig({}).warnings, [NO_TOOLS])
+  assert.deepEqual(resolveConfig({ runtimeTools: ['read'] }).warnings, [])
+  assert.deepEqual(resolveConfig({ shellTools: ['bash'] }).warnings, [])
+  // The simulator never calls a tool, so there is nothing to warn about.
+  assert.deepEqual(resolveConfig({ runtime: 'local' }).warnings, [])
 })
 
 test('tool lists are names only, each once, from an array or a comma-separated string', () => {
@@ -121,7 +133,7 @@ test('a path that is not absolute is refused, and the refusal names the key', ()
 test('a blank workspaceRoot stays the default, and says so', () => {
   const config = resolveConfig({ workspaceRoot: '  ' })
   assert.equal(config.workspaceRoot, resolveConfig({}).workspaceRoot)
-  assert.deepEqual(config.warnings, [`workspaceRoot: blank; using ${config.workspaceRoot}`])
+  assert.deepEqual(config.warnings, [`workspaceRoot: blank; using ${config.workspaceRoot}`, NO_TOOLS])
 })
 
 test('a number has a ceiling, an unusable number is the default, and each says so', () => {
@@ -138,6 +150,7 @@ test('a number has a ceiling, an unusable number is the default, and each says s
   assert.equal(over.maxAttachmentBytes, 64 * MB)
   assert.equal(over.dispatcherIntervalMs, DAY)
   assert.deepEqual(over.warnings, [
+    NO_TOOLS,
     'scriptTimeoutMs: Infinity is not a number of at least 1; using 600000',
     'maxBodyBytes: 1000000000000 is above the ceiling of 67108864; using 67108864',
     'runtimeTimeoutMs: 86400001 is above the ceiling of 86400000; using 86400000',
@@ -163,6 +176,7 @@ test('a number has a ceiling, an unusable number is the default, and each says s
   assert.deepEqual(unusable.warnings, [
     'agentPreset: expected a string, got 7; the profile default is used',
     'runtime: "sim" is not an adapter (local or dsh); using dsh',
+    NO_TOOLS,
     'stageModels: expected an object of profile → model, got acme/strong; the profile default is used',
     'maxAttachmentBytes: 0 is not a number of at least 1; using 10485760',
     'dispatcherIntervalMs: "soon" is not a number of at least 1; using 1500',
@@ -220,6 +234,21 @@ test('the plugin logs every config warning when it starts', () => {
   } finally {
     try { service.stopDispatcher() } catch { /* already stopped */ }
     db.close()
+  }
+  // The same for a deployment that configures no tool at all: the warning is
+  // on the log when the plugin starts, before any stage has run.
+  const bare = []
+  const bareCtx = { ...ctx, logger: { info: () => {}, warn: (message) => bare.push(message) } }
+  const second = apply(bareCtx, {
+    dbPath: join(dir, 'bare.sqlite'),
+    rootPath: dir,
+    dispatcherIntervalMs: 60_000,
+  })
+  try {
+    assert.ok(bare.includes(`workbench: config: ${NO_TOOLS}`))
+  } finally {
+    try { second.service.stopDispatcher() } catch { /* already stopped */ }
+    second.db.close()
     rmSync(dir, { recursive: true, force: true })
   }
 })

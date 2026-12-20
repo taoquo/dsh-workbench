@@ -77,7 +77,7 @@ test('a backup is a complete, readable database', () => {
   }
 })
 
-test('runs, approvals and verifications survive a process restart', () => {
+test('runs, approvals and verifications survive a process restart', async () => {
   const dir = tempDir('dsh-workbench-restart-')
   const dbPath = join(dir, 'workbench.sqlite')
   const makeService = () => {
@@ -118,7 +118,7 @@ test('runs, approvals and verifications survive a process restart', () => {
       assert.equal(detail.runs[0].status, 'waiting_approval')
       assert.equal(detail.approvals.length, 1)
       assert.equal(detail.approvals[0].status, 'pending')
-      const { approval } = service.decideApproval(
+      const { approval } = await service.decideApproval(
         { id: detail.approvals[0].id, decision: 'approved', execute: true },
         'human:tester',
       )

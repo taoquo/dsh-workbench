@@ -147,13 +147,13 @@ function withRepo(run) {
 }
 
 /** Drive the outbox and the agents until the run has stopped moving. */
-async function settle(service, drain, drainAsync, runId) {
+async function settle(service, drain, drainAsync, runId, until = ['completed', 'awaiting_review', 'failed', 'blocked', 'canceled']) {
   for (let round = 0; round < 200; round += 1) {
     drain()
     await drainAsync()
     await tick()
     const run = service.getRun(runId).run
-    if (['completed', 'awaiting_review', 'failed', 'blocked', 'canceled'].includes(run.status)) return run
+    if (until.includes(run.status)) return run
   }
   const last = service.getRun(runId).run
   throw new Error(`run ${runId} did not settle: ${JSON.stringify({
@@ -438,6 +438,120 @@ test('accepting is not merging: a person merges the run branch, and only what ca
 
         // Merging again has nothing left to do.
         assert.equal((await service.mergeRun({ runId: run.id }, 'human:local')).reason, 'already_merged')
+      }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
+    } finally {
+      rmSync(serviceDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('a run whose last stage is an approval gate is still reviewed as its diff, and can be accepted and merged', { skip }, async () => {
+  await withRepo(async ({ repo, worktreesDir, workspaces, raw }) => {
+    const host = writingHost()
+    const runtime = createDshRuntime({
+      getService: host.getService, enabled: true, timeoutMs: 5000, workspace: workspaces,
+      tools: ['read', 'glob', 'grep'],
+      writableTools: ['write', 'edit'],
+      shellTools: ['bash'],
+    })
+    const serviceDir = tempDir('wb-e2e-home-')
+    try {
+      await withWorkbench(async ({ service, db, drain, drainAsync }) => {
+        db.prepare('UPDATE workspace SET root_path = ?').run(repo)
+        service.updateWorkspacePolicy({ policy: { writeRoots: [repo] } }, 'human:local')
+        const head = raw('rev-parse', 'HEAD').trim()
+
+        // A document: three stages work in the worktree, and the fourth is
+        // the publish gate, which runs no agent at all. So the change set is
+        // the one four agent stages leave, less the fourth stage's file.
+        const documentChanged = CHANGED.filter((name) => name !== 'stage-4.txt')
+        const item = readyItem(service, {
+          title: 'Write the launch note', type: 'document', acceptanceCriteria: ['note is published'],
+        })
+        service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+        drain()
+        const run = service.listRunsForItem(item.id)[0]
+        assert.equal(run.isolation.kind, 'worktree')
+        const parked = await settle(service, drain, drainAsync, run.id, ['waiting_approval'])
+        assert.equal(parked.status, 'waiting_approval')
+        const work = service.getRun(run.id).workspace
+        assert.equal(work.path, join(worktreesDir, run.id))
+        assert.deepEqual(host.seen.cwds, [work.path, work.path, work.path], 'only the three agent stages ran')
+
+        // While the gate waits there is nothing to accept yet.
+        const waiting = service.getWorkItem(item.id)
+        assert.equal(waiting.workItem.status, 'awaiting_input')
+        assert.equal(waiting.approvals.length, 1)
+        assert.equal(waiting.approvals[0].actionType, 'publish')
+        assert.equal(waiting.artifacts.some((artifact) => artifact.role === 'primary'), false)
+
+        const decided = await service.decideApproval(
+          { id: waiting.approvals[0].id, decision: 'approved', execute: true },
+          'human:local',
+        )
+        assert.equal(decided.resumed, true)
+
+        // The run is over, and what it left in its worktree is the delivery.
+        const after = service.getWorkItem(item.id)
+        assert.equal(after.workItem.status, 'awaiting_review')
+        assert.equal(after.runs[0].status, 'completed')
+        const primary = after.artifacts.find((artifact) => artifact.role === 'primary')
+        assert.equal(primary.uri, `workbench://run/${run.id}/diff.json`)
+        assert.equal(primary.mime, 'application/json')
+        const document = JSON.parse(service.artifactContent({ id: primary.id }).content)
+        assert.deepEqual(document.files.map((file) => file.path).sort(), [...documentChanged].sort())
+        assert.equal(document.stats.files, documentChanged.length)
+        assert.equal(document.base, head)
+        assert.equal(document.branch, `workbench/${run.id}`)
+        const patch = after.artifacts.find((artifact) => artifact.uri.endsWith('/diff.patch'))
+        assert.match(service.artifactContent({ id: patch.id }).content, /^diff --git a\/README\.md b\/README\.md$/m)
+        assert.equal(after.artifacts.filter((artifact) => artifact.uri.endsWith('/diff.json')).length, 1)
+        const publish = service.getRun(run.id).assignments.find((assignment) => assignment.stageId === 'publish')
+        assert.equal(publish.status, 'completed')
+        assert.equal(publish.report.runtime, 'approval')
+        assert.equal(publish.report.diff.files, documentChanged.length)
+        assert.equal(publish.report.changedFiles, documentChanged.length)
+        assert.ok(service.listActivity({ runId: run.id }).entries.some((entry) => entry.kind === 'diff'))
+        // The user's working tree was never touched.
+        assert.equal(raw('status', '--porcelain'), '')
+        assert.equal(raw('rev-parse', 'HEAD').trim(), head)
+
+        // Accepting commits the reviewed tree to the run's branch, and a
+        // person can merge it.
+        const accepted = service.acceptDeliverable({ id: primary.id, note: '可以' }, 'human:local')
+        assert.equal(accepted.commitQueued, true)
+        await drainAsync()
+        const committed = service.getRun(run.id).workspace
+        assert.equal(committed.status, 'committed')
+        assert.deepEqual(raw('show', '--name-only', '--format=', committed.commit.sha).trim().split('\n').sort(), [...documentChanged].sort())
+        const merged = await service.mergeRun({ runId: run.id }, 'human:local')
+        assert.equal(merged.merged, true)
+        assert.equal(raw('rev-parse', 'HEAD').trim(), committed.commit.sha)
+        assert.equal(readFileSync(join(repo, 'src', 'added.js'), 'utf8'), 'export const added = true\n')
+
+        // A release publishes before it announces: the first gate ends no run,
+        // so nothing is captured there; the second one ends it.
+        const release = readyItem(service, { title: '0.2.0 release rollout', acceptanceCriteria: ['released and announced'] })
+        service.transition({ id: release.id, to: 'queued', expectedRevision: release.revision })
+        drain()
+        const run2 = service.listRunsForItem(release.id)[0]
+        await settle(service, drain, drainAsync, run2.id, ['waiting_approval'])
+        const first = service.getWorkItem(release.id)
+        assert.equal(first.approvals.filter((approval) => approval.status === 'pending')[0].actionType, 'publish')
+        await service.decideApproval({ id: first.approvals[0].id, decision: 'approved', execute: true }, 'human:local')
+        await settle(service, drain, drainAsync, run2.id, ['waiting_approval'])
+        const second = service.getWorkItem(release.id)
+        const pending = second.approvals.filter((approval) => approval.status === 'pending')
+        assert.equal(pending.length, 1)
+        assert.equal(pending[0].actionType, 'announce')
+        assert.equal(second.artifacts.some((artifact) => artifact.uri.endsWith('/diff.json')), false,
+          'an earlier gate leaves the delivery to the stage that follows it')
+        await service.decideApproval({ id: pending[0].id, decision: 'approved', execute: true }, 'human:local')
+        const done = service.getWorkItem(release.id)
+        assert.equal(done.runs[0].status, 'completed')
+        const primary2 = done.artifacts.find((artifact) => artifact.role === 'primary')
+        assert.equal(primary2.uri, `workbench://run/${run2.id}/diff.json`)
+        assert.ok(JSON.parse(service.artifactContent({ id: primary2.id }).content).stats.files > 0)
       }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
     } finally {
       rmSync(serviceDir, { recursive: true, force: true })

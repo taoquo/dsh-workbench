@@ -25,6 +25,65 @@ function holdingRuntime(name) {
   }
 }
 
+/**
+ * A runtime that answers every ordinary stage with a written answer, and
+ * parks on a protected one the way the real adapters do. Stages finish on
+ * the next tick, as a real turn does.
+ */
+function answeringRuntime(name = 'answering') {
+  return {
+    name,
+    available: true,
+    reason: null,
+    startAssignment({ assignment, stage, emit }) {
+      const sessionId = `s-${assignment.id}`
+      if (Array.isArray(stage.protectedActions) && stage.protectedActions.length > 0) {
+        setImmediate(() => emit({
+          type: 'assignment.approval_requested',
+          assignmentId: assignment.id,
+          payload: { action: { type: stage.protectedActions[0] }, summary: `${stage.title}: ${stage.protectedActions[0]}` },
+        }))
+        return { sessionId }
+      }
+      setImmediate(() => {
+        emit({
+          type: 'assignment.artifact',
+          assignmentId: assignment.id,
+          payload: {
+            artifact: {
+              uri: `workbench://assignment/${assignment.id}/deliverable.md`,
+              mime: 'text/markdown',
+              body: `${stage.id} 的答复`,
+            },
+          },
+        })
+        emit({
+          type: 'assignment.completed',
+          assignmentId: assignment.id,
+          payload: {
+            report: { stageId: stage.id, summary: `${stage.id} done`, content: `${stage.id} 的答复`, runtime: name },
+          },
+        })
+      })
+      return { sessionId }
+    },
+    pending: () => [],
+    cancel: () => false,
+  }
+}
+
+const nextTick = () => new Promise((resolve) => setImmediate(resolve))
+
+/** Drive the outbox and the stages until the run waits on a person. */
+async function settleUntilApproval(service, drain, runId) {
+  for (let round = 0; round < 50; round += 1) {
+    drain()
+    await nextTick()
+    if (service.getRun(runId).run.status === 'waiting_approval') return
+  }
+  throw new Error(`run ${runId} never reached its approval: ${service.getRun(runId).run.status}`)
+}
+
 /** A research run whose first stage the runtime is holding. */
 function heldResearch(service, drain, title) {
   const item = readyItem(service, { type: 'research', title })
@@ -464,8 +523,8 @@ test('a workflow with a protected stage pauses for approval instead of publishin
   })
 })
 
-test('a second protected stage pauses again under its own approval', () => {
-  withWorkbench(({ service, drain }) => {
+test('a second protected stage pauses again under its own approval', async () => {
+  await withWorkbench(async ({ service, drain }) => {
     const item = readyItem(service, {
       title: '0.2.0 release rollout',
       acceptanceCriteria: ['released and announced'],
@@ -477,7 +536,7 @@ test('a second protected stage pauses again under its own approval', () => {
     assert.equal(detail.approvals[0].actionType, 'publish')
     assert.match(detail.workItem.waitingReason, /pending for publish/)
 
-    service.decideApproval(
+    await service.decideApproval(
       { id: detail.approvals[0].id, decision: 'approved', execute: true },
       'human:tester',
     )
@@ -492,7 +551,7 @@ test('a second protected stage pauses again under its own approval', () => {
     assert.match(detail.workItem.waitingReason, new RegExp(`pending for announce`))
     assert.match(detail.workItem.waitingReason, new RegExp(pending[0].id))
 
-    service.decideApproval(
+    await service.decideApproval(
       { id: pending[0].id, decision: 'approved', execute: true },
       'human:tester',
     )
@@ -500,6 +559,60 @@ test('a second protected stage pauses again under its own approval', () => {
     assert.equal(detail.workItem.status, 'awaiting_review')
     assert.equal(detail.workItem.waitingReason, 'run finished; every criterion needs a human verdict')
   })
+})
+
+test('a run that ends with an approval gate is reviewed on its last answer, and releases what waits on it', async () => {
+  await withWorkbench(async ({ service, drain }) => {
+    const item = readyItem(service, {
+      title: 'Write the launch note',
+      type: 'document',
+      acceptanceCriteria: ['note is published'],
+    })
+    // A task that waits for this one's delivery.
+    const next = readyItem(service, { title: 'Announce the note' })
+    const linked = service.addDependency({
+      workItemId: next.id, dependsOnId: item.id, gate: 'artifact', expectedRevision: next.revision,
+    }, 'human:local')
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    service.transition({ id: next.id, to: 'queued', expectedRevision: linked.workItem.revision })
+    drain()
+    const runId = service.listRunsForItem(item.id)[0].id
+    await settleUntilApproval(service, drain, runId)
+
+    // While the gate waits there is nothing to accept: the publish stage runs
+    // no agent, so it writes no answer of its own.
+    const parked = service.getWorkItem(item.id)
+    assert.equal(parked.workItem.status, 'awaiting_input')
+    assert.equal(parked.artifacts.some((artifact) => artifact.role === 'primary'), false)
+    const released = (id) => service.listEvents(id, 100)
+      .some((event) => event.type === 'work_item.dispatch_released')
+    assert.equal(released(next.id), false)
+
+    const decided = await service.decideApproval(
+      { id: parked.approvals[0].id, decision: 'approved', execute: true },
+      'human:local',
+    )
+    assert.equal(decided.resumed, true)
+
+    const after = service.getWorkItem(item.id)
+    assert.equal(after.workItem.status, 'awaiting_review')
+    const assignments = service.getRun(runId).assignments
+    const review = assignments.find((assignment) => assignment.stageId === 'review')
+    const publish = assignments.find((assignment) => assignment.stageId === 'publish')
+    // This deployment isolates nothing, so the run has no change set: the
+    // review decides on the last answer its stages wrote.
+    const primary = after.artifacts.find((artifact) => artifact.role === 'primary')
+    assert.equal(primary.uri, `workbench://assignment/${review.id}/deliverable.md`)
+    assert.equal(service.artifactContent({ id: primary.id }).content, 'review 的答复')
+    // The approval's receipt is still a receipt.
+    const receipt = after.artifacts.find((artifact) => artifact.assignmentId === publish.id)
+    assert.equal(receipt.uri, `workbench://assignment/${publish.id}/report.json`)
+    assert.equal(receipt.role, 'receipt')
+    assert.equal(publish.report.runtime, 'approval')
+    assert.equal(publish.report.diff, null)
+    // The run is over, and what waits on its delivery is told.
+    assert.equal(released(next.id), true)
+  }, { runtime: answeringRuntime() })
 })
 
 test('boot recovery replaces an assignment the runtime no longer holds', () => {

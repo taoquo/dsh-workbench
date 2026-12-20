@@ -8,7 +8,7 @@ import { nowIso } from '../domain/ids.js'
 import { stageById, routeWorkItem } from '../domain/workflow.js'
 import { assertWorkspaceTransition } from './workspace-state.js'
 import {
-  appendActivity, errorEntry, humanEntry, progressEntry, scriptEntry, systemEntry,
+  appendActivity, diffEntry, errorEntry, humanEntry, progressEntry, scriptEntry, systemEntry,
 } from './activity.js'
 import { loadAttachments } from './attachments.js'
 import { inside } from './paths.js'
@@ -317,6 +317,13 @@ export function createRunService({
         ro.promotePrimary(run.workItemId, deliverable.id)
       } else if (lastAssignment?.report?.runtime === 'local' && reportArtifact !== null) {
         ro.promotePrimary(run.workItemId, reportArtifact.id)
+      } else if (lastAssignment?.report?.runtime === 'approval') {
+        // An approval gate runs no agent, so it writes no answer of its own,
+        // and a run that changed no file has no diff to decide on. What is
+        // left is the last answer its stages did write; without it the task
+        // would sit in review with nothing to accept.
+        const earlier = ro.deliverableForRun(run.id)
+        if (earlier !== null) ro.promotePrimary(run.workItemId, earlier.id)
       }
     }
     const completed = ro.updateRun({
@@ -362,7 +369,75 @@ export function createRunService({
     return { run: completed, item: current, verifications, artifact: reportArtifact }
   }
 
-  function completeStage(assignmentId, report, actor = 'runtime:local') {
+  /**
+   * The run's change set as the two artifacts a review reads: the document it
+   * decides on and the patch behind it. Same names, same order and the same
+   * stream entry as the ones a runtime's last stage emits.
+   */
+  function recordRunDiff(assignment, run, runDiff, bodies, actor) {
+    const stats = runDiff.document?.stats ?? { files: 0, additions: 0, deletions: 0 }
+    const files = [
+      { uri: `workbench://run/${run.id}/diff.json`, mime: 'application/json', body: bodies.json, stored: bodies.stored.json },
+      { uri: `workbench://run/${run.id}/diff.patch`, mime: 'text/x-diff', body: bodies.patch, stored: bodies.stored.patch },
+    ]
+    for (const file of files) {
+      const body = String(file.body ?? '')
+      const artifact = ro.createArtifact({
+        workItemId: assignment.workItemId,
+        workflowRunId: run.id,
+        assignmentId: assignment.id,
+        uri: file.uri,
+        hash: file.stored?.hash ?? createHash('sha256').update(body).digest('hex'),
+        mime: file.mime,
+        size: file.stored?.size ?? Buffer.byteLength(body),
+        contentPath: file.stored?.contentPath ?? null,
+      })
+      append(assignment.workItemId, 'artifact.created', {
+        artifactId: artifact.id, assignmentId: assignment.id, uri: artifact.uri, mime: artifact.mime, size: artifact.size,
+      }, actor)
+    }
+    recordActivity(assignment, [diffEntry({
+      ...stats, base: runDiff.document?.base ?? null, branch: runDiff.document?.branch ?? null,
+    })])
+  }
+
+  /**
+   * What a stage's end means for its run: the next stage starts, or the run
+   * is finished. The listener that follows a finished run is called here, so
+   * that every way a run can end — a stage's own turn, an approved action —
+   * releases what waits on it.
+   *
+   * `options.runDiff` is the change set of a run whose last stage was an
+   * approval gate. No agent turn ended there, so the application reads it
+   * and passes it in; the files go to disk before the rows, as they do for
+   * an artifact a runtime emits.
+   */
+  function completeStage(assignmentId, report, actor = 'runtime:local', options = {}) {
+    const runDiff = options.runDiff ?? null
+    let bodies = null
+    if (runDiff !== null) {
+      const json = JSON.stringify(runDiff.document)
+      const patch = String(runDiff.patch ?? '')
+      bodies = {
+        json,
+        patch,
+        stored: { json: artifactStore?.write(json), patch: artifactStore?.write(patch) },
+      }
+    }
+    const finished = transaction(db, () => completeStageWithin(assignmentId, report, actor, runDiff, bodies))
+    if (finished?.finished === true) {
+      // After the transaction, never inside it: a review may create an
+      // agent and write more rows of its own.
+      try {
+        onRunFinished(finished)
+      } catch {
+        // The run is already recorded; a listener cannot undo it.
+      }
+    }
+    return finished
+  }
+
+  function completeStageWithin(assignmentId, report, actor, runDiff, bodies) {
     return transaction(db, () => {
       const assignment = ro.getAssignment(assignmentId)
       if (assignment === null) notFound('assignment', assignmentId)
@@ -425,6 +500,12 @@ export function createRunService({
         stageId: assignment.stageId,
         artifactId: artifact.id,
       }, actor)
+
+      // A diff a stage's own turn already delivered is the one a review
+      // reads; this only fills the gap an approval gate left.
+      if (runDiff !== null && ro.getRunArtifact(run.id, 'diff.json') === null) {
+        recordRunDiff(assignment, run, runDiff, bodies, actor)
+      }
 
       const item = loadItem(assignment.workItemId)
       const nextIndex = stageRun.stageIndex + 1
@@ -538,8 +619,55 @@ export function createRunService({
         && !TERMINAL_ASSIGNMENT.includes(candidate.status))
   }
 
-  /** Called after an approval is executed; the paused stage finishes. */
-  function resumeAfterApproval(approval, actor = 'system:governance') {
+  /** Is this the stage its run ends with? */
+  function endsRun(run, assignment) {
+    const definition = run === null ? null : definitionForRun(run)
+    const stages = definition?.manifest?.stages ?? []
+    return stages.length > 0 && stages.at(-1).id === assignment.stageId
+  }
+
+  /**
+   * What the run's worktree holds, for a run that ends with an approval gate.
+   * No agent ran that stage, so no stage turn ended where the runtime would
+   * have taken the diff — and without one the run has no primary deliverable
+   * to accept, and nothing to commit or merge.
+   *
+   * Null means there is nothing to read: no worktree, one that is not ready,
+   * or a diff the run already has. A diff that cannot be computed is recorded
+   * and does not fail the stage, as it does not for a runtime.
+   */
+  async function readRunDiff(run) {
+    if (run === null || workspaces === null || run.isolation?.kind !== 'worktree') return null
+    const workspace = ro.getRunWorkspace(run.id)
+    if (workspace === null || workspace.status !== 'ready') return null
+    if (ro.getRunArtifact(run.id, 'diff.json') !== null) return null
+    try {
+      return await workspaces.diff({
+        path: workspace.path,
+        base: workspace.baseCommit,
+        branch: workspace.branch,
+      })
+    } catch (error) {
+      const reason = error?.message ?? String(error)
+      warn(`workbench: could not read the changes of run ${run.id}: ${reason}`)
+      appendActivity(db, {
+        runId: run.id,
+        workItemId: run.workItemId,
+        entries: [systemEntry('diff_unavailable', { reason })],
+      })
+      return null
+    }
+  }
+
+  /**
+   * Called after an approval is executed; the paused stage finishes.
+   *
+   * A gate that is the run's last stage ends the run, and a run ends with a
+   * delivery: what its worktree holds is read here and handed to the stage's
+   * completion, so the review decides on the run's changes as it does for
+   * any other run.
+   */
+  async function resumeAfterApproval(approval, actor = 'system:governance') {
     const assignment = assignmentWaitingOn(approval)
     if (assignment === undefined) return { skipped: true, reason: 'no assignment is waiting on this approval' }
     const run = ro.getRun(assignment.workflowRunId)
@@ -548,6 +676,7 @@ export function createRunService({
         ro.updateRun({ ...run, status: 'running', waitingReason: null })
       })
     }
+    const runDiff = endsRun(run, assignment) ? await readRunDiff(run) : null
     return completeStage(assignment.id, {
       stageId: assignment.stageId,
       summary: `Approved action ${approval.actionType} executed`,
@@ -555,8 +684,10 @@ export function createRunService({
       actionType: approval.actionType,
       evidence: [`approval: ${approval.id}`, `action: ${approval.actionType}`],
       runtime: 'approval',
+      changedFiles: runDiff === null ? null : (runDiff.document?.stats?.files ?? 0),
+      diff: runDiff === null ? null : { ...(runDiff.document?.stats ?? {}) },
       finishedAt: nowIso(),
-    }, actor)
+    }, actor, { runDiff })
   }
 
   /**
@@ -873,19 +1004,8 @@ export function createRunService({
         })
         return { progress: true }
       }
-      case 'assignment.completed': {
-        const finished = completeStage(assignmentId, event.payload?.report ?? {}, actor)
-        if (finished?.finished === true) {
-          // After the transaction, never inside it: a review may create an
-          // agent and write more rows of its own.
-          try {
-            onRunFinished(finished)
-          } catch {
-            // The run is already recorded; a listener cannot undo it.
-          }
-        }
-        return finished
-      }
+      case 'assignment.completed':
+        return completeStage(assignmentId, event.payload?.report ?? {}, actor)
       case 'assignment.failed':
         return failAssignment(assignmentId, event.payload?.error ?? 'runtime failed', actor)
       case 'assignment.approval_requested':

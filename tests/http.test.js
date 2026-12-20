@@ -468,6 +468,29 @@ test('without a connection service or a token of its own the API refuses everyon
   }
 })
 
+test('a host whose service lookup answers undefined has no connection service either', async () => {
+  // A real host answers `ctx.get('connection')` with undefined when it has no
+  // such service, and the plugin hands that answer to the handler as it is.
+  // The fallback has to take it: reading `admit` off undefined threw, and
+  // every route, the health check included, answered 500.
+  const wb = makeWorkbench()
+  const api = await startApi(wb.service, { getConnection: () => undefined })
+  try {
+    const item = makeTask(wb.service)
+    const health = await apiJson(api.base, '/health', { token: null })
+    assert.equal(health.status, 200, JSON.stringify(health.body))
+    const noToken = await getWithHost(api.base, `/queries/work-item?id=${item.id}`, '127.0.0.1:3080', null)
+    assert.equal(noToken.status, 401, JSON.stringify(noToken.body))
+    assert.equal(noToken.body.error.code, 'TOKEN_REQUIRED')
+    const ok = await apiJson(api.base, `/queries/work-item?id=${item.id}`)
+    assert.equal(ok.status, 200, JSON.stringify(ok.body))
+    assert.equal(ok.body.value.workItem.id, item.id)
+  } finally {
+    await api.close()
+    wb.close()
+  }
+})
+
 test('without a connection service the fence is the loopback interface, the same-origin rule and the workbench token', async () => {
   await withApi(async ({ wb, api }) => {
     const item = makeTask(wb.service)

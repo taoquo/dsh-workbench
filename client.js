@@ -11636,6 +11636,7 @@ window.__ModuleLoader__.load({
       workspace_rescued: ['取消前的改动已保留到分支', 'Changes kept on the branch before cancel'],
       workspace_rescue_failed: ['取消前的改动未能保留', 'Changes could not be kept before cancel'],
       unattended_policy_unavailable: ['宿主不支持无人值守策略', 'Host has no unattended policy'],
+      tools_unavailable: ['本阶段没有任何工具', 'This stage has no tool'],
       lost: ['运行时已丢失', 'Lost by the runtime'],
       interrupted: ['已中断', 'Interrupted'],
       resumed: ['已恢复', 'Resumed'],

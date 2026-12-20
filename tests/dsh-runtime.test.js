@@ -485,16 +485,33 @@ test('canceling a live stage emits nothing further', async () => {
   assert.deepEqual(host.seen.cancelCauses, [{ kind: 'user' }])
 })
 
-test('with no configured tools the stage denies every inherited tool', async () => {
+test('with no configured tools the stage denies every inherited tool, and says it ran with none', async () => {
   const host = fakeHost()
-  const runtime = createDshRuntime({ getService: host.getService, enabled: true })
+  const warnings = []
+  const runtime = createDshRuntime({
+    getService: host.getService, enabled: true, warn: (message) => warnings.push(message),
+  })
+  const events = []
   runtime.startAssignment({
-    assignment: assignment(), workItem: workItem(), stage: stage(), emit: () => {},
+    assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
   })
   await tick()
   const tools = fakeToolsContext()
   host.seen.setup(tools.ctx)
   assert.deepEqual(tools.calls, [{ allow: [] }])
+
+  // A stage that could call nothing still finishes, so the stream and the log
+  // have to say why its answer came from the brief alone.
+  const entries = events
+    .filter((event) => event.type === 'assignment.activity')
+    .flatMap((event) => event.payload.entries)
+  const said = entries.find((entry) => entry.kind === 'system' && entry.payload.event === 'tools_unavailable')
+  assert.ok(said, 'the stream records that the stage had no tool')
+  assert.equal(said.payload.reason, 'no tool is configured for stages')
+  assert.ok(warnings.some((warning) => /wb-asg_test_1 runs with no tool: no tool is configured for stages/.test(warning)))
+  const completed = events.find((event) => event.type === 'assignment.completed')
+  assert.deepEqual(completed.payload.report.tools, [])
+  assert.deepEqual(completed.payload.report.deniedTools, [])
 })
 
 test('configured read-only tools are allowed, named in the prompt, and recorded', async () => {
@@ -612,6 +629,10 @@ test('the tools a stage gets are the deployment lists narrowed by capability, is
         .filter((event) => event.type === 'assignment.activity')
         .flatMap((event) => event.payload.entries)
         .find((entry) => entry.kind === 'system' && entry.payload.event === 'session_created').payload,
+      unavailable: events
+        .filter((event) => event.type === 'assignment.activity')
+        .flatMap((event) => event.payload.entries)
+        .find((entry) => entry.kind === 'system' && entry.payload.event === 'tools_unavailable')?.payload ?? null,
     }
   }
   const WRITE = ['write', 'edit', 'apply_patch', 'str_replace_editor']
@@ -664,6 +685,17 @@ test('the tools a stage gets are the deployment lists narrowed by capability, is
   const offline = await run({ isolation: { kind: 'worktree' }, network: false })
   assert.deepEqual(offline.allow, ['read', 'glob', ...WRITE, 'bash'])
   assert.deepEqual(offline.created.denied, [{ name: 'web_search', reason: 'network' }])
+  assert.equal(offline.unavailable, null, 'a stage that still has tools says nothing')
+
+  // Nothing is left at all: the stage had tools to ask for and every one was
+  // refused. The report and the stream name them, so "no tool" is answerable.
+  const nothing = await run({ isolation: { kind: 'none' }, tools: ['bash'] }, { capabilities: ['read'] })
+  assert.deepEqual(nothing.allow, [])
+  assert.deepEqual(nothing.report.tools, [])
+  assert.ok(nothing.created.denied.length > 0)
+  assert.deepEqual(nothing.report.deniedTools, nothing.created.denied)
+  assert.match(nothing.unavailable.reason, /^every candidate tool was denied \(/)
+  assert.match(nothing.unavailable.reason, /bash: (capability|isolation)/)
 
   // A host that does not expose a name is the last word.
   const host2 = fakeHost({ presets: { default: 'standard' }, toolsVisible: ['read', 'glob', 'bash', 'write'] })
@@ -884,6 +916,8 @@ for (const [label, options] of [
     assert.deepEqual(entries.map(describeEntry), [
       'system:session_created',
       'brief:true',
+      // The test runtime configures no tool, so every stage says so.
+      'system:tools_unavailable',
       'system:approval_policy',
       'system:turn_started',
       'tool:read call',
@@ -977,6 +1011,8 @@ test('an interrupt aborts the running turn and the stage delivers the next turn\
   assert.deepEqual(lines, [
     'system:session_created',
     'brief:true',
+    // The test runtime configures no tool, so every stage says so.
+    'system:tools_unavailable',
     'system:approval_policy',
     'system:turn_started',
     'system:interrupted',
@@ -1224,11 +1260,15 @@ test('a followup the host rejects after taking it is reported, and nothing escap
   }
 
   assert.deepEqual(escaped, [], 'no rejection escaped')
-  assert.equal(warnings.length, 6, 'every followup the adapter sent was guarded')
-  for (const warning of warnings) {
+  // The stage's session configures no tool and says so in the log; the
+  // followups are the warnings this test is about.
+  const guarded = warnings.filter((warning) => /could not deliver/.test(warning))
+  assert.equal(guarded.length, 6, 'every followup the adapter sent was guarded')
+  for (const warning of guarded) {
     assert.match(warning, /could not deliver/)
     assert.match(warning, /followup rejected later/)
   }
+  assert.ok(warnings.some((warning) => /wb-asg_test_1 runs with no tool/.test(warning)))
 })
 
 test('the drafter and the reviewer refuse an agent context with no tools service', async () => {
@@ -1776,6 +1816,8 @@ for (const [label, options] of [
     assert.deepEqual(entries.map(describeEntry), [
       'system:session_created',
       'brief:true',
+      // The test runtime configures no tool, so every stage says so.
+      'system:tools_unavailable',
       'system:approval_policy',
       'system:turn_started',
       'tool:read call',
@@ -1900,6 +1942,8 @@ test('an abort that never settles fails the stage: no truncated deliverable is l
   assert.deepEqual(lines, [
     'system:session_created',
     'brief:true',
+    // The test runtime configures no tool, so every stage says so.
+    'system:tools_unavailable',
     'system:approval_policy',
     'system:turn_started',
     'system:interrupted',

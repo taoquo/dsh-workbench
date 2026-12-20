@@ -19,6 +19,16 @@ const codeOf = (fn) => {
   return 'NO_ERROR'
 }
 
+/** The same, for a command that answers with a promise: its refusals reject. */
+const codeOfAsync = async (fn) => {
+  try {
+    await fn()
+  } catch (error) {
+    return error.code
+  }
+  return 'NO_ERROR'
+}
+
 test('defaults: Inbox project exists and a task lands in it', () => {
   const wb = makeWorkbench()
   try {
@@ -505,7 +515,7 @@ test('work item query filters by q across title, objective and criteria', () => 
   }
 })
 
-test('approval history keeps decided requests that pending lists hide', () => {
+test('approval history keeps decided requests that pending lists hide', async () => {
   const wb = makeWorkbench()
   try {
     const item = makeTask(wb.service)
@@ -514,7 +524,7 @@ test('approval history keeps decided requests that pending lists hide', () => {
       action: { type: 'publish', params: { channel: 'release-notes' } },
       summary: 'Publish the release notes',
     }, 'human:local')
-    wb.service.decideApproval({ id: approval.id, decision: 'rejected', note: '等待最终校对' }, 'human:local')
+    await wb.service.decideApproval({ id: approval.id, decision: 'rejected', note: '等待最终校对' }, 'human:local')
 
     assert.equal(wb.service.listApprovals('pending').length, 0)
     const history = wb.service.listApprovals('all')
@@ -589,7 +599,7 @@ test('decisions that belong to a person are refused without one, in the service 
   }
 })
 
-test('a run, a pause, a cancel and an approval answer a missing id with a validation error', () => {
+test('a run, a pause, a cancel and an approval answer a missing id with a validation error', async () => {
   const wb = makeWorkbench()
   try {
     const service = wb.service
@@ -599,12 +609,17 @@ test('a run, a pause, a cancel and an approval answer a missing id with a valida
       () => service.pauseRun({}),
       () => service.resumeRun({}),
       () => service.retryRun({}),
-      () => service.decideApproval({}),
-      () => service.executeApprovedAction({}),
       () => service.startRun({ workItemId: 'wi_1 or 1=1' }),
       () => service.cancelRun({ runId: 'run_1 or 1=1' }),
     ]) {
       assert.equal(codeOf(call), 'VALIDATION')
+    }
+    // Deciding and executing an approval are asynchronous.
+    for (const call of [
+      () => service.decideApproval({}),
+      () => service.executeApprovedAction({}),
+    ]) {
+      assert.equal(await codeOfAsync(call), 'VALIDATION')
     }
   } finally {
     wb.close()

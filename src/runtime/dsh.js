@@ -1166,6 +1166,23 @@ export function createDshRuntime({
           },
         })
 
+        // A stage with nothing to call can only answer from its brief. That is
+        // a deployment problem — no tool configured, or none the host exposes
+        // — and the stage would otherwise look like one that simply found
+        // nothing to do. Said on the stream and in the log, once per session,
+        // right after the session's own opening entries.
+        if (grantedTools.length === 0) {
+          const reason = deniedTools.length === 0
+            ? 'no tool is configured for stages'
+            : `every candidate tool was denied (${deniedTools.map((entry) => `${entry.name}: ${entry.reason}`).join(', ')})`
+          warn(`workbench: ${sessionId} runs with no tool: ${reason}`)
+          emit({
+            type: 'assignment.activity',
+            assignmentId: assignment.id,
+            payload: { entries: [systemEntry('tools_unavailable', { reason })] },
+          })
+        }
+
         // The driver must be settled before the prompt arrives: `whenIdle()`
         // resolves immediately when nothing has started yet, which is exactly
         // what a followup queued in the same tick would race against.
@@ -1235,6 +1252,7 @@ export function createDshRuntime({
           sessionId,
           model: agent.model?.current?.() ?? null,
           tools: grantedTools,
+          denied: deniedTools,
           toolCalls: toolCallsOf(agent.session),
         }
       } finally {
@@ -1414,6 +1432,9 @@ export function createDshRuntime({
             modelRouteSource: routeSource,
             runtime: 'dsh',
             tools: first.tools,
+            // Why each candidate tool was left out, beside the ones that
+            // were granted: a report that says "no tool" is answerable.
+            deniedTools: first.denied ?? [],
             toolCalls: fanoutCount === 1
               ? first.toolCalls
               : slices.flatMap((slice) => slice.toolCalls ?? []),

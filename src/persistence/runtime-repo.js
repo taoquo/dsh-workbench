@@ -419,6 +419,11 @@ export function createRuntimeRepo(db) {
       `SELECT * FROM artifact WHERE assignment_id = ? AND uri LIKE '%/deliverable.md'
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ),
+    // The last answer any stage of a run wrote.
+    deliverableForRun: db.prepare(
+      `SELECT * FROM artifact WHERE workflow_run_id = ? AND uri LIKE '%/deliverable.md'
+       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    ),
     getReportArtifact: db.prepare(
       'SELECT * FROM artifact WHERE assignment_id = ? AND mime = ? ORDER BY created_at DESC LIMIT 1',
     ),
@@ -902,6 +907,8 @@ export function createRuntimeRepo(db) {
     /** The run's final answer if a runtime wrote one (the simulator does not). */
     deliverableForAssignment: (assignmentId) =>
       mapArtifact(q.deliverableForAssignment.get(assignmentId)),
+    /** The run's last answer, whichever of its stages wrote it. */
+    deliverableForRun: (runId) => mapArtifact(q.deliverableForRun.get(runId)),
     reviewArtifact(id, { status, note, by }) {
       q.reviewArtifact.run(status, note ?? null, nowIso(), by ?? 'human:local', id)
       return mapArtifact(q.getArtifact.get(id))
