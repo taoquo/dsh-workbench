@@ -43,16 +43,24 @@ function fakeWorkspaces(overrides = {}) {
       mkdirSync(path, { recursive: true })
       return {
         path,
-        branch: manager.branchFor(input.runId),
+        branch: input.detach === true ? null : manager.branchFor(input.runId),
         baseCommit: 'b'.repeat(40),
         reused,
-        setup: reused && input.setupAgain !== true ? null : manager.setupResult,
+        // A snapshot is on no branch and has no script run in it.
+        setup: input.detach === true || (reused && input.setupAgain !== true) ? null : manager.setupResult,
       }
     },
     async commit(input) {
       calls.push({ method: 'commit', input })
       if (typeof manager.onCommit === 'function') return manager.onCommit(input)
       return { sha: 'c'.repeat(40), reason: null }
+    },
+    // What a carry answers with. The real manager puts the uncommitted changes
+    // of a sent-back run's worktree into the next run's worktree.
+    carryResult: { carried: true, files: 2, reason: null, detail: null },
+    async carry(input) {
+      calls.push({ method: 'carry', input })
+      return manager.carryResult
     },
     async cleanup(input) {
       calls.push({ method: 'cleanup', input: { ...input, onOutput: undefined } })
@@ -801,6 +809,49 @@ test('a rework run starts from the newest committed run, not from a run that was
       const bases = workspaces.calls.filter((call) => call.method === 'baseFor').map((call) => call.input)
       assert.deepEqual(bases.map((input) => input.previousBranch), [null, `workbench/${run1}`, `workbench/${run1}`])
       assert.equal(service.getRun(run3).workspace.status, 'ready')
+
+      // What run 2 left is asked for, and only that: run 2 was not sent back.
+      const carries = workspaces.calls.filter((call) => call.method === 'carry')
+      assert.deepEqual(carries.map((call) => [call.input.from, call.input.to]), [[join(workspaces.root, run2), join(workspaces.root, run3)]])
+      assert.equal(carries[0].input.fromBase, 'b'.repeat(40))
+      const carried = service.listEvents(item.id).find((event) => event.type === 'run.workspace_carried')
+      assert.equal(carried.payload.runId, run3)
+      assert.equal(carried.payload.fromRunId, run2)
+      assert.equal(carried.payload.carried, true)
+      assert.equal(carried.payload.files, 2)
+    }, { service: { workspaces } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a carry that does not fit leaves the new worktree on its base, and the run says so', async () => {
+  const workspaces = fakeWorkspaces()
+  workspaces.carryResult = { carried: false, files: 3, reason: 'conflict', detail: 'a.txt: patch does not apply' }
+  try {
+    await withWorkbench(async (ctx) => {
+      const { service, drainAsync, dir } = ctx
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const item = queued(service)
+
+      const run1 = await finishedRun(ctx, item)
+      service.requestChanges({ id: item.id, expectedRevision: revisionOf(service, item.id), note: 'again' }, 'human:local')
+      const run2 = service.startRun({ workItemId: item.id }, 'human:local').run
+      await drainAsync()
+      assert.equal(service.getRun(run2.id).workspace.status, 'ready')
+
+      const carried = service.listEvents(item.id).find((event) => event.type === 'run.workspace_carried')
+      assert.equal(carried.payload.runId, run2.id)
+      assert.equal(carried.payload.fromRunId, run1)
+      assert.equal(carried.payload.carried, false)
+      assert.equal(carried.payload.files, 3)
+      assert.equal(carried.payload.reason, 'conflict')
+      assert.equal(carried.payload.detail, 'a.txt: patch does not apply')
+      const failed = service.listActivity({ runId: run2.id }).entries
+        .find((entry) => entry.kind === 'system' && entry.payload.event === 'workspace_carry_failed')
+      assert.equal(failed.payload.fromRunId, run1)
+      assert.equal(failed.payload.reason, 'conflict')
     }, { service: { workspaces } })
   } finally {
     workspaces.dispose()
@@ -1081,7 +1132,7 @@ test('a workspace with no policy that is not a repository still runs read-only, 
   }
 })
 
-test('a document task drafts in a worktree of its own; research and analysis stay read-only', async () => {
+test('a document task drafts in a worktree of its own; research and analysis read a snapshot', async () => {
   const workspaces = fakeWorkspaces()
   const dir = tempDir('dsh-workbench-')
   try {
@@ -1110,9 +1161,82 @@ test('a document task drafts in a worktree of its own; research and analysis sta
         const item = queued(service, { title: `A ${type} task`, type })
         drain()
         const run = service.getRun(service.listRunsForItem(item.id)[0].id)
-        assert.deepEqual(run.run.isolation, { kind: 'none' }, `${type} stays read-only`)
-        assert.equal(run.workspace, null)
+        assert.deepEqual(run.run.isolation, { kind: 'snapshot' }, `${type} reads a snapshot, not the checkout`)
+        assert.equal(run.workspace.status, 'creating')
+        assert.equal(run.workspace.branch, '', 'a snapshot is on no branch')
+        assert.equal(run.stages.length, 0, 'no stage reads the checkout while the snapshot is taken')
       }
+    }, { dir, service: { workspaces, workspaceRoot: dir } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a read-only run reads a snapshot of the repository, and the snapshot goes when the run is over', async () => {
+  const workspaces = fakeWorkspaces()
+  const dir = tempDir('dsh-workbench-')
+  try {
+    await withWorkbench(async ({ service, drain, drainAsync }) => {
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      const item = queued(service, { title: 'Survey the options', type: 'research' })
+      drain()
+      const runId = service.listRunsForItem(item.id)[0].id
+      assert.deepEqual(service.getRun(runId).run.isolation, { kind: 'snapshot' })
+
+      // The stages of the local runtime finish on their own clock; drive the
+      // outbox until the run is over.
+      for (let round = 0; round < 50 && service.getRun(runId).run.status !== 'completed'; round += 1) {
+        drain()
+        await drainAsync()
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      const prepared = workspaces.calls.find((call) => call.method === 'prepare')
+      assert.equal(prepared.input.detach, true)
+      assert.equal(prepared.input.setup, undefined, 'no setup script runs in a snapshot')
+      const base = workspaces.calls.find((call) => call.method === 'baseFor')
+      assert.equal(base.input.previousBranch, null, 'no earlier run is a base for a snapshot')
+
+      // The run is over, and so is the snapshot: removed, with nothing
+      // committed and no branch left to merge.
+      const detail = service.getRun(runId)
+      assert.equal(detail.run.status, 'completed')
+      assert.equal(detail.workspace.status, 'removed')
+      const cleanup = workspaces.calls.find((call) => call.method === 'cleanup')
+      assert.equal(cleanup.input.cleanupScript, undefined)
+      assert.equal(workspaces.calls.some((call) => call.method === 'commit'), false)
+      assert.equal(service.listEvents(item.id).some((event) => event.type === 'run.workspace_cleanup_requested'
+        && event.payload.reason === 'run_finished'), true)
+      assert.equal(service.listActivity({ runId }).entries.some((entry) => entry.kind === 'system'
+        && entry.payload.event === 'snapshot_ready'), true)
+    }, { dir, service: { workspaces, workspaceRoot: dir } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a read-only run whose snapshot cannot be taken reads the checkout as before, and says why', async () => {
+  const workspaces = fakeWorkspaces()
+  workspaces.onPrepare = () => { throw new Error('worktree add failed') }
+  const dir = tempDir('dsh-workbench-')
+  try {
+    await withWorkbench(async ({ service, drain, drainAsync }) => {
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      const item = queued(service, { title: 'Survey the options', type: 'research' })
+      drain()
+      const runId = service.listRunsForItem(item.id)[0].id
+      for (let round = 0; round < 50 && service.getRun(runId).run.status !== 'completed'; round += 1) {
+        drain()
+        await drainAsync()
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      const detail = service.getRun(runId)
+      assert.equal(detail.run.status, 'completed', 'a read-only run does not stop for a snapshot')
+      assert.equal(detail.run.isolation.kind, 'none')
+      assert.equal(detail.run.isolation.reason, 'snapshot_unavailable')
+      assert.equal(detail.run.isolation.detail, 'worktree add failed')
+      assert.equal(detail.workspace.status, 'failed')
+      assert.equal(service.listEvents(item.id).some((event) => event.type === 'run.workspace_failed'
+        && event.payload.reason === 'snapshot_unavailable'), true)
     }, { dir, service: { workspaces, workspaceRoot: dir } })
   } finally {
     workspaces.dispose()

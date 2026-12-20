@@ -115,6 +115,9 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
       // about new tasks.
       const [policyDefault, setPolicyDefault] = React.useState(storedPolicy.defaultAutonomy ?? 'assisted')
       const [policyCeiling, setPolicyCeiling] = React.useState(storedPolicy.maxAutonomy ?? '')
+      // How many tool calls one stage may spend. Empty means the built-in
+      // default; a project may lower it, never raise it.
+      const [policyMaxToolCalls, setPolicyMaxToolCalls] = React.useState(storedPolicy.budget?.maxToolCalls ?? '')
       const [policyBusy, setPolicyBusy] = React.useState(false)
       const [policyNotice, setPolicyNotice] = React.useState(null)
       // The workspace root is a stored setting, changed here by a person and
@@ -140,6 +143,7 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
         setPolicyCeiling(policy.maxAutonomy ?? '')
+        setPolicyMaxToolCalls(policy.budget?.maxToolCalls ?? '')
       }, [settings.workspace?.updatedAt])
 
       // Keep the last successful backup visible until the next one; after a
@@ -920,6 +924,21 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
                 }, t(AUTONOMY_LABELS[autonomy]))),
               ]),
             ]),
+            h('label', { key: 'budget', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyMaxToolCalls')),
+              h('input', {
+                key: 'input',
+                type: 'number',
+                min: 1,
+                max: 1000,
+                step: 1,
+                className: 'wb-input',
+                'data-testid': 'policy-max-tool-calls',
+                value: policyMaxToolCalls,
+                onChange: (event) => setPolicyMaxToolCalls(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('policyMaxToolCallsHint')),
+            ]),
           ]),
           h('p', { key: 'autonomy-hint', className: 'wb-muted wb-small' }, t('policyDefaultHint')),
           h('div', { key: 'actions', className: 'wb-inline' }, [
@@ -943,6 +962,7 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
                       network: policyNetwork,
                       defaultAutonomy: policyDefault,
                       maxAutonomy: policyCeiling === '' ? null : policyCeiling,
+                      budget: policyMaxToolCalls === '' ? null : { maxToolCalls: Number(policyMaxToolCalls) },
                       scripts: {
                         setup: setupScript.trim() === '' ? null : setupScript.trim(),
                         cleanup: cleanupScript.trim() === '' ? null : cleanupScript.trim(),

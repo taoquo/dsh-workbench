@@ -90,8 +90,33 @@ function probeServices(ctx) {
   return { supported: typeof ctx.get === 'function', resolved, candidates, api }
 }
 
+/**
+ * One warning line: the plugin's name in front, once, whatever the caller
+ * already put there. A module that can run without the plugin says
+ * `workbench: …` itself; the ones the plugin drives say only what went wrong.
+ */
+export function warningLine(message) {
+  const text = typeof message === 'string' ? message : String(message)
+  return text.startsWith('workbench: ') ? text : `workbench: ${text}`
+}
+
 export function apply(ctx, config = {}) {
-  const warn = (message) => ctx.logger?.warn?.(`workbench: ${message}`)
+  // The host's logger is `ctx.logger.warn(message)` — the shape every host
+  // plugin uses, and the one this plugin has always called. Measured on a real
+  // host (0.2.2-rc.3, `--profile web`): the lines arrive there, and nothing
+  // shows them. The logger keeps its last lines in memory for a start that
+  // fails, and that profile registers no sink that prints or files them. A
+  // warning nobody can see is no warning, so a warning also goes to the host
+  // process's own error stream, where whoever started the host reads it.
+  const warn = (message) => {
+    const line = warningLine(message)
+    ctx.logger?.warn?.(line)
+    try {
+      process.stderr.write(`${line}\n`)
+    } catch {
+      // A stream that is closed or full must not stop the workbench.
+    }
+  }
   const cfg = resolveConfig(config)
   // Every value that could not be used as configured, said once each.
   for (const message of cfg.warnings) warn(`config: ${message}`)
@@ -207,18 +232,25 @@ export function apply(ctx, config = {}) {
   if (restore?.applied === true) {
     ctx.logger?.info?.(`workbench: restored the store from ${restore.from}`)
     if (restore.files === null) {
-      ctx.logger?.warn?.(
-        'workbench: that backup carries no deliverable files (it was taken before backups included them); '
+      warn(
+        'that backup carries no deliverable files (it was taken before backups included them); '
         + 'its tasks are back, their files are not',
       )
     } else if (restore.files?.failed !== undefined) {
-      ctx.logger?.warn?.(`workbench: the deliverable files of that backup were not all put back: ${restore.files.failed}`)
+      warn(`the deliverable files of that backup were not all put back: ${restore.files.failed}`)
     } else if (restore.files !== undefined) {
       const { artifacts, attachments } = restore.files
       ctx.logger?.info?.(`workbench: put back ${artifacts} deliverable file(s) and ${attachments} attachment cop${attachments === 1 ? 'y' : 'ies'}`)
     }
   } else if (restore?.failed !== undefined) {
-    ctx.logger?.warn?.(`workbench: the staged restore did not happen: ${restore.failed}`)
+    warn(`the staged restore did not happen: ${restore.failed}`)
+  } else if (restore?.deferred === true) {
+    // The marker is still there, and the person was told a restart is needed:
+    // say why this start did not carry it out, or the wait looks like a miss.
+    warn(
+      `the staged restore from ${restore.from ?? 'the staged backup'} waits for the next start `
+      + `(${restore.reason}); the store is opened as it stands`,
+    )
   }
 
   // Filled in when the matching service is available; the HTTP handler reads
@@ -227,14 +259,14 @@ export function apply(ctx, config = {}) {
 
   const optional = (services, attach, label) => {
     if (typeof ctx.inject !== 'function') {
-      ctx.logger?.warn?.(`workbench: ctx.inject unavailable, skipping ${label}`)
+      warn(`ctx.inject unavailable, skipping ${label}`)
       return
     }
     ctx.inject(services, (scoped) => {
       try {
         attach(scoped)
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: ${label} registration failed: ${error.message}`)
+        warn(`${label} registration failed: ${error.message}`)
       }
     })
   }
@@ -253,8 +285,8 @@ export function apply(ctx, config = {}) {
         // Said when the fallback is first used, not at boot: a connection
         // service that registers after this plugin applies is not a fallback.
         onFallback: () => {
-          ctx.logger?.warn?.(
-            'workbench: this host exposes no connection service, so the API asks for a token of its own; '
+          warn(
+            'this host exposes no connection service, so the API asks for a token of its own; '
             + `paste ${liveSlot().token} into the panel when it asks (set apiToken in the config to pin it)`,
           )
         },
@@ -267,8 +299,10 @@ export function apply(ctx, config = {}) {
     const info = registerSkills(scoped, {
       skillsDir: cfg.skillsDir,
       // The injected scope carries the host's services, not necessarily its
-      // logger; what the provider has to say belongs in this plugin's log.
-      logger: ctx.logger,
+      // logger; what the provider has to say belongs in this plugin's log,
+      // where it is seen like every other warning. The provider names itself
+      // in front of each line; this log is the workbench's own.
+      logger: { warn: (message) => warn(String(message).replace(/^dsh-workbench:\s*/, '')) },
       // Read at listing time, so a setting a person changes applies to the
       // next listing without a restart. A store that could not be opened has
       // no settings to honour: saying so keeps every skill out of the host's
@@ -285,7 +319,7 @@ export function apply(ctx, config = {}) {
         const list = await scoped.skills.list()
         return new Set(list.filter((skill) => skill.provider === info.provider).map((skill) => skill.name))
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: the host skill list could not be read: ${reasonOf(error)}`)
+        warn(`the host skill list could not be read: ${reasonOf(error)}`)
         return null
       }
     }
@@ -313,8 +347,8 @@ export function apply(ctx, config = {}) {
   }, 'skill provider')
 
   if (service === null) {
-    ctx.logger?.warn?.(
-      `workbench: the store at ${cfg.dbPath} could not be opened (${health().result}); every route `
+    warn(
+      `the store at ${cfg.dbPath} could not be opened (${health().result}); every route `
       + 'answers 503 until it is restored or repaired and the host is restarted',
     )
     const slot = liveSlot()
@@ -365,7 +399,7 @@ export function apply(ctx, config = {}) {
           ctx.logger?.info?.(`workbench: backed up the store to ${backup.backup.name}`)
         }
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: the scheduled backup failed: ${error.message}`)
+        warn(`the scheduled backup failed: ${error.message}`)
       }
       // Boot recovery runs before the first dispatch: anything the previous
       // process was holding is lost, and gets a fresh attempt from its last
@@ -375,13 +409,13 @@ export function apply(ctx, config = {}) {
         if (recovered.recovered.length > 0) {
           ctx.logger?.info?.(`workbench: recovered ${recovered.recovered.length} lost assignment(s)`)
         } else if (recovered.reason === 'runtime_unavailable') {
-          ctx.logger?.warn?.(
-            `workbench: boot recovery skipped: the configured runtime "${recovered.runtime}" is unavailable `
+          warn(
+            `boot recovery skipped: the configured runtime "${recovered.runtime}" is unavailable `
             + `(${recovered.detail}); live assignments are left as they are`,
           )
         }
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: boot recovery failed: ${error.message}`)
+        warn(`boot recovery failed: ${error.message}`)
       }
       // Closed tasks keep nothing: the streams of archived and canceled tasks are
       // dropped here, so the store does not grow with evidence nobody will read.
@@ -391,7 +425,7 @@ export function apply(ctx, config = {}) {
           ctx.logger?.info?.(`workbench: pruned ${pruned.deleted} activity entr${pruned.deleted === 1 ? 'y' : 'ies'} of closed tasks`)
         }
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: activity prune failed: ${error.message}`)
+        warn(`activity prune failed: ${error.message}`)
       }
       // The same goes for the files a person handed to those tasks: the record of
       // what was attached stays, the copies a stage could have read are deleted.
@@ -401,7 +435,7 @@ export function apply(ctx, config = {}) {
           ctx.logger?.info?.(`workbench: removed the attachment copies of ${swept.removed.length} closed task(s)`)
         }
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: attachment sweep failed: ${error.message}`)
+        warn(`attachment sweep failed: ${error.message}`)
       }
       // The workspace rows and the disk are reconciled once at boot: a preparation
       // the previous process never finished is queued again, a closed task's
@@ -416,7 +450,7 @@ export function apply(ctx, config = {}) {
           ctx.logger?.info?.(`workbench: workspace sweep queued ${queued} step(s), found ${orphans} stray worktree(s)`)
         }
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: workspace sweep failed: ${error.message}`)
+        warn(`workspace sweep failed: ${error.message}`)
       }
       // A message the previous process was working on when it stopped still
       // carries that process's lease until it runs out. Releasing the expired ones
@@ -427,7 +461,7 @@ export function apply(ctx, config = {}) {
           ctx.logger?.info?.(`workbench: released ${released} expired outbox lease(s)`)
         }
       } catch (error) {
-        ctx.logger?.warn?.(`workbench: outbox lease reclaim failed: ${error.message}`)
+        warn(`outbox lease reclaim failed: ${error.message}`)
       }
     } finally {
       activating = false
@@ -438,18 +472,18 @@ export function apply(ctx, config = {}) {
   const ownership = service.startOwnership({
     onHeld: () => {
       ctx.logger?.info?.('workbench: this process now owns the store; recovering and dispatching')
-      activate().catch((error) => ctx.logger?.warn?.(`workbench: taking over the store failed: ${error.message}`))
+      activate().catch((error) => warn(`taking over the store failed: ${error.message}`))
     },
     onLost: (why) => {
       service.stopDispatcher()
-      ctx.logger?.warn?.(`workbench: ${why}; this instance is read-only`)
+      warn(`${why}; this instance is read-only`)
     },
   })
   if (ownership.mode === 'active') {
-    activate().catch((error) => ctx.logger?.warn?.(`workbench: activation failed: ${error.message}`))
+    activate().catch((error) => warn(`activation failed: ${error.message}`))
   } else {
-    ctx.logger?.warn?.(
-      'workbench: another process owns this store; this instance is read-only (no recovery, no triggers, '
+    warn(
+      'another process owns this store; this instance is read-only (no recovery, no triggers, '
       + 'no dispatch) until that process releases it',
     )
   }
@@ -469,7 +503,7 @@ export function apply(ctx, config = {}) {
     // step, releasing the workspace manager — is asynchronous, and is not
     // allowed to keep the host waiting on a git command.
     service.shutdown().catch((error) => {
-      ctx.logger?.warn?.(`workbench: shutdown failed: ${error.message}`)
+      warn(`shutdown failed: ${error.message}`)
     })
     // The database is deliberately left open. Disposal is not the same thing
     // as the process ending: the host keeps this plugin's prefix handler and

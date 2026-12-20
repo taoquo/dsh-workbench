@@ -4,7 +4,10 @@ import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { OWNER_COOKIE, apiJson, dropTempDir, stubConnection, tempDir } from './helpers.js'
+import { OWNER_COOKIE, apiJson, collectStderr, dropTempDir, stubConnection, tempDir } from './helpers.js'
+
+// The plugin writes its warnings to the error stream; this file collects them.
+collectStderr()
 
 // The plugin as the host loads it. Everything the host does with a plugin —
 // reaching its services through `ctx.inject`, reading the optional ones through

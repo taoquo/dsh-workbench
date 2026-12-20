@@ -2,16 +2,18 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { conflict, notFound } from '../domain/errors.js'
+import { conflict, notFound, validation } from '../domain/errors.js'
 import { canTransition } from '../domain/state-machine.js'
 import { nowIso } from '../domain/ids.js'
 import { stageById, routeWorkItem } from '../domain/workflow.js'
+import { parseVerdict } from '../domain/verdict.js'
 import { assertWorkspaceTransition } from './workspace-state.js'
 import {
-  appendActivity, errorEntry, humanEntry, progressEntry, scriptEntry, systemEntry,
+  appendActivity, diffEntry, errorEntry, humanEntry, progressEntry, scriptEntry, systemEntry,
 } from './activity.js'
 import { loadAttachments } from './attachments.js'
 import { inside } from './paths.js'
+import { DEFAULT_MAX_TOOL_CALLS } from './policy.js'
 
 /**
  * Workflow runs, assignments and the runtime event handler.
@@ -55,6 +57,17 @@ function needsWorkspace(manifest) {
   })
 }
 
+/**
+ * The tool calls a stage's report accounts for. One stage reports
+ * `{ total, names }`; a fan-out reports one such entry per slice, and its
+ * slices share the stage's one grant, so the budget is what they add up to.
+ */
+function toolCallsIn(report) {
+  const calls = report?.toolCalls
+  if (!Array.isArray(calls)) return Number(calls?.total ?? 0)
+  return calls.reduce((total, slice) => total + Number(slice?.total ?? 0), 0)
+}
+
 export function expandHome(entry) {
   return typeof entry === 'string' && entry.startsWith('~') ? `${homedir()}${entry.slice(1)}` : entry
 }
@@ -78,10 +91,29 @@ export function createRunService({
   onWorkspaceScopeBlocked = () => null,
   /** Creates and removes worktrees. Null means this deployment cannot isolate a writable run. */
   workspaces = null,
+  /** Where this module reports what it could not do; the store and the stream stay the record. */
+  warn = () => {},
   /** The workspace policy: `writeRoots`, and the `scripts` a worktree runs around its stages. */
   workspacePolicy = () => ({}),
 }) {
   const definitionFor = (id) => definitions.find((definition) => definition.id === id) ?? null
+
+  /**
+   * The definition a run started with. The loaded ones are the files this
+   * process found; a run whose workflow was removed from disk since still has
+   * its manifest in the store, and a stage must not be refused for a reason
+   * that has nothing to do with the stage. Null means nobody has it any more.
+   */
+  function definitionForRun(run) {
+    const loaded = definitionFor(run.definitionId)
+    if (loaded !== null) return loaded
+    const stored = ro.getDefinition?.(run.definitionId) ?? null
+    if (stored === null || !Array.isArray(stored.manifest?.stages)) return null
+    return { id: stored.id, version: stored.version, manifest: stored.manifest, hash: stored.contentHash ?? null }
+  }
+
+  /** Why a run whose workflow nobody has any more stops where it is. */
+  const definitionGone = (run) => `workflow definition ${run.definitionId} is no longer available`
 
   /**
    * The configured adapter, or a refusal. Nothing is started on a substitute:
@@ -140,6 +172,20 @@ export function createRunService({
   }
 
   /**
+   * Can a read-only run read the repository as it is at one commit? A
+   * snapshot needs a repository and nothing else: nothing is ever written to
+   * it, so no write policy is asked for. Anything else, and the run reads the
+   * checkout as it always did.
+   */
+  function snapshotPrecheck(item) {
+    if (workspaces === null) return { ok: false, reason: 'unavailable' }
+    const context = executionContext(item)
+    const root = typeof context?.cwd === 'string' && context.cwd !== '' ? context.cwd : null
+    if (root === null || !existsSync(join(root, '.git'))) return { ok: false, reason: 'not_a_repo' }
+    return { ok: true, repoRoot: root }
+  }
+
+  /**
    * The one way a run workspace changes status. The row is read again inside
    * the call, so the transition is checked against what is true now — not
    * against a row read before git ran — and an illegal one is a conflict the
@@ -179,7 +225,7 @@ export function createRunService({
    */
   function continueWithoutStages({ run, definition, item, actor, eventId }) {
     const workspace = ro.getRunWorkspace(run.id)
-    if (workspace !== null && run.isolation?.kind === 'worktree') {
+    if (workspace !== null && (run.isolation?.kind === 'worktree' || run.isolation?.kind === 'snapshot')) {
       // A preparation that failed is tried from the top again; the worktree it
       // already made is reused.
       if (workspace.status === 'failed') {
@@ -195,7 +241,7 @@ export function createRunService({
   /**
    * The grant budget for one stage's next attempt. The grant snapshot is the
    * authority; a missing one falls back to the same defaults the governance
-   * module writes (3 attempts, 50 tool calls).
+   * module writes (3 attempts, the default tool-call ceiling).
    */
   function budgetForAttempt(runId, stageId) {
     const prior = ro.listAssignmentsForRun(runId)
@@ -204,7 +250,7 @@ export function createRunService({
     const latest = prior.at(-1) ?? null
     const grant = latest === null ? null : (ro.listGrantsForAssignment?.(latest.id)?.[0] ?? null)
     const maxAttempts = Number.isInteger(grant?.budget?.maxAttempts) ? grant.budget.maxAttempts : 3
-    const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : 50
+    const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : DEFAULT_MAX_TOOL_CALLS
     const maxPrior = prior.reduce((highest, assignment) => Math.max(highest, Number(assignment.attempt) || 0), 0)
     return { maxAttempts, maxToolCalls, prior, nextAttempt: maxPrior + 1 }
   }
@@ -287,6 +333,13 @@ export function createRunService({
         ro.promotePrimary(run.workItemId, deliverable.id)
       } else if (lastAssignment?.report?.runtime === 'local' && reportArtifact !== null) {
         ro.promotePrimary(run.workItemId, reportArtifact.id)
+      } else if (lastAssignment?.report?.runtime === 'approval') {
+        // An approval gate runs no agent, so it writes no answer of its own,
+        // and a run that changed no file has no diff to decide on. What is
+        // left is the last answer its stages did write; without it the task
+        // would sit in review with nothing to accept.
+        const earlier = ro.deliverableForRun(run.id)
+        if (earlier !== null) ro.promotePrimary(run.workItemId, earlier.id)
       }
     }
     const completed = ro.updateRun({
@@ -317,6 +370,17 @@ export function createRunService({
       })
     }
 
+    // A snapshot has nothing a person comes back for: what the stages read is
+    // on the record as the commit it was taken at. It goes when the run is
+    // over.
+    if (run.isolation?.kind === 'snapshot') {
+      const workspace = ro.getRunWorkspace(run.id)
+      const requested = append(run.workItemId, 'run.workspace_cleanup_requested', {
+        runId: run.id, path: workspace?.path ?? null, reason: 'run_finished',
+      }, actor)
+      queueWorkspace('workspace.cleanup', run.id, run.workItemId, requested.id)
+    }
+
     const verifications = []
     for (const criterion of current.acceptanceCriteria) {
       const { verification } = governance.recordVerificationRun({
@@ -332,7 +396,107 @@ export function createRunService({
     return { run: completed, item: current, verifications, artifact: reportArtifact }
   }
 
-  function completeStage(assignmentId, report, actor = 'runtime:local') {
+  /**
+   * The run's change set as the two artifacts a review reads: the document it
+   * decides on and the patch behind it. Same names, same order and the same
+   * stream entry as the ones a runtime's last stage emits.
+   */
+  function recordRunDiff(assignment, run, runDiff, bodies, actor) {
+    const stats = runDiff.document?.stats ?? { files: 0, additions: 0, deletions: 0 }
+    const files = [
+      { uri: `workbench://run/${run.id}/diff.json`, mime: 'application/json', body: bodies.json, stored: bodies.stored.json },
+      { uri: `workbench://run/${run.id}/diff.patch`, mime: 'text/x-diff', body: bodies.patch, stored: bodies.stored.patch },
+    ]
+    for (const file of files) {
+      const body = String(file.body ?? '')
+      const artifact = ro.createArtifact({
+        workItemId: assignment.workItemId,
+        workflowRunId: run.id,
+        assignmentId: assignment.id,
+        uri: file.uri,
+        hash: file.stored?.hash ?? createHash('sha256').update(body).digest('hex'),
+        mime: file.mime,
+        size: file.stored?.size ?? Buffer.byteLength(body),
+        contentPath: file.stored?.contentPath ?? null,
+      })
+      append(assignment.workItemId, 'artifact.created', {
+        artifactId: artifact.id, assignmentId: assignment.id, uri: artifact.uri, mime: artifact.mime, size: artifact.size,
+      }, actor)
+    }
+    recordActivity(assignment, [diffEntry({
+      ...stats, base: runDiff.document?.base ?? null, branch: runDiff.document?.branch ?? null,
+    })])
+  }
+
+  /**
+   * What a stage's end means for its run: the next stage starts, or the run
+   * is finished. The listener that follows a finished run is called here, so
+   * that every way a run can end — a stage's own turn, an approved action —
+   * releases what waits on it.
+   *
+   * `options.runDiff` is the change set of a run whose last stage was an
+   * approval gate. No agent turn ended there, so the application reads it
+   * and passes it in; the files go to disk before the rows, as they do for
+   * an artifact a runtime emits.
+   */
+  function completeStage(assignmentId, report, actor = 'runtime:local', options = {}) {
+    const runDiff = options.runDiff ?? null
+    let bodies = null
+    if (runDiff !== null) {
+      const json = JSON.stringify(runDiff.document)
+      const patch = String(runDiff.patch ?? '')
+      bodies = {
+        json,
+        patch,
+        stored: { json: artifactStore?.write(json), patch: artifactStore?.write(patch) },
+      }
+    }
+    const finished = transaction(db, () => completeStageWithin(assignmentId, report, actor, runDiff, bodies))
+    if (finished?.finished === true) {
+      // After the transaction, never inside it: a review may create an
+      // agent and write more rows of its own.
+      try {
+        onRunFinished(finished)
+      } catch {
+        // The run is already recorded; a listener cannot undo it.
+      }
+    }
+    return finished
+  }
+
+  /**
+   * A gate stage said the work does not pass. Its answer stands as the
+   * stage's record, but nothing after the gate starts: the run is blocked
+   * with the verdict, the task is blocked with it, and a retry re-runs the
+   * gate stage on the same work.
+   */
+  function stopAtGate({ run, assignment, stageRun, verdict, artifact, actor }) {
+    const stageId = assignment.stageId
+    const reason = verdict.reason ?? 'no reason given'
+    const waitingReason = `stage ${stageId} did not pass its gate: ${reason}`
+    ro.updateStageRun({
+      ...stageRun,
+      status: 'blocked',
+      endedAt: nowIso(),
+      checkpoint: { artifactId: artifact.id, hash: artifact.hash, verdict: 'fail', reason },
+    })
+    const blocked = ro.updateRun({ ...run, status: 'blocked', waitingReason })
+    recordActivity(assignment, [systemEntry('gate_failed', { reason })])
+    append(assignment.workItemId, 'run.gate_blocked', {
+      runId: run.id, assignmentId: assignment.id, stageId, reason, line: verdict.line,
+    }, actor)
+    const item = loadItem(assignment.workItemId)
+    if (item.status === 'in_progress' || item.status === 'awaiting_input') {
+      applyTransition(item, 'blocked', {
+        waitingReason,
+        reason: `run ${run.id} stopped at gate ${stageId}`,
+        actor,
+      })
+    }
+    return { blocked: true, run: blocked, stage: stageId, verdict, artifact }
+  }
+
+  function completeStageWithin(assignmentId, report, actor, runDiff, bodies) {
     return transaction(db, () => {
       const assignment = ro.getAssignment(assignmentId)
       if (assignment === null) notFound('assignment', assignmentId)
@@ -345,14 +509,19 @@ export function createRunService({
         ro.updateAssignment({ ...assignment, status: 'canceled', endedAt: nowIso() })
         return { skipped: true, reason: `run is ${run.status}` }
       }
-      const definition = definitionFor(run.definitionId)
-      if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
+      const definition = definitionForRun(run)
+      if (definition === null) {
+        // The stage finished, but nothing can say what comes next. The run is
+        // blocked with that reason instead of staying `running` on a workflow
+        // nobody has.
+        return failAssignment(assignmentId, definitionGone(run), actor)
+      }
       const stageRuns = ro.listStageRuns(run.id)
       const stageRun = stageRuns.find((stage) => stage.stageId === assignment.stageId)
       if (stageRun === undefined) conflict('assignment has no stage run', { assignmentId })
       const grant = ro.listGrantsForAssignment?.(assignment.id)?.[0] ?? null
       const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : null
-      const usedToolCalls = Number(report?.toolCalls?.total ?? 0)
+      const usedToolCalls = toolCallsIn(report)
       if (maxToolCalls !== null && usedToolCalls > maxToolCalls) {
         // Defense in depth: a runtime that could not stop mid-turn still may
         // not complete a stage over its grant budget.
@@ -390,6 +559,27 @@ export function createRunService({
         stageId: assignment.stageId,
         artifactId: artifact.id,
       }, actor)
+
+      // A diff a stage's own turn already delivered is the one a review
+      // reads; this only fills the gap an approval gate left.
+      if (runDiff !== null && ro.getRunArtifact(run.id, 'diff.json') === null) {
+        recordRunDiff(assignment, run, runDiff, bodies, actor)
+      }
+
+      // A stage the workflow marks as a gate decides whether the stages after
+      // it run. The verdict is read from the answer the stage wrote; a stage
+      // that wrote none has made no decision, and the run goes on as it did
+      // before with that recorded.
+      if (stageById(definition.manifest, assignment.stageId)?.gate === true) {
+        const verdict = parseVerdict(report?.content)
+        if (verdict === null) {
+          recordActivity(assignment, [systemEntry('gate_verdict_missing')])
+        } else if (verdict.passed) {
+          recordActivity(assignment, [systemEntry('gate_passed')])
+        } else {
+          return stopAtGate({ run, assignment, stageRun, verdict, artifact, actor })
+        }
+      }
 
       const item = loadItem(assignment.workItemId)
       const nextIndex = stageRun.stageIndex + 1
@@ -441,8 +631,9 @@ export function createRunService({
       // A stage may only pause for what its workflow says it pauses for. An
       // action nobody declared is not a protected action of this stage, so no
       // approval is requested and the stage is told why.
-      const definition = definitionFor(run.definitionId)
-      const stage = definition === null ? null : stageById(definition.manifest, assignment.stageId)
+      const definition = definitionForRun(run)
+      if (definition === null) return failAssignment(assignmentId, definitionGone(run), actor)
+      const stage = stageById(definition.manifest, assignment.stageId)
       const declared = Array.isArray(stage?.protectedActions) ? stage.protectedActions : []
       if (!declared.includes(action?.type)) {
         const message = `approval refused: stage ${assignment.stageId} does not declare the protected action ${action?.type ?? 'unknown'}`
@@ -490,16 +681,68 @@ export function createRunService({
     })
   }
 
-  /** Called after an approval is executed; the paused stage finishes. */
-  function resumeAfterApproval(approval, actor = 'system:governance') {
-    // The paused assignment is deliberately not "live" (it is waiting on a
-    // human), so it is found by its checkpoint rather than by status.
-    const candidates = approval.workItemId === null
-      ? []
-      : ro.listAssignmentsForItem(approval.workItemId, 20)
-    const assignment = candidates
+  /**
+   * The paused assignment this approval belongs to. It is deliberately not
+   * "live" (it is waiting on a human), so it is found by its checkpoint
+   * rather than by status.
+   */
+  function assignmentWaitingOn(approval) {
+    if (approval.workItemId === null) return undefined
+    return ro.listAssignmentsForItem(approval.workItemId, 20)
       .find((candidate) => candidate.checkpoint?.pendingApprovalId === approval.id
         && !TERMINAL_ASSIGNMENT.includes(candidate.status))
+  }
+
+  /** Is this the stage its run ends with? */
+  function endsRun(run, assignment) {
+    const definition = run === null ? null : definitionForRun(run)
+    const stages = definition?.manifest?.stages ?? []
+    return stages.length > 0 && stages.at(-1).id === assignment.stageId
+  }
+
+  /**
+   * What the run's worktree holds, for a run that ends with an approval gate.
+   * No agent ran that stage, so no stage turn ended where the runtime would
+   * have taken the diff — and without one the run has no primary deliverable
+   * to accept, and nothing to commit or merge.
+   *
+   * Null means there is nothing to read: no worktree, one that is not ready,
+   * or a diff the run already has. A diff that cannot be computed is recorded
+   * and does not fail the stage, as it does not for a runtime.
+   */
+  async function readRunDiff(run) {
+    if (run === null || workspaces === null || run.isolation?.kind !== 'worktree') return null
+    const workspace = ro.getRunWorkspace(run.id)
+    if (workspace === null || workspace.status !== 'ready') return null
+    if (ro.getRunArtifact(run.id, 'diff.json') !== null) return null
+    try {
+      return await workspaces.diff({
+        path: workspace.path,
+        base: workspace.baseCommit,
+        branch: workspace.branch,
+      })
+    } catch (error) {
+      const reason = error?.message ?? String(error)
+      warn(`workbench: could not read the changes of run ${run.id}: ${reason}`)
+      appendActivity(db, {
+        runId: run.id,
+        workItemId: run.workItemId,
+        entries: [systemEntry('diff_unavailable', { reason })],
+      })
+      return null
+    }
+  }
+
+  /**
+   * Called after an approval is executed; the paused stage finishes.
+   *
+   * A gate that is the run's last stage ends the run, and a run ends with a
+   * delivery: what its worktree holds is read here and handed to the stage's
+   * completion, so the review decides on the run's changes as it does for
+   * any other run.
+   */
+  async function resumeAfterApproval(approval, actor = 'system:governance') {
+    const assignment = assignmentWaitingOn(approval)
     if (assignment === undefined) return { skipped: true, reason: 'no assignment is waiting on this approval' }
     const run = ro.getRun(assignment.workflowRunId)
     if (run !== null && run.status === 'waiting_approval') {
@@ -507,6 +750,7 @@ export function createRunService({
         ro.updateRun({ ...run, status: 'running', waitingReason: null })
       })
     }
+    const runDiff = endsRun(run, assignment) ? await readRunDiff(run) : null
     return completeStage(assignment.id, {
       stageId: assignment.stageId,
       summary: `Approved action ${approval.actionType} executed`,
@@ -514,8 +758,31 @@ export function createRunService({
       actionType: approval.actionType,
       evidence: [`approval: ${approval.id}`, `action: ${approval.actionType}`],
       runtime: 'approval',
+      changedFiles: runDiff === null ? null : (runDiff.document?.stats?.files ?? 0),
+      diff: runDiff === null ? null : { ...(runDiff.document?.stats ?? {}) },
       finishedAt: nowIso(),
-    }, actor)
+    }, actor, { runDiff })
+  }
+
+  /**
+   * Called after an approval is rejected; the paused stage does not continue.
+   * The action it paused for was refused, so the stage has not done what it
+   * was asked to do: it fails with the decision and the run is blocked, where
+   * a retry starts a fresh attempt that asks again. A rejection nobody acts on
+   * would otherwise leave the run waiting on an approval that can no longer
+   * be decided.
+   */
+  function failAfterRejection(approval, actor = 'system:governance') {
+    const assignment = assignmentWaitingOn(approval)
+    if (assignment === undefined) return { skipped: true, reason: 'no assignment is waiting on this approval' }
+    const note = typeof approval.decisionNote === 'string' && approval.decisionNote !== ''
+      ? ` (${approval.decisionNote})`
+      : ''
+    return failAssignment(
+      assignment.id,
+      `approval ${approval.id} was rejected${note}; ${approval.actionType} was not executed`,
+      actor,
+    )
   }
 
   function startAssignment(assignmentId) {
@@ -529,8 +796,17 @@ export function createRunService({
     const run = ro.getRun(assignment.workflowRunId)
     if (run === null) return { status: 'missing_run' }
     if (run.status !== 'running') return { status: `run_${run.status}` }
-    const definition = definitionFor(run.definitionId)
-    const declaredStage = definition === null ? null : stageById(definition.manifest, assignment.stageId)
+    const definition = definitionForRun(run)
+    if (definition === null) {
+      // No dispatch can start a stage of a workflow nobody has, and a skipped
+      // message would leave the run `running` with an assignment nothing will
+      // ever pick up. It is failed here, with the reason.
+      return {
+        status: 'failed',
+        failure: failAssignment(assignment.id, definitionGone(run), 'system:dispatcher'),
+      }
+    }
+    const declaredStage = stageById(definition.manifest, assignment.stageId)
     if (declaredStage === null) return { status: 'missing_stage' }
     const item = loadItem(assignment.workItemId)
     const stage = effectiveStage(declaredStage, assignment.agentProfile ?? item.agentProfile)
@@ -583,7 +859,7 @@ export function createRunService({
     // call ceiling while the turn is live and the completion path checks it
     // again. The grant snapshot is read here, next to the dispatch.
     const grant = ro.listGrantsForAssignment?.(running.id)?.[0] ?? null
-    const budget = grant?.budget ?? { maxAttempts: 3, maxToolCalls: 50 }
+    const budget = grant?.budget ?? { maxAttempts: 3, maxToolCalls: DEFAULT_MAX_TOOL_CALLS }
     // Which stage this is, so an adapter can tell the last one — the only one
     // whose changes are the delivery.
     const stageIndex = ro.listStageRuns(run.id).find((entry) => entry.stageId === assignment.stageId)?.stageIndex ?? 0
@@ -600,6 +876,10 @@ export function createRunService({
     )
     const sources = listSources(item.id)
     let sessionId = null
+    // Set once the runtime has taken the assignment: from then on a failure
+    // here is the ledger and the host disagreeing, not a stage that never
+    // started.
+    let handed = false
     try {
       const started = runtime.startAssignment({
         assignment: running,
@@ -613,6 +893,7 @@ export function createRunService({
         context: stageContext,
         emit: (event) => onRuntimeEvent({ ...event, assignmentId: running.id }),
       })
+      handed = true
       sessionId = started?.sessionId ?? null
       // What this stage was handed, as metadata only. This is the receipt the
       // review question needs: not "what did it produce", but "what did it see".
@@ -698,6 +979,12 @@ export function createRunService({
       }
       })
     } catch (error) {
+      if (handed) {
+        // The host is working on a stage the ledger is about to fail — the
+        // receipt could not be written after the runtime took it. It is told
+        // to stop first, so no work continues for an assignment nobody holds.
+        cancelInHost(run.id, item.id, [running.id], 'system:dispatcher')
+      }
       const failure = failAssignment(running.id, error, 'system:dispatcher')
       // The assignment is terminal now; retrying the dispatch would only repeat
       // the same failure, so the dispatcher is told to stop.
@@ -706,7 +993,66 @@ export function createRunService({
     return { status: 'started', sessionId }
   }
 
+  /**
+   * A runtime event the handler could not apply. `emit` is a synchronous call
+   * from an adapter that is still working, or is about to release the stage,
+   * and nothing there is waiting for a throw: the assignment would stay
+   * `running` with nothing holding it until the next restart. A stage that
+   * reported its end is driven to `failed` through the failure path instead;
+   * anything else is put on the run's stream and dropped.
+   */
+  function eventFailed(event, error, actor) {
+    const type = event?.type ?? 'unknown'
+    const detail = String(error?.message ?? error ?? 'unknown error')
+    const message = `runtime event ${type} could not be applied: ${detail}`
+    warn(`workbench: ${message}`)
+    // The events a stage's outcome hangs on: its end, the artifact it
+    // delivered, the approval it paused for. An adapter does not read what
+    // `emit` answers, so a dropped approval would leave the stage running with
+    // nothing to decide, and a dropped artifact a delivery nobody can review.
+    // Progress and activity entries are notes, and losing one is not a stage
+    // that failed.
+    if (type === 'assignment.completed' || type === 'assignment.failed'
+      || type === 'assignment.artifact' || type === 'assignment.approval_requested') {
+      try {
+        const assignment = ro.getAssignment(event?.assignmentId)
+        if (assignment !== null && !TERMINAL_ASSIGNMENT.includes(assignment.status)) {
+          return failAssignment(assignment.id, message, actor)
+        }
+        return { ignored: true, error: detail }
+      } catch (failure) {
+        // The failure path failed as well, so nothing more can be written for
+        // this stage now. The row is left as it is for boot recovery to find,
+        // and the stream says why — if the store can still take it.
+        noteFailure(
+          event?.assignmentId,
+          `${message}; the stage could not be failed (${String(failure?.message ?? failure ?? 'unknown error')}) and is left for boot recovery`,
+        )
+        return { ignored: true, error: detail, stranded: true }
+      }
+    }
+    noteFailure(event?.assignmentId, message)
+    return { ignored: true, error: detail }
+  }
+
+  /** The run's stream is where this file puts what it cannot throw. */
+  function noteFailure(assignmentId, message) {
+    try {
+      recordActivity(ro.getAssignment(assignmentId), [errorEntry(message)])
+    } catch {
+      // The store is what failed; there is nowhere else to put this.
+    }
+  }
+
   function onRuntimeEvent(event) {
+    try {
+      return handleRuntimeEvent(event)
+    } catch (error) {
+      return eventFailed(event, error, `runtime:${runtimeOf(event)}`)
+    }
+  }
+
+  function handleRuntimeEvent(event) {
     const assignmentId = event.assignmentId
     const actor = `runtime:${runtimeOf(event)}`
     switch (event.type) {
@@ -732,19 +1078,8 @@ export function createRunService({
         })
         return { progress: true }
       }
-      case 'assignment.completed': {
-        const finished = completeStage(assignmentId, event.payload?.report ?? {}, actor)
-        if (finished?.finished === true) {
-          // After the transaction, never inside it: a review may create an
-          // agent and write more rows of its own.
-          try {
-            onRunFinished(finished)
-          } catch {
-            // The run is already recorded; a listener cannot undo it.
-          }
-        }
-        return finished
-      }
+      case 'assignment.completed':
+        return completeStage(assignmentId, event.payload?.report ?? {}, actor)
       case 'assignment.failed':
         return failAssignment(assignmentId, event.payload?.error ?? 'runtime failed', actor)
       case 'assignment.approval_requested':
@@ -1112,8 +1447,17 @@ export function createRunService({
         }
         const run = ro.getRun(assignment.workflowRunId)
         if (run === null || (run.status !== 'running' && run.status !== 'waiting_approval')) continue
-        const definition = definitionFor(run.definitionId)
-        const stage = definition === null ? null : stageById(definition.manifest, assignment.stageId)
+        const definition = definitionForRun(run)
+        if (definition === null) {
+          // Nothing can replace a stage of a workflow nobody has. The lost
+          // assignment is failed here so the run and its task stop with the
+          // reason, instead of waiting for a recovery that would skip them
+          // again.
+          failAssignment(assignment.id, definitionGone(run), actor)
+          recovered.push({ previous: assignment.id, definitionMissing: true })
+          continue
+        }
+        const stage = stageById(definition.manifest, assignment.stageId)
         if (stage === null) continue
         ro.updateAssignment({
           ...assignment,
@@ -1245,12 +1589,16 @@ export function createRunService({
     if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
     const item = loadItem(run.workItemId)
     const scripts = workspacePolicy()?.scripts ?? {}
+    // A read-only run reads a snapshot: the repository as it is at the commit
+    // it starts from. Nothing is written to it, so no setup script runs in
+    // it and no earlier run is a base for it.
+    const snapshot = run.isolation?.kind === 'snapshot'
     // A rework run starts from the last accepted state: the newest run whose
     // changes were committed to its branch, when that branch has moved past
     // its own base. A run that was sent back keeps its worktree and is not a
-    // base; neither is one whose commit failed. Whatever such a run left
-    // uncommitted stays in its worktree, not in this one.
-    const previous = ro.listRunWorkspacesForItem(item.id)
+    // base; neither is one whose commit failed. What a sent-back run left is
+    // not lost, though: it is carried into this worktree below.
+    const previous = snapshot ? null : ro.listRunWorkspacesForItem(item.id)
       .filter((entry) => entry.runId !== runId && entry.status === 'committed')
       .at(-1) ?? null
     const scriptOutput = (phase) => (chunk) => {
@@ -1279,12 +1627,18 @@ export function createRunService({
         runId,
         taskId: item.id,
         base: base.base,
-        setup: scripts.setup,
-        setupAgain,
+        setup: snapshot ? undefined : scripts.setup,
+        setupAgain: snapshot ? false : setupAgain,
         envPassthrough: scripts.envPassthrough,
         onOutput: scriptOutput('setup'),
+        detach: snapshot,
       })
     } catch (error) {
+      if (snapshot) {
+        // A read-only run does not stop because it could not have a snapshot:
+        // it reads the checkout as it did before, and says why.
+        return degradeWorkspace(runId, 'snapshot_unavailable', error?.message ?? String(error), actor)
+      }
       // Nothing a retry does would turn this directory into a repository with
       // commits, or put git on this machine, so the run degrades now instead
       // of after five attempts.
@@ -1335,6 +1689,35 @@ export function createRunService({
       })
       return stopped ? { status: 'blocked', reason: detail } : { status: 'run_not_running' }
     }
+    // Work a person sent back is not thrown away. The last run of this task
+    // still has its worktree, and its delivery is the one that was sent back:
+    // this run's worktree starts with what that worktree holds, as uncommitted
+    // changes of its own. A worktree that is being reused already has whatever
+    // was carried into it.
+    let carried = null
+    if (!snapshot && prepared.reused !== true) {
+      const earlier = ro.listRunWorkspacesForItem(item.id).filter((entry) => entry.runId !== runId).at(-1) ?? null
+      const primary = ro.primaryArtifactForItem(item.id)
+      const sentBack = earlier !== null && earlier.status === 'ready'
+        && primary !== null && primary.workflowRunId === earlier.runId && primary.reviewStatus === 'changes_requested'
+        ? earlier
+        : null
+      if (sentBack !== null) {
+        let result
+        try {
+          result = await workspaces.carry({
+            repoRoot: workspace.repoRoot,
+            from: sentBack.path,
+            fromBase: sentBack.baseCommit,
+            to: prepared.path,
+          })
+        } catch (error) {
+          result = { carried: false, files: 0, reason: 'failed', detail: error?.message ?? String(error) }
+        }
+        // A worktree with nothing in it is no news.
+        if (result?.reason !== 'nothing') carried = { from: sentBack, ...result }
+      }
+    }
     const started = transaction(db, () => {
       const current = ro.getRun(runId)
       if (current === null || current.status !== 'running') return null
@@ -1342,11 +1725,33 @@ export function createRunService({
       // worktree with a successful setup was reused — nothing at all.
       const setup = prepared.setup ?? (setupAgain ? null : workspace.setup)
       const setupReused = prepared.setup === null && setupDone
+      if (carried !== null) {
+        append(item.id, 'run.workspace_carried', {
+          runId,
+          fromRunId: carried.from.runId,
+          fromPath: carried.from.path,
+          carried: carried.carried,
+          files: carried.files,
+          reason: carried.reason ?? null,
+          detail: carried.detail ?? null,
+        }, actor)
+        appendActivity(db, {
+          runId,
+          workItemId: item.id,
+          entries: [systemEntry(carried.carried ? 'workspace_carried' : 'workspace_carry_failed', {
+            fromRunId: carried.from.runId,
+            files: carried.files,
+            reason: carried.reason ?? null,
+            detail: carried.detail ?? null,
+          })],
+        })
+      }
       transitionWorkspace(runId, 'ready', {
         baseCommit: prepared.baseCommit, setup, error: null,
       })
       append(item.id, 'run.workspace_ready', {
         runId,
+        kind: run.isolation?.kind ?? 'worktree',
         path: prepared.path,
         branch: prepared.branch,
         baseCommit: prepared.baseCommit,
@@ -1358,7 +1763,7 @@ export function createRunService({
       appendActivity(db, {
         runId,
         workItemId: item.id,
-        entries: [systemEntry('workspace_ready', {
+        entries: [systemEntry(snapshot ? 'snapshot_ready' : 'workspace_ready', {
           branch: prepared.branch,
           baseCommit: prepared.baseCommit,
           base: base.source,
@@ -1383,7 +1788,7 @@ export function createRunService({
       const run = ro.getRun(runId)
       const workspace = ro.getRunWorkspace(runId)
       if (run === null || workspace === null) return { status: 'missing_run' }
-      if (run.isolation?.kind !== 'worktree') return { status: 'already_degraded' }
+      if (run.isolation?.kind !== 'worktree' && run.isolation?.kind !== 'snapshot') return { status: 'already_degraded' }
       const definition = definitionFor(run.definitionId)
       if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
       const isolation = { kind: 'none', degraded: ['edit', 'execute'], reason, detail: note }
@@ -1408,6 +1813,8 @@ export function createRunService({
    */
   function workspaceHold(run, workspace) {
     if (run === null || workspace === null) return null
+    // A snapshot holds nothing anyone could commit.
+    if (run.isolation?.kind === 'snapshot') return null
     if (workspace.status === 'commit_failed') {
       const detail = workspace.error === null ? '' : `: ${workspace.error}`
       return { status: 'commit_failed', reason: `the commit failed${detail}` }
@@ -1534,6 +1941,7 @@ export function createRunService({
     if (run === null) return { status: 'missing_run' }
     const workspace = ro.getRunWorkspace(runId)
     if (workspace === null) return { status: 'not_needed' }
+    if (run.isolation?.kind === 'snapshot') return { status: 'not_needed' }
     if (workspace.status === 'committed') return { status: 'already_committed' }
     if (workspace.status !== 'ready') return { status: `workspace_${workspace.status}` }
     const item = loadItem(run.workItemId)
@@ -1639,8 +2047,9 @@ export function createRunService({
     const hold = workspaceHold(run, workspace)
     if (hold !== null && !force) return { status: hold.status, reason: hold.reason }
     const workItemId = run?.workItemId ?? ''
+    const snapshot = run?.isolation?.kind === 'snapshot'
     let rescued = null
-    if (!force && run?.status === 'canceled' && workspace.status === 'ready') {
+    if (!force && !snapshot && run?.status === 'canceled' && workspace.status === 'ready') {
       rescued = await rescueWorkspace(run, workspace, actor)
       if (rescued.status === 'failed') return { status: 'commit_failed', reason: rescued.detail }
     }
@@ -1650,7 +2059,7 @@ export function createRunService({
       path: workspace.path,
       taskId: workItemId === '' ? null : workItemId,
       runId,
-      cleanupScript: scripts.cleanup,
+      cleanupScript: snapshot ? undefined : scripts.cleanup,
       envPassthrough: scripts.envPassthrough,
       onOutput: (chunk) => appendActivity(db, {
         runId, workItemId, entries: [scriptEntry({ phase: 'cleanup', stream: chunk.stream, text: chunk.text })],
@@ -1724,7 +2133,9 @@ export function createRunService({
         }
         continue
       }
-      if (!active && item !== null && (item.status === 'archived' || item.status === 'canceled')) {
+      // A snapshot of a run that is over is spent: nothing will read it again.
+      const spent = run.isolation?.kind === 'snapshot' && run.status === 'completed'
+      if (!active && (spent || (item !== null && (item.status === 'archived' || item.status === 'canceled')))) {
         const event = append(run.workItemId, 'run.workspace_cleanup_requested', {
           runId: run.id, path: workspace.path, reason: 'boot_sweep',
         }, actor)
@@ -1770,6 +2181,7 @@ export function createRunService({
     failAssignment,
     pauseForApproval,
     resumeAfterApproval,
+    failAfterRejection,
     pauseRun,
     resumeRun,
     retryRun,
@@ -1794,7 +2206,7 @@ export function createRunService({
     getRunDetail(runId) {
       const run = ro.getRun(runId)
       if (run === null) notFound('workflow run', runId)
-      const definition = definitionFor(run.definitionId)
+      const definition = definitionForRun(run)
       const stages = ro.listStageRuns(run.id)
       const assignments = ro.listAssignmentsForRun(run.id)
       return {
@@ -1828,6 +2240,12 @@ export function createRunService({
 
   function startRun({ workItemId, workflowId }, actor = 'system:runs') {
     return transaction(db, () => {
+      // A manual choice names a workflow this deployment has to have. A typo
+      // or a stale client would otherwise run `investigation` in its place
+      // and record it as a run the person asked for.
+      if (workflowId !== undefined && definitionFor(workflowId) === null) {
+        validation(`unknown workflow: ${workflowId}`, { field: 'workflowId', workflowId })
+      }
       assertRuntimeAvailable()
       const item = loadItem(workItemId)
       if (item.status !== 'queued' && item.status !== 'in_progress') {
@@ -1899,11 +2317,23 @@ export function createRunService({
       const check = workspacePrecheck(current, definition)
       let isolation = { kind: 'none' }
       let preparing = false
+      let repoRoot = null
       if (check.needed && check.ok) {
         isolation = { kind: 'worktree' }
         preparing = true
+        repoRoot = check.repoRoot
       } else if (check.needed) {
         isolation = { kind: 'none', degraded: ['edit', 'execute'], reason: check.reason }
+      } else {
+        // A read-only run reads a snapshot of the repository at the commit it
+        // starts from, so what its stages see is what was committed then —
+        // not an edit someone made in the checkout while the run was working.
+        const snapshot = snapshotPrecheck(current)
+        if (snapshot.ok) {
+          isolation = { kind: 'snapshot' }
+          preparing = true
+          repoRoot = snapshot.repoRoot
+        }
       }
       const run = ro.createRun({
         workItemId,
@@ -1936,12 +2366,13 @@ export function createRunService({
       if (preparing) {
         const workspace = ro.createRunWorkspace({
           runId: run.id,
-          repoRoot: check.repoRoot,
+          repoRoot,
           path: workspaces.pathFor(run.id),
-          branch: workspaces.branchFor(run.id),
+          // A snapshot is on no branch, and has nothing to commit to one.
+          branch: isolation.kind === 'snapshot' ? '' : workspaces.branchFor(run.id),
         })
         const requested = append(workItemId, 'run.workspace_requested', {
-          runId: run.id, path: workspace.path, branch: workspace.branch, repoRoot: workspace.repoRoot,
+          runId: run.id, path: workspace.path, branch: workspace.branch, repoRoot: workspace.repoRoot, kind: isolation.kind,
         }, actor)
         queueWorkspace('workspace.prepare', run.id, workItemId, requested.id)
       } else {

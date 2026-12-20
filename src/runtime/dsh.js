@@ -69,6 +69,7 @@ const DEGRADED_REASONS = {
   unavailable: '部署没有提供可写执行环境',
   git_unavailable: '部署里没有可用的 git',
   prepare_failed: '工作树准备失败',
+  snapshot_unavailable: '无法为只读运行创建仓库快照，改为直接读取工作区',
 }
 
 function degradedReasonText(reason) {
@@ -261,6 +262,9 @@ export function promptFor({
     principles === ''
       ? ''
       : `本阶段的判断准则（只引用实际用到的编号）：\n${principles}\n在关键判断处注明依据，例如「依据原则 7」；没有用到的不必提。`,
+    stage.gate === true
+      ? '本阶段是把关阶段：后面的阶段是否继续，由你的判定决定。回答的最后必须另起一行，写固定格式的判定行：\n判定：通过\n或\n判定：不通过\n原因：<一句话，说明哪一项没有满足>\n判定行单独成行，放在最后，不加粗、不编号、不带别的字；判定不通过时，紧跟一行「原因：」。'
+      : '',
     inserted === ''
       ? ''
       : `人工在运行中插入的指令（优先遵守；与验收标准冲突时说明冲突，不要静默忽略）：\n${inserted}`,
@@ -798,6 +802,20 @@ export function createDshRuntime({
   }
 
   /**
+   * Hand a message to a host agent. Nothing here waits for the host's answer,
+   * so a followup that answers with a promise has to have its rejection
+   * handled here: an unhandled one can take the host process down in the
+   * middle of a stage. A synchronous throw is left to the caller — the host
+   * refused the message before it took it — because each caller answers that
+   * in its own way.
+   */
+  function sendFollowup(agent, message, label) {
+    Promise.resolve(agent.followup(message)).catch((error) => {
+      warn(`workbench: could not deliver ${label}: ${error?.message ?? error}`)
+    })
+  }
+
+  /**
    * Create an agent whose tools `restrict` narrows in the session's `setup`.
    *
    * Fail closed, and wait for the answer. A host that never runs `setup`, or
@@ -887,7 +905,7 @@ export function createDshRuntime({
           // promise that did not settle: an agent that has gone idle by then
           // says so at once.
           await withTimeout(attempt === 1 ? settled : agent.whenIdle(), interruptTimeoutMs, 'interrupt')
-          agent.followup({
+          sendFollowup(agent, {
             id: `wb_interrupt_${assignmentId}_${Date.now()}_${attempt}`,
             role: 'user',
             content: [{
@@ -895,7 +913,7 @@ export function createDshRuntime({
               text: `人工中断了当前回合并追加指令。本阶段的原始目标仍然要完成；下面是追加要求，优先遵守，与原始目标或验收标准冲突时说明冲突：\n${text}`,
             }],
             source: { kind: 'user' },
-          })
+          }, `the instruction for ${assignmentId}`)
           turn.interrupts += 1
           return { delivered: true, reason: null, mode: 'turn_abort' }
         } catch (error) {
@@ -976,16 +994,18 @@ export function createDshRuntime({
       // True when a wait ended without the turn settling — a timeout, or the
       // host giving up. The agent is still working then, and is told to stop.
       let unsettled = false
-      // What the wait loop and `interrupt` need to know about this slice:
-      // `waiting` is true while its turn is the one the stage is waiting for;
-      // `interrupting` counts aborts that have not sent their next turn yet;
-      // `interrupts` counts turns an interrupt started that nobody waited for.
-      // `abandon` ends the wait from outside: an interrupt that took the turn
-      // away and could not deliver the instruction leaves nothing to wait for.
+      // What the wait loop, `steer` and `interrupt` need to know about this
+      // slice: `waiting` is true while its turn is the one the stage is waiting
+      // for; `interrupting` counts aborts that have not sent their next turn
+      // yet; `interrupts` counts turns an interrupt started that nobody waited
+      // for; `ended` is true once its session is being disposed, so nothing is
+      // delivered to it any more. `abandon` ends the wait from outside: an
+      // interrupt that took the turn away and could not deliver the
+      // instruction leaves nothing to wait for.
       let abandon = null
       const givenUp = new Promise((_, reject) => { abandon = reject })
       givenUp.catch(() => {})
-      const turn = { agent: null, waiting: false, interrupting: 0, interrupts: 0, failure: null, abandon }
+      const turn = { agent: null, waiting: false, interrupting: 0, interrupts: 0, ended: false, failure: null, abandon }
       entry.turns = [...(entry.turns ?? []), turn]
       // What the setup actually granted, not what the config asked for: the
       // brief and the report must describe the session that ran. Setup runs
@@ -1150,6 +1170,23 @@ export function createDshRuntime({
           },
         })
 
+        // A stage with nothing to call can only answer from its brief. That is
+        // a deployment problem — no tool configured, or none the host exposes
+        // — and the stage would otherwise look like one that simply found
+        // nothing to do. Said on the stream and in the log, once per session,
+        // right after the session's own opening entries.
+        if (grantedTools.length === 0) {
+          const reason = deniedTools.length === 0
+            ? 'no tool is configured for stages'
+            : `every candidate tool was denied (${deniedTools.map((entry) => `${entry.name}: ${entry.reason}`).join(', ')})`
+          warn(`workbench: ${sessionId} runs with no tool: ${reason}`)
+          emit({
+            type: 'assignment.activity',
+            assignmentId: assignment.id,
+            payload: { entries: [systemEntry('tools_unavailable', { reason })] },
+          })
+        }
+
         // The driver must be settled before the prompt arrives: `whenIdle()`
         // resolves immediately when nothing has started yet, which is exactly
         // what a followup queued in the same tick would race against.
@@ -1166,7 +1203,7 @@ export function createDshRuntime({
           total === 1 ? '模型正在执行本阶段' : `切片 ${index + 1}/${total} 正在执行`,
           20 + Math.round((index / total) * 60),
         )
-        agent.followup({
+        sendFollowup(agent, {
           id: `wb_${assignment.id}_${index}_${Date.now()}`,
           role: 'user',
           content: [{
@@ -1174,7 +1211,7 @@ export function createDshRuntime({
             text: prompt,
           }],
           source: { kind: 'user' },
-        })
+        }, `the brief to ${sessionId}`)
         const settle = () => withTimeout(
           Promise.race([agent.whenIdle(), givenUp]), timeoutMs, `${total === 1 ? 'stage' : 'slice'} ${stage.id}`,
         )
@@ -1219,9 +1256,13 @@ export function createDshRuntime({
           sessionId,
           model: agent.model?.current?.() ?? null,
           tools: grantedTools,
+          denied: deniedTools,
           toolCalls: toolCallsOf(agent.session),
         }
       } finally {
+        // This slice's session is about to go: an instruction that arrives for
+        // it from here on has nowhere to land.
+        turn.ended = true
         // Disposing a session is not the same as stopping its turn. A stage
         // that timed out is still being worked on by the host — running
         // tools, spending tokens — so the turn is stopped first, while the
@@ -1395,6 +1436,9 @@ export function createDshRuntime({
             modelRouteSource: routeSource,
             runtime: 'dsh',
             tools: first.tools,
+            // Why each candidate tool was left out, beside the ones that
+            // were granted: a report that says "no tool" is answerable.
+            deniedTools: first.denied ?? [],
             toolCalls: fanoutCount === 1
               ? first.toolCalls
               : slices.flatMap((slice) => slice.toolCalls ?? []),
@@ -1548,12 +1592,12 @@ export function createDshRuntime({
         })
         agent = handle.agent
         await withTimeout(agent.whenIdle(), draftTimeout, 'criteria idle')
-        agent.followup({
+        sendFollowup(agent, {
           id: `wb_criteria_${Date.now()}`,
           role: 'user',
           content: [{ type: 'text', text: criteriaPrompt({ brief }) }],
           source: { kind: 'user' },
-        })
+        }, `the criteria prompt to ${sessionId}`)
         await withTimeout(agent.whenIdle(), draftTimeout, 'criteria')
         settled = true
         const text = lastAssistantText(agent.session)
@@ -1615,12 +1659,12 @@ export function createDshRuntime({
         })
         agent = handle.agent
         await withTimeout(agent.whenIdle(), draftTimeout, 'brief idle')
-        agent.followup({
+        sendFollowup(agent, {
           id: `wb_brief_${Date.now()}`,
           role: 'user',
           content: [{ type: 'text', text: briefPrompt({ brief }) }],
           source: { kind: 'user' },
-        })
+        }, `the brief prompt to ${sessionId}`)
         await withTimeout(agent.whenIdle(), draftTimeout, 'brief')
         settled = true
         const text = lastAssistantText(agent.session)
@@ -1684,12 +1728,12 @@ export function createDshRuntime({
         })
         agent = handle.agent
         await withTimeout(agent.whenIdle(), reviewTimeout, 'review idle')
-        agent.followup({
+        sendFollowup(agent, {
           id: `wb_review_${workItem.id}_${Date.now()}`,
           role: 'user',
           content: [{ type: 'text', text: reviewPrompt({ workItem, criteria, report, diff }) }],
           source: { kind: 'user' },
-        })
+        }, `the review prompt to ${sessionId}`)
         await withTimeout(agent.whenIdle(), reviewTimeout, 'review')
         settled = true
         const text = lastAssistantText(agent.session)
@@ -1720,36 +1764,49 @@ export function createDshRuntime({
     },
 
     /**
-     * Deliver an instruction to the live agent. The host queues a followup
-     * behind the current turn; when the assignment has no live agent (between
-     * turns, or already terminal) the service keeps the command pending for
-     * the next stage instead.
+     * Deliver an instruction to every live slice. The host queues a followup
+     * behind the slice's current turn; when the assignment has no live agent
+     * (between turns, or already terminal) the service keeps the command
+     * pending for the next stage instead.
+     *
+     * A fan-out stage is several sessions, and `runOne` overwrites the single
+     * `entry.agent` with each slice's agent: an instruction sent to that one
+     * would reach the last slice to start and be recorded as delivered while
+     * the others never saw it. So every slice is told, the way `interrupt`
+     * reaches every slice, and one that refuses makes the delivery undelivered
+     * — the caller then keeps the instruction for the next stage instead of
+     * recording it as seen.
      */
     steer(assignmentId, text) {
       const entry = live.get(assignmentId)
       if (entry === undefined) return { delivered: false, reason: 'steer.no_live_assignment' }
       if (entry.canceled) return { delivered: false, reason: 'steer.assignment_canceled' }
-      const agent = entry.agent
-      if (agent === null || agent === undefined) {
+      const turns = (entry.turns ?? []).filter((turn) => turn.agent !== null && !turn.ended)
+      if (turns.length === 0) {
         return { delivered: false, reason: 'steer.no_live_agent' }
       }
-      if (typeof agent.followup !== 'function') {
-        return { delivered: false, reason: 'steer.no_followup_channel' }
+      let refusal = null
+      for (const turn of turns) {
+        const agent = turn.agent
+        if (typeof agent.followup !== 'function') {
+          refusal ??= { delivered: false, reason: 'steer.no_followup_channel' }
+          continue
+        }
+        try {
+          sendFollowup(agent, {
+            id: `wb_steer_${assignmentId}_${Date.now()}`,
+            role: 'user',
+            content: [{
+              type: 'text',
+              text: `人工在运行中插入的指令（优先遵守；与验收标准冲突时说明冲突）：\n${text}`,
+            }],
+            source: { kind: 'user' },
+          }, `the instruction for ${assignmentId}`)
+        } catch (error) {
+          refusal ??= { delivered: false, reason: 'steer.host_rejected', detail: String(error?.message ?? error) }
+        }
       }
-      try {
-        agent.followup({
-          id: `wb_steer_${assignmentId}_${Date.now()}`,
-          role: 'user',
-          content: [{
-            type: 'text',
-            text: `人工在运行中插入的指令（优先遵守；与验收标准冲突时说明冲突）：\n${text}`,
-          }],
-          source: { kind: 'user' },
-        })
-        return { delivered: true, reason: null }
-      } catch (error) {
-        return { delivered: false, reason: 'steer.host_rejected', detail: String(error?.message ?? error) }
-      }
+      return refusal ?? { delivered: true, reason: null }
     },
 
     /**

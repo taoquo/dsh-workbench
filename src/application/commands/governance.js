@@ -22,12 +22,14 @@ export function createGovernanceCommands(ctx) {
       return ctx.governance.requestApproval(input, actorOf(actor))
     },
 
-    decideApproval(input = {}, actor) {
+    // Both commands that execute an approval are asynchronous: finishing the
+    // stage they paused may read what the run left in its worktree.
+    async decideApproval(input = {}, actor) {
       assertWritable()
       const result = ctx.governance.decideApproval({ ...input, id: requireId(input.id) }, actorOf(actor))
       if (result.status === 'approved' && input.execute === true) {
         const executed = ctx.governance.executeApprovedAction({ id: result.id }, actorOf(actor))
-        const resume = ctx.runs.resumeAfterApproval(executed.approval, actorOf(actor))
+        const resume = await ctx.runs.resumeAfterApproval(executed.approval, actorOf(actor))
         return {
           approval: executed.approval,
           artifact: executed.artifact,
@@ -36,15 +38,19 @@ export function createGovernanceCommands(ctx) {
         }
       }
       if (result.status === 'rejected') {
-        return { approval: result, resumed: false }
+        // A rejection is a decision, not a pause: the stage that asked for the
+        // action fails with it, so the run does not wait for someone to
+        // cancel it by hand.
+        const failure = ctx.runs.failAfterRejection(result, actorOf(actor))
+        return { approval: result, resumed: false, failure }
       }
       return { approval: result, resumed: false }
     },
 
-    executeApprovedAction(input = {}, actor) {
+    async executeApprovedAction(input = {}, actor) {
       assertWritable()
       const result = ctx.governance.executeApprovedAction({ ...input, id: requireId(input.id) }, actorOf(actor))
-      const resumed = ctx.runs.resumeAfterApproval(result.approval, actorOf(actor))
+      const resumed = await ctx.runs.resumeAfterApproval(result.approval, actorOf(actor))
       return { ...result, resumed }
     },
 

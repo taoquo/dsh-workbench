@@ -163,6 +163,17 @@
         .sort((a, b) => String(b.completedAt ?? b.updatedAt).localeCompare(String(a.completedAt ?? a.updatedAt)))
         .slice(0, 4)
       const pendingCount = liveNeeds.length
+      // A list the overview cut at its page size is shorter than the total it
+      // reports, and only then does a count say how much it is not showing.
+      const approvalsTotal = overview?.counts?.pendingApprovals ?? 0
+      const attentionTotal = overview?.counts?.needsAttention ?? 0
+      const approvalsCut = approvalsTotal > (overview?.pendingApprovals ?? []).length
+      const attentionCut = attentionTotal > (overview?.needsAttention ?? []).length
+      const shownOf = (shown, total, cut) => (cut
+        ? fmt(t('inboxShownOf'), { shown, total })
+        : String(shown))
+      const approvalRows = queue('approval').length
+      const attentionRows = queue('decision').length + queue('review').length + queue('attention').length
       // The overview carries only a summary; the full row (objective, context,
       // revision) comes from the work list, which is the same row the board has.
       const answeringItem = answering === null
@@ -582,25 +593,37 @@
               // Counts for every queue, including the empty ones: hiding a
               // zero group is tidy, but then a user cannot tell whether there
               // is no approval or merely none being shown.
+              //
+              // The overview hands over a page of each list — 20 approvals,
+              // 20 items that need attention — while `counts` knows the real
+              // totals. A strip that reads "审批 20" when 25 are waiting says
+              // nothing about the other five, so a cut list counts itself
+              // against the total. The three queues that share the attention
+              // list get one pill between them: a total each would be a
+              // number the server does not have.
               h('p', {
                 key: 'counts', className: 'wb-inbox-counts', 'data-testid': 'inbox-counts',
               }, [
                 ['inboxDecision', queue('decision').length],
-                ['inboxApproval', queue('approval').length],
+                ['inboxApproval', approvalRows, shownOf(approvalRows, approvalsTotal, approvalsCut)],
                 ['inboxReview', queue('review').length],
                 ['inboxAttention', queue('attention').length],
-              // Label first, then the count in the same pill every section
-              // header uses. The strip used to read "0 需要你回答  0 审批  3
-              // 审查" — number first, no pill, and the opposite order from the
-              // 「审查 3」 heading directly below it. A queue with something in
-              // it now carries the pill; an empty one is just a faint zero.
-              ].map(([key, count]) => h('span', {
+                // Label first, then the count in the same pill every section
+                // header uses. The strip used to read "0 需要你回答  0 审批  3
+                // 审查" — number first, no pill, and the opposite order from the
+                // 「审查 3」 heading directly below it. A queue with something in
+                // it now carries the pill; an empty one is just a faint zero.
+              ].concat(
+                attentionCut
+                  ? [['needsYou', attentionRows, fmt(t('inboxShownOf'), { shown: attentionRows, total: attentionTotal })]]
+                  : [],
+              ).map(([key, count, text]) => h('span', {
                 key, className: `wb-inbox-count${count === 0 ? ' wb-inbox-count-zero' : ''}`,
               }, [
                 h('span', { key: 'l' }, t(key)),
                 h('span', {
                   key: 'n', className: count === 0 ? 'wb-count wb-count-quiet' : 'wb-count',
-                }, String(count)),
+                }, text ?? String(count)),
               ]))),
               // Only groups with something in them: three empty headings would
               // make an empty inbox read as three separate failures.

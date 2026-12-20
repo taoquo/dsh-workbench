@@ -552,6 +552,80 @@ test('diff is the review document plus the raw patch', { skip }, async () => {
   })
 })
 
+test('carry puts what another worktree left uncommitted into this one, and nothing at all when it does not fit', { skip }, async () => {
+  await withWorkspace(async ({ root, repo, manager, head, raw, rawAt }) => {
+    const first = await manager.prepare({ repoRoot: repo, runId: 'run_1' })
+    await writeFile(join(first.path, 'a.txt'), 'changed\n')
+    await writeFile(join(first.path, 'added.txt'), 'added\n')
+    await rm(join(first.path, 'keep.txt'))
+
+    // A worktree with nothing of its own takes all of it — as changes of its
+    // own, none of them staged and none of them committed.
+    const second = await manager.prepare({ repoRoot: repo, runId: 'run_2' })
+    assert.deepEqual(
+      await manager.carry({ repoRoot: repo, from: first.path, fromBase: first.baseCommit, to: second.path }),
+      { carried: true, files: 3, reason: null, detail: null },
+    )
+    assert.equal(await readFile(join(second.path, 'a.txt'), 'utf8'), 'changed\n')
+    assert.equal(await readFile(join(second.path, 'added.txt'), 'utf8'), 'added\n')
+    assert.equal(existsSync(join(second.path, 'keep.txt')), false)
+    assert.deepEqual(
+      rawAt(second.path)('status', '--porcelain', '-uall').out.split('\n').filter((line) => line !== '').sort(),
+      [' M a.txt', ' D keep.txt', '?? added.txt'].sort(),
+    )
+    assert.equal(rawAt(second.path)('diff', '--cached', '--name-only').out, '', 'nothing is staged')
+    assert.equal(rawAt(second.path)('rev-parse', 'HEAD').out.trim(), head, 'nothing is committed')
+
+    // The worktree it came from keeps what it had.
+    assert.equal(await readFile(join(first.path, 'a.txt'), 'utf8'), 'changed\n')
+    assert.equal(existsSync(join(first.path, 'added.txt')), true)
+    assert.equal(existsSync(join(first.path, 'keep.txt')), false)
+
+    // What a worktree took over is its own: a carry out of it carries that too.
+    const third = await manager.prepare({ repoRoot: repo, runId: 'run_3' })
+    assert.deepEqual(
+      await manager.carry({ repoRoot: repo, from: second.path, fromBase: second.baseCommit, to: third.path }),
+      { carried: true, files: 3, reason: null, detail: null },
+    )
+    assert.equal(await readFile(join(third.path, 'a.txt'), 'utf8'), 'changed\n')
+
+    // Nothing to carry is an answer, not a failure.
+    const clean = await manager.prepare({ repoRoot: repo, runId: 'run_4' })
+    assert.deepEqual(
+      await manager.carry({ repoRoot: repo, from: clean.path, fromBase: clean.baseCommit, to: third.path }),
+      { carried: false, files: 0, reason: 'nothing', detail: null },
+    )
+
+    // A base that has moved under the changes: none of it is applied, and the
+    // worktree is the clean base.
+    await writeFile(join(repo, 'a.txt'), 'moved on\n')
+    raw('add', '-A')
+    raw('commit', '-q', '--no-verify', '-m', 'moved on')
+    const moved = raw('rev-parse', 'HEAD').out.trim()
+    const later = await manager.prepare({ repoRoot: repo, runId: 'run_5', base: moved })
+    const conflict = await manager.carry({ repoRoot: repo, from: first.path, fromBase: first.baseCommit, to: later.path })
+    assert.equal(conflict.carried, false)
+    assert.equal(conflict.files, 3)
+    assert.equal(conflict.reason, 'conflict')
+    assert.equal(typeof conflict.detail, 'string')
+    assert.notEqual(conflict.detail, '')
+    assert.equal(await readFile(join(later.path, 'a.txt'), 'utf8'), 'moved on\n')
+    assert.equal(existsSync(join(later.path, 'added.txt')), false)
+    assert.equal(existsSync(join(later.path, 'keep.txt')), true)
+    assert.equal(rawAt(later.path)('status', '--porcelain').out, '')
+
+    // A worktree that cannot be read is reported, not thrown.
+    const plain = join(root, 'plain')
+    await mkdir(plain)
+    const unreadable = await manager.carry({ repoRoot: repo, from: plain, fromBase: head, to: later.path })
+    assert.equal(unreadable.carried, false)
+    assert.equal(unreadable.files, 0)
+    assert.equal(unreadable.reason, 'unreadable')
+    assert.equal(typeof unreadable.detail, 'string')
+    assert.equal(rawAt(later.path)('status', '--porcelain').out, '')
+  })
+})
+
 test('sweep removes what no row knows about, reports what a row still claims, and touches nothing else', { skip }, async () => {
   await withWorkspace(async ({ root, repo, worktreesDir, manager, git, head, warnings }) => {
     const kept = await manager.prepare({ repoRoot: repo, runId: 'kept' })

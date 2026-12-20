@@ -160,6 +160,23 @@ export function createAutomationCommands(ctx) {
     return { fired, paused: next.pausedReason !== null, reason: next.pausedReason }
   }
 
+  /**
+   * The rule a pause or a resume names. Only a rule with state of its own can
+   * be paused: the others are transitions the run engine makes on its own, so
+   * a pause would store state that no sweep ever reads.
+   */
+  function requirePausableRule(ruleId) {
+    const resolved = requireId(ruleId, 'ruleId')
+    const rule = WAKEUP_RULES.find((entry) => entry.id === resolved)
+    if (rule === undefined) notFound('wakeup rule', resolved)
+    if (rule.pausable !== true) {
+      conflict(`wakeup rule ${resolved} cannot be paused: the run engine owns it`, {
+        reason: 'rule_not_pausable', ruleId: resolved,
+      })
+    }
+    return resolved
+  }
+
   function requireInterval(value) {
     return bounded(value, { field: 'intervalMinutes', min: 1, max: 7 * 24 * 60, required: true })
   }
@@ -326,7 +343,12 @@ export function createAutomationCommands(ctx) {
       const pausedEvents = repo.listEventsByType('wakeup.rule_paused', 20)
       const states = new Map(repo.listWakeupStates().map((state) => [state.ruleId, state]))
       return {
-        rules: WAKEUP_RULES.map((rule) => ({ ...rule, state: states.get(rule.id) ?? null })),
+        // Only a rule with state of its own has any to show. What an older
+        // version stored about an engine-owned rule is state no sweep reads.
+        rules: WAKEUP_RULES.map((rule) => ({
+          ...rule,
+          state: rule.pausable === true ? (states.get(rule.id) ?? null) : null,
+        })),
         recent: [...events, ...releaseEvents, ...pausedEvents]
           .sort((left, right) => String(right.occurredAt).localeCompare(String(left.occurredAt)))
           .slice(0, 20)
@@ -342,8 +364,7 @@ export function createAutomationCommands(ctx) {
     },
 
     pauseWakeupRule: command({ tx: true }, ({ ruleId, reason } = {}, actor, { event }) => {
-      const resolved = requireId(ruleId, 'ruleId')
-      if (!WAKEUP_RULES.some((rule) => rule.id === resolved)) notFound('wakeup rule', resolved)
+      const resolved = requirePausableRule(ruleId)
 
       const why = typeof reason === 'string' && reason.trim() !== ''
         ? reason.trim().slice(0, 200)
@@ -360,8 +381,7 @@ export function createAutomationCommands(ctx) {
     }),
 
     resumeWakeupRule: command({ tx: true }, ({ ruleId } = {}, actor, { event }) => {
-      const resolved = requireId(ruleId, 'ruleId')
-      if (!WAKEUP_RULES.some((rule) => rule.id === resolved)) notFound('wakeup rule', resolved)
+      const resolved = requirePausableRule(ruleId)
 
       const state = repo.getWakeupState(resolved) ?? {
         ruleId: resolved, fireCount: 0, lastFiredAt: null, maxFires: WAKEUP_RULE_MAX_FIRES,

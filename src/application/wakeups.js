@@ -6,6 +6,11 @@
  * actions are already owned by the run engine (release a held dependent, open
  * a review, requeue an answered task); the table says which event triggers
  * which action, so a missing chain is visible instead of implicit in code.
+ *
+ * `pausable` says whether a person may switch the rule off, and only a rule
+ * with state of its own can be. The first three are transitions the run engine
+ * makes whatever anyone stores about them, so a pause there would write state
+ * no sweep reads — a toggle that does nothing.
  */
 export const WAKEUP_RULES = Object.freeze([
   {
@@ -15,6 +20,7 @@ export const WAKEUP_RULES = Object.freeze([
     when: 'every gate on a queued dependent is now satisfied',
     action: 'dispatch the dependent and record wakeup.fired',
     status: 'implemented',
+    pausable: false,
   },
   {
     id: 'delivery-review',
@@ -23,6 +29,7 @@ export const WAKEUP_RULES = Object.freeze([
     when: 'the run finished and the task is awaiting review',
     action: 'start the independent review and notify the owner',
     status: 'implemented',
+    pausable: false,
   },
   {
     id: 'input-answered',
@@ -31,6 +38,7 @@ export const WAKEUP_RULES = Object.freeze([
     when: 'awaiting_input moves to queued or in_progress',
     action: 'let the dispatcher start the next assignment',
     status: 'implemented',
+    pausable: false,
   },
   {
     id: 'review-overdue',
@@ -39,6 +47,7 @@ export const WAKEUP_RULES = Object.freeze([
     when: 'a task has been awaiting review for 48 hours',
     action: 'write one work_item.review_overdue event per revision',
     status: 'implemented',
+    pausable: true,
   },
 ])
 

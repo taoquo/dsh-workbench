@@ -156,6 +156,13 @@ function leaseStore(messages) {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
+/** Poll until `check` holds, so a test waits for an outcome and not for a length of time. */
+async function until(check, ms = 3000) {
+  const deadline = Date.now() + ms
+  while (!check() && Date.now() < deadline) await tick()
+  return check()
+}
+
 test('two drains that overlap take different rows, and one repository runs in order', async () => {
   const ro = leaseStore([
     { id: 'out_a1', kind: 'workspace.prepare', payload: { runId: 'run_a1', repoRoot: '/repo/a' } },
@@ -184,12 +191,12 @@ test('two drains that overlap take different rows, and one repository runs in or
   // overlaps it takes the third. No row is prepared twice.
   const first = dispatcher.drainAsync({ limit: 2 })
   const second = dispatcher.drainAsync({ limit: 2 })
-  while (gates.size < 2) await tick()
+  assert.equal(await until(() => gates.size >= 2), true, 'two repositories have started')
   assert.deepEqual([...started].sort(), ['run_a1', 'run_b1'], 'different repositories run side by side')
   assert.equal(mostAtOnce, 2)
   for (const gate of [...gates.values()]) gate()
   gates.clear()
-  while (!gates.has('run_a2')) await tick()
+  assert.equal(await until(() => gates.has('run_a2')), true, 'the second message of a repository has started')
   assert.deepEqual([...started].sort(), ['run_a1', 'run_a2', 'run_b1'], 'the same repository waits its turn')
   assert.equal(mostAtOnce, 2, 'and never two of one repository at once')
   for (const gate of [...gates.values()]) gate()
@@ -231,19 +238,21 @@ test('a dispatch that keeps failing backs off then gives up', () => {
   const T0 = clock
   const statuses = []
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    // The backoff stamps `next_attempt_at` from the injected clock while the
-    // claim compares against the real one; clearing it keeps this test about
-    // the backoff arithmetic. Due-time filtering has its own test below.
-    ro.rows.get('out_1').nextAttemptAt = null
-    dispatcher.drain()
+    // The real loop: each attempt stamps the next one from the injected clock,
+    // and the claim only finds the row again once that clock has reached the
+    // stamp — so the wait between two attempts is the backoff itself.
+    assert.equal(dispatcher.drain().claimed, 1, `attempt ${attempt + 1} is due`)
     statuses.push(ro.rows.get('out_1').status)
-    clock += 60_000
+    assert.equal(dispatcher.drain().claimed, 0, 'and the next one is not due before its backoff has elapsed')
+    clock += BACKOFF_MS[attempt]
   }
   assert.deepEqual(statuses.slice(0, -1), Array(MAX_ATTEMPTS - 1).fill('pending'))
   assert.equal(statuses.at(-1), 'failed')
+  // The stamps are the delays laid end to end, one per attempt.
+  const waited = BACKOFF_MS.map((_, index) => BACKOFF_MS.slice(0, index).reduce((total, step) => total + step, 0))
   assert.deepEqual(
     ro.log.retried.map((entry) => entry.nextAttemptAt),
-    BACKOFF_MS.map((delay, index) => new Date(T0 + 60_000 * index + delay).toISOString())
+    BACKOFF_MS.map((delay, index) => new Date(T0 + waited[index] + delay).toISOString())
       .concat([null]),
   )
   assert.equal(ro.log.dispatched.length, 0)

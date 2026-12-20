@@ -1,10 +1,12 @@
 // A review is kept as rounds and read as a timeline; sending work back can
 // start the next run in the same decision; an accepted run can be merged from
-// its own row, and a merge that did not happen says why.
+// its own row, and a merge that did not happen says why. A verdict belongs to
+// the version that was read, so an open dialog follows its file to the newest
+// version and a superseded one is refused instead of accepted.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { drain, loadInternals, resetTime } from './client-harness.js'
+import { advance, drain, findByTestId, loadInternals, resetTime, textOf } from './client-harness.js'
 
 // `mount` renders one component and leaves its children as elements, so the
 // harness's host-node walkers do not reach them. These walk the elements.
@@ -308,4 +310,131 @@ test('the auto review hint says suggestions are applied by a person, in both lan
   assert.match(ctx.zh.autoReviewHint, /按建议判定/)
   assert.doesNotMatch(ctx.en.autoReviewHint, /applies them and completes/)
   assert.match(ctx.en.autoReviewHint, /"Apply suggestions"/)
+})
+
+// ── the page: a verdict on a version that was superseded ─────────────────────
+const answer = (value) => ({ status: 200, text: async () => JSON.stringify({ ok: true, value }) })
+
+const reviewItem = {
+  id: 'wi_1', title: 'Ship the release notes', objective: 'A reader can install 0.4 without help.',
+  status: 'awaiting_review', revision: 4, projectId: null, priority: 'normal', type: 'task',
+  acceptanceCriteria: [{ id: 'ac_1', description: 'Notes list every change', required: true, status: 'passed' }],
+  createdAt: '2026-12-14T09:00:00.000Z', updatedAt: '2026-12-14T10:00:00.000Z',
+  scope: [], exclusions: [], latestReportId: null, waitingReason: null,
+}
+// Every version of a file is a row of its own: the same URI, one higher.
+const delivery = (id, version, createdAt) => ({
+  id, uri: 'workbench://assignment/asg_1/deliverable.md', mime: 'text/markdown', role: 'primary',
+  reviewStatus: 'pending', size: 120, version, assignmentId: 'asg_1', workflowRunId: 'run_1', createdAt,
+})
+
+/** The real page over a stub host: one task in review, its file in the given versions. */
+async function mountReviewPage(artifacts) {
+  resetTime()
+  const ctx = loadInternals(['WorkbenchPage', 'en'])
+  const state = { artifacts, sent: [] }
+  globalThis.fetch = async (url, init) => {
+    const path = String(url).replace('/workbench/api', '')
+    const body = init?.body === undefined ? null : JSON.parse(init.body)
+    if (path.startsWith('/queries/work-item?')) {
+      return answer({
+        workItem: reviewItem, nextStatuses: ['completed', 'in_progress'],
+        artifacts: state.artifacts, assignments: [], attachments: [], approvals: [], events: [],
+        runs: [], reviewRounds: [], verifications: [], revisions: [], planRevisions: [],
+        dependencies: [], dependents: [], stageRuns: [], commands: [],
+        activeRun: null, runWorkspace: null,
+      })
+    }
+    if (path.startsWith('/queries/work-items')) return answer([reviewItem])
+    if (path.startsWith('/queries/overview')) {
+      return answer({ pendingApprovals: [], needsAttention: [], active: [], counts: {}, recentEvents: [] })
+    }
+    if (path.startsWith('/queries/settings')) {
+      return answer({ process: { mode: 'primary' }, runtime: { selected: 'host' }, workspace: { policy: {} } })
+    }
+    if (path.startsWith('/queries/skills')) return answer({ registered: false, skills: [] })
+    if (path.startsWith('/queries/notifications')) return answer({ counts: {}, total: 0, entries: [] })
+    if (path.startsWith('/queries/artifact-versions')) return answer({ versions: [] })
+    if (path.startsWith('/queries/artifact')) return answer({ available: true, content: 'the delivered body' })
+    if (path.startsWith('/commands/accept-deliverable')) {
+      // What the server does: the version that is no longer the latest is refused.
+      state.sent.push(body.id)
+      const mine = state.artifacts.find((entry) => entry.id === body.id)
+      const latest = state.artifacts.reduce((a, b) => (b.version > a.version ? b : a))
+      if (mine.version < latest.version) {
+        return {
+          status: 409,
+          text: async () => JSON.stringify({
+            ok: false,
+            error: {
+              code: 'CONFLICT',
+              message: 'a newer version of this file exists; review the latest version',
+              details: {
+                reason: 'superseded', artifactId: mine.id, version: mine.version,
+                latestArtifactId: latest.id, latestVersion: latest.version,
+              },
+            },
+          }),
+        }
+      }
+      return answer({ artifact: { ...mine, reviewStatus: 'accepted' }, completed: false, comments: [], commitQueued: false })
+    }
+    return answer([])
+  }
+  const page = ctx.renderTree(ctx.react.createElement(ctx.WorkbenchPage, {}), ctx.doc)
+  const app = {
+    state,
+    page,
+    en: ctx.en,
+    /** Render until nothing is waiting to be applied. */
+    async settle() {
+      let tree = null
+      for (let round = 0; round < 50; round += 1) {
+        await drain()
+        tree = page.render()
+        if (!page.worked) break
+      }
+      return tree
+    },
+  }
+  await app.settle()
+  return app
+}
+
+test('the page: a deliverable superseded while its dialog was open is refused, and the dialog moves to the latest version', async () => {
+  const first = delivery('art_1', 1, '2026-12-14T10:00:00.000Z')
+  const second = delivery('art_2', 2, '2026-12-14T10:05:00.000Z')
+  const app = await mountReviewPage([first])
+  try {
+    findByTestId(await app.settle(), 'tab-work').props.onClick()
+    findByTestId(await app.settle(), 'board-wi_1').props.onClick()
+    findByTestId(await app.settle(), 'next-step-primary').props.onClick()
+    let tree = await app.settle()
+    assert.match(textOf(findByTestId(tree, 'deliverable-meta')), /v1/)
+
+    // The next run rewrites the file while the reviewer is still reading the
+    // first version, which is all the page has heard about so far.
+    app.state.artifacts = [second, first]
+    await findByTestId(tree, 'deliverable-accept').props.onClick()
+    // The notice is revealed on the next tick, so the clock has to reach it.
+    advance(0)
+    tree = await app.settle()
+
+    const refused = findByTestId(tree, 'notice')
+    assert.equal(textOf(refused), app.en.deliverableSuperseded, 'the refusal is said, not an acceptance')
+    assert.equal(refused.props['data-tone'], 'error')
+    assert.notEqual(findByTestId(tree, 'deliverable-dialog'), null, 'the dialog stays open on a refusal')
+    assert.match(textOf(findByTestId(tree, 'deliverable-meta')), /v2/, 'the reloaded task shows the latest version')
+    assert.deepEqual(app.state.sent, ['art_1'])
+
+    // The latest version is the one that can be accepted.
+    await findByTestId(tree, 'deliverable-accept').props.onClick()
+    advance(0)
+    tree = await app.settle()
+    assert.equal(textOf(findByTestId(tree, 'notice')), app.en.deliverableAccepted)
+    assert.equal(findByTestId(tree, 'deliverable-dialog'), null)
+    assert.deepEqual(app.state.sent, ['art_1', 'art_2'])
+  } finally {
+    app.page.unmount()
+  }
 })

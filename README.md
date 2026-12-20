@@ -47,7 +47,7 @@ can review. The workbench adds the parts around it:
 | Wakeups & triggers | a wakeup-rule table covers dependency release, delivery review, answered input and the 48-hour review sweep; external triggers (`manual` / `webhook` / `interval`) create ordinary tasks from a brief template, with per-trigger dedupe and a `/hooks/trigger` entry point |
 | Autostart | a brief is enough: acceptance criteria are drafted from it (model first, deterministic fallback), and a task that reaches `ready` is queued without a manual drag |
 | Execution chain | dependency edges carry a gate (`completed` / `accepted` / `artifact`) and optional `inputs`; a queued task is held (`dispatch_held`) until every gate is met, then released; `patch.chain` creates child nodes + edges in one plan revision, and `inputs: ["primary"]` hands the upstream primary deliverable to the downstream brief |
-| Policy & workspace | workspace policy (`readRoots`, `writeRoots`, `network`, `tools`, `defaultAutonomy`, `maxAutonomy`) is set in 设置 and a project policy can only narrow it; `defaultAutonomy` is where a new task starts, `maxAutonomy` caps every task; a task may add up to 10 read-only `mounts`; the runtime receives the resolved cwd, read roots and network, and each stage grant stores the effective policy snapshot and its `policyVersion` |
+| Policy & workspace | workspace policy (`readRoots`, `writeRoots`, `network`, `tools`, `defaultAutonomy`, `maxAutonomy`, `budget.maxToolCalls`) is set in 设置 and a project policy can only narrow it; `defaultAutonomy` is where a new task starts, `maxAutonomy` caps every task, `budget.maxToolCalls` caps the tool calls of one stage; a task may add up to 10 read-only `mounts`; the runtime receives the resolved cwd, read roots and network, and each stage grant stores the effective policy snapshot and its `policyVersion` |
 | Network & budgets | `network` has two usable tiers: `web-read` keeps only read-only network tools, `web-full` also allows network action tools, and `none` removes every network tool; an unknown network tool needs `web-full`. A stage's `maxToolCalls` budget is enforced while the turn runs and again at completion, and `maxAttempts` gates resume, retry and recovery |
 | Task sources | a task can carry up to 20 external references added through a `web`, `feed` or `repo` connector, in New Work step 2 or the Brief room; they are deduplicated, included in the stage brief as untrusted data, and never fetched by the plugin itself |
 | Deliverables & analytics | deliverables preview Markdown, images, diffs, text, PDF (browser-native frame) and DOCX/PPTX/XLSX (dependency-free structural text preview), and compare versions of the same file name on a task; the Analytics tab shows daily task, run and role trends for 7, 14 or 30 days or for a custom date range |
@@ -58,7 +58,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 777 tests, `node --test`, no install step |
+| Tests | 808 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -285,7 +285,10 @@ hidden write).
 
 Permissions live on the workspace. 设置 → 工作区与权限 stores `readRoots`,
 `writeRoots`, `network` (`web-read` / `web-full` / `none`), an optional tool
-list, `defaultAutonomy` and `maxAutonomy`. The tool list names the tools a
+list, `defaultAutonomy` and `maxAutonomy`. `budget.maxToolCalls` is how many
+tool calls one stage assignment may spend — 150 unless a policy names another
+whole number between 1 and 1000; a stage that goes over fails and blocks its
+run. The tool list names the tools a
 stage may use, one per line (trimmed and deduplicated on save; empty sends
 `tools: null` and keeps the deployment allowlist). It can only narrow tools —
 it cannot grant a tool the deployment does not offer; see Runtime for what the
@@ -301,12 +304,13 @@ lines dropped, duplicates removed on save; reserved names such as `PATH`,
 
 Each project can narrow that policy in its room's 策略 tab (or
 `POST /commands/update-project-policy`, a person's decision): `tools`,
-`network`, `readRoots`, `writeRoots`, `defaultAutonomy` and `maxAutonomy`. A
+`network`, `readRoots`, `writeRoots`, `defaultAutonomy`, `maxAutonomy` and
+`budget.maxToolCalls`. A
 field left on 沿用工作区 (JSON `null`) inherits the workspace value, `[]`
 denies extra reads or writes, and no field can widen what the workspace
 allows: tools and roots intersect, network and autonomy take the stricter
-level, and a project cannot raise the starting autonomy above the workspace
-default. `scripts` belongs to the workspace and is refused on a project. The
+level, a project cannot raise the starting autonomy above the workspace
+default, and a project can only lower the tool-call ceiling. `scripts` belongs to the workspace and is refused on a project. The
 effective policy is the workspace policy narrowed by the task's project; a new
 task takes its default autonomy from it, the runtime receives that resolution,
 and every stage grant stores the exact policy snapshot and its `policyVersion`
@@ -552,7 +556,7 @@ fails when the two disagree.
 | `GET /queries/commands?id=` | the queued and delivered commands of one task |
 | `GET /queries/plans?id=&limit=` | the plan revisions of one task |
 | `GET /queries/settings` | store path, schema version, journal mode, FK state, runtime adapters, workflow count, outbox counters |
-| `GET /queries/workspace` | workspace root and policy (`readRoots`, `writeRoots`, `network`, `defaultAutonomy`, `maxAutonomy`) |
+| `GET /queries/workspace` | workspace root and policy (`readRoots`, `writeRoots`, `network`, `defaultAutonomy`, `maxAutonomy`, `budget`) |
 | `GET /queries/team` | the stage profiles that have run: presence, workload and 7-day activity |
 | `GET /queries/analytics?days=` | daily task, run and role trends for the last 7–90 days (default 14, UTC day buckets), or for the UTC days `from`–`to` (at most 366 days apart) |
 | `GET /queries/workflows` | the loaded workflow definitions with their hashes |
@@ -585,7 +589,7 @@ fails when the two disagree.
 | `POST /commands/update-project` | edit a project's title, description or status |
 | `POST /commands/delete-project` | delete a project; its tasks move to the Inbox first |
 | `POST /commands/update-project-context` | merge keys into a project's context (`brief` and friends) |
-| `POST /commands/update-project-policy` | narrow a project's policy inside the workspace policy (`tools`, `network`, `readRoots`, `writeRoots`, `defaultAutonomy`, `maxAutonomy`; `null` inherits; a person's decision) |
+| `POST /commands/update-project-policy` | narrow a project's policy inside the workspace policy (`tools`, `network`, `readRoots`, `writeRoots`, `defaultAutonomy`, `maxAutonomy`, `budget.maxToolCalls`; `null` inherits; a person's decision) |
 | `POST /commands/add-project-knowledge` | add a knowledge entry (`note` / `link` / `deliverable` / `reference`) |
 | `POST /commands/delete-project-knowledge` | delete a knowledge entry |
 | `POST /commands/record-project-decision` | record a decision on a project |
@@ -750,7 +754,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 777 tests, node --test; there is nothing to install
+npm test               # 808 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 npm run lint           # syntax, whitespace, dictionary parity, stale bundle

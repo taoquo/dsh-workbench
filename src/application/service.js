@@ -304,6 +304,7 @@ export function createWorkbenchService({
     ro,
     repo,
     artifactStore: artifacts,
+    warn,
     listAttachments: ctx.listAttachments,
     listSources: ctx.listSources,
     definitions,

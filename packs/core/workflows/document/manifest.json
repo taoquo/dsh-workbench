@@ -47,6 +47,7 @@
         "analyze"
       ],
       "protectedActions": [],
+      "gate": true,
       "playbook": "review-artifact",
       "principles": [
         6,

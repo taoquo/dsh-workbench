@@ -639,6 +639,10 @@
             const isolation = run.isolation ?? null
             const degraded = isolation?.kind === 'none' && Array.isArray(isolation.degraded)
               && isolation.degraded.length > 0 ? isolation : null
+            // A read-only run in a repository reads a snapshot: the commit it
+            // was taken at, and nothing else. It has no branch and nothing to
+            // commit or merge, so its row says that instead of the worktree's.
+            const snapshot = isolation?.kind === 'snapshot' ? isolation : null
             const workspace = detail.runWorkspace?.runId === run.id ? detail.runWorkspace : null
             const workspaceTerminal = !['running', 'waiting_approval', 'paused'].includes(run.status)
             // How the commit of the accepted work is going. Accepted work that
@@ -688,7 +692,19 @@
                 degraded === null ? null : h('p', {
                   key: 'degraded', className: 'wb-run-note', 'data-testid': `run-degraded-${run.id}`,
                 }, fmt(t('runDegraded'), { reason: t(`degraded_${degraded.reason}`) })),
-                workspace === null ? null : h('div', {
+                snapshot === null ? null : h('div', {
+                  key: 'snapshot', className: 'wb-run-workspace',
+                  'data-testid': `run-snapshot-${run.id}`,
+                }, [
+                  h('span', {
+                    key: 'base', className: 'wb-muted wb-small', title: workspace?.path ?? undefined,
+                  }, fmt(t('runSnapshot'), { sha: String(workspace?.baseCommit ?? '').slice(0, 7) })),
+                  h('span', {
+                    key: 'status', className: 'wb-muted wb-small',
+                    'data-testid': `run-snapshot-status-${run.id}`,
+                  }, t(`runWorkspaceStatus_${workspace?.status ?? 'removed'}`)),
+                ]),
+                workspace === null || snapshot !== null ? null : h('div', {
                   key: 'workspace', className: 'wb-run-workspace',
                   'data-testid': `run-workspace-${run.id}`,
                 }, [

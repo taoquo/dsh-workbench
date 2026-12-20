@@ -139,6 +139,125 @@ function textOf(fragment) {
   return decodeXml(fragment.replace(/<[^>]*>/g, ''))
 }
 
+// The extractors below look their tags up instead of matching them lazily: a
+// lazy quantifier in front of a close tag restarts from every open tag when
+// the close tag never arrives, so a hostile entry costs quadratic time on the
+// request path. Every walk below is linear: the tags are searched for once,
+// and an open tag whose close tag is missing costs one scan, not one per
+// open tag.
+const TAG_BREAK = /[\s>]/
+const NAME_BREAK = /[^A-Za-z0-9_]/
+
+/**
+ * The first `>` at or after `from`, from a memo that only answers while the
+ * walk is still inside the stretch it was found for. Thousands of open tags
+ * can share one far-away `>`, and without the memo each of them would scan
+ * to it again.
+ */
+function nextTagEnd(source, from, memo) {
+  if (from >= memo.from && from <= memo.end) return memo.end
+  memo.from = from
+  memo.end = source.indexOf('>', from)
+  return memo.end
+}
+
+/** Whole `<tag …>…</tag>` blocks, the open tag included. */
+function* blocks(source, tag) {
+  const open = `<${tag}`
+  const close = `</${tag}>`
+  let from = 0
+  for (;;) {
+    const start = source.indexOf(open, from)
+    if (start < 0) return
+    from = start + 1
+    if (!TAG_BREAK.test(source[start + open.length] ?? '')) continue
+    const end = source.indexOf(close, start + open.length)
+    if (end < 0) return
+    from = end + close.length
+    yield source.slice(start, from)
+  }
+}
+
+/**
+ * Elements of `<prefix+name …/>` or `<prefix+name …>…</prefix+name>` as
+ * `{ name, attrs, body }`, where a self-closing tag has a null body. `names`
+ * are tried in order, as the alternation they replace did. A close tag that
+ * is missing is remembered per tag name, so an open tag that never closes
+ * costs the walk one scan instead of one per open tag.
+ */
+function* elements(source, prefix, names, { boundary = NAME_BREAK, selfClosing = true } = {}) {
+  const open = `<${prefix}`
+  const absent = new Map()
+  const memo = { from: 0, end: -1 }
+  let from = 0
+  for (;;) {
+    const start = source.indexOf(open, from)
+    if (start < 0) return
+    from = start + 1
+    const at = start + open.length
+    const name = names.find((candidate) => (
+      source.startsWith(candidate, at) && boundary.test(source[at + candidate.length] ?? '')
+    ))
+    if (name === undefined) continue
+    const bodyStart = at + name.length
+    const tagEnd = nextTagEnd(source, bodyStart, memo)
+    if (tagEnd < 0) return
+    if (selfClosing && tagEnd > bodyStart && source[tagEnd - 1] === '/') {
+      from = tagEnd + 1
+      yield { name, attrs: source.slice(bodyStart, tagEnd - 1), body: null }
+      continue
+    }
+    const close = `</${prefix}${name}>`
+    const missed = absent.get(close)
+    if (missed !== undefined && tagEnd + 1 >= missed) continue
+    const end = source.indexOf(close, tagEnd + 1)
+    if (end < 0) {
+      absent.set(close, tagEnd + 1)
+      continue
+    }
+    from = end + close.length
+    yield { name, attrs: source.slice(bodyStart, tagEnd), body: source.slice(tagEnd + 1, end) }
+  }
+}
+
+/** The attribute text of every `<tag …>` or `<tag …/>`, up to its `>`. */
+function* attributeTexts(source, tag) {
+  const open = `<${tag}`
+  const memo = { from: 0, end: -1 }
+  let from = 0
+  for (;;) {
+    const start = source.indexOf(open, from)
+    if (start < 0) return
+    from = start + 1
+    const at = start + open.length
+    if (!NAME_BREAK.test(source[at] ?? '')) continue
+    const tagEnd = nextTagEnd(source, at, memo)
+    if (tagEnd < 0) return
+    from = tagEnd + 1
+    yield source.slice(at, tagEnd)
+  }
+}
+
+/**
+ * The value of the rightmost `w:val="…"` in an attribute text, or null. It is
+ * read by hand because a regex with a greedy `[^>]*` in front of it retries
+ * from every position of a tag that carries no `w:val`, which is quadratic on
+ * a tag that never closes.
+ */
+function styleValue(attrs) {
+  const name = 'w:val="'
+  let at = attrs.lastIndexOf(name)
+  while (at > 0) {
+    if (NAME_BREAK.test(attrs[at - 1])) {
+      const valueStart = at + name.length
+      const end = attrs.indexOf('"', valueStart)
+      if (end >= 0) return attrs.slice(valueStart, end)
+    }
+    at = attrs.lastIndexOf(name, at - 1)
+  }
+  return null
+}
+
 function docxPreview(zip) {
   const xml = zip.read('word/document.xml')
   if (xml === null) return { kind: 'office', format: 'docx', unreadable: true }
@@ -146,19 +265,20 @@ function docxPreview(zip) {
   const paragraphs = []
   let chars = 0
   let truncated = false
-  for (const match of source.matchAll(/<w:p(?=[\s>])[\s\S]*?<\/w:p>/g)) {
+  for (const block of blocks(source, 'w:p')) {
     if (paragraphs.length >= PREVIEW_LIMITS.maxParagraphs || chars >= PREVIEW_LIMITS.maxChars) {
       truncated = true
       break
     }
-    const block = match[0]
-    const style = /<w:pStyle\b[^>]*\bw:val="([^"]*)"/.exec(block)
-    const styleName = style === null ? '' : style[1]
+    let styleName = ''
+    for (const attrs of attributeTexts(block, 'w:pStyle')) {
+      const style = styleValue(attrs)
+      if (style !== null) { styleName = style; break }
+    }
     let text = ''
-    const token = /<w:(t|tab|br|cr)\b[^>]*?(?:\/>|>([\s\S]*?)<\/w:\1>)/g
-    for (const piece of block.matchAll(token)) {
-      if (piece[1] === 't') text += decodeXml(piece[2] ?? '')
-      else if (piece[1] === 'tab') text += '\t'
+    for (const piece of elements(block, 'w:', ['t', 'tab', 'br', 'cr'])) {
+      if (piece.name === 't') text += decodeXml(piece.body ?? '')
+      else if (piece.name === 'tab') text += '\t'
       else text += '\n'
     }
     text = text.trim()
@@ -189,11 +309,11 @@ function pptxPreview(zip) {
     if (xml === null) continue
     const source = xml.toString('utf8')
     const paragraphs = []
-    for (const para of source.matchAll(/<a:p(?=[\s>])[\s\S]*?<\/a:p>/g)) {
+    for (const para of blocks(source, 'a:p')) {
       if (paragraphs.length >= 60) { truncated = true; break }
       let text = ''
-      for (const token of para[0].matchAll(/<a:(t|br)\b[^>]*?(?:\/>|>([\s\S]*?)<\/a:\1>)/g)) {
-        if (token[1] === 't') text += decodeXml(token[2] ?? '')
+      for (const token of elements(para, 'a:', ['t', 'br'])) {
+        if (token.name === 't') text += decodeXml(token.body ?? '')
         else text += '\n'
       }
       text = text.trim()
@@ -220,27 +340,29 @@ function xlsxPreview(zip) {
   const shared = []
   const sharedXml = zip.read('xl/sharedStrings.xml')
   if (sharedXml !== null) {
-    for (const item of sharedXml.toString('utf8').matchAll(/<si(?=[\s>])[\s\S]*?<\/si>/g)) {
+    for (const item of blocks(sharedXml.toString('utf8'), 'si')) {
       let text = ''
-      for (const piece of item[0].matchAll(/<t(?=[\s>])[^>]*>([\s\S]*?)<\/t>/g)) text += decodeXml(piece[1])
+      for (const piece of elements(item, '', ['t'], { boundary: TAG_BREAK, selfClosing: false })) {
+        text += decodeXml(piece.body ?? '')
+      }
       shared.push(text)
     }
   }
   const rels = new Map()
   const relsXml = zip.read('xl/_rels/workbook.xml.rels')
   if (relsXml !== null) {
-    for (const rel of relsXml.toString('utf8').matchAll(/<Relationship\b([^>]*)\/?>/g)) {
-      const id = attr(rel[1], 'Id')
-      const target = attr(rel[1], 'Target')
+    for (const attrs of attributeTexts(relsXml.toString('utf8'), 'Relationship')) {
+      const id = attr(attrs, 'Id')
+      const target = attr(attrs, 'Target')
       if (id !== null && target !== null) rels.set(id, target)
     }
   }
   const sheetDefs = []
   const workbookXml = zip.read('xl/workbook.xml')
   if (workbookXml !== null) {
-    for (const sheet of workbookXml.toString('utf8').matchAll(/<sheet\b([^>]*)\/?>/g)) {
-      const name = attr(sheet[1], 'name') ?? `Sheet${sheetDefs.length + 1}`
-      const rid = attr(sheet[1], 'r:id')
+    for (const attrs of attributeTexts(workbookXml.toString('utf8'), 'sheet')) {
+      const name = attr(attrs, 'name') ?? `Sheet${sheetDefs.length + 1}`
+      const rid = attr(attrs, 'r:id')
       let target = rid === null ? null : rels.get(rid) ?? null
       if (target !== null) {
         target = target.startsWith('/') ? target.slice(1) : (target.startsWith('xl/') ? target : `xl/${target}`)
@@ -266,21 +388,23 @@ function xlsxPreview(zip) {
     if (xml === null) continue
     const rows = []
     let sheetTruncated = false
-    for (const rowMatch of xml.toString('utf8').matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    for (const row of elements(xml.toString('utf8'), '', ['row'])) {
       if (rows.length >= PREVIEW_LIMITS.maxRows) { sheetTruncated = true; break }
       const cells = []
-      for (const cell of (rowMatch[1] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-        const ref = attr(cell[1], 'r') ?? ''
-        const type = attr(cell[1], 't')
+      for (const cell of elements(row.body ?? '', '', ['c'])) {
+        const ref = attr(cell.attrs, 'r') ?? ''
+        const type = attr(cell.attrs, 't')
         const index = ref === '' ? cells.length : columnIndex(ref)
         if (index >= PREVIEW_LIMITS.maxCols) { sheetTruncated = true; continue }
-        const body = cell[2] ?? ''
+        const body = cell.body ?? ''
         let value = ''
         if (type === 'inlineStr') {
-          for (const piece of body.matchAll(/<t(?=[\s>])[^>]*>([\s\S]*?)<\/t>/g)) value += decodeXml(piece[1])
+          for (const piece of elements(body, '', ['t'], { boundary: TAG_BREAK, selfClosing: false })) {
+            value += decodeXml(piece.body ?? '')
+          }
         } else {
-          const raw = /<v(?=[\s>])[^>]*>([\s\S]*?)<\/v>/.exec(body)
-          const encoded = raw === null ? '' : decodeXml(raw[1])
+          const [raw] = elements(body, '', ['v'], { boundary: TAG_BREAK, selfClosing: false })
+          const encoded = raw === undefined ? '' : decodeXml(raw.body ?? '')
           if (type === 's') value = shared[Number(encoded)] ?? ''
           else if (type === 'b') value = encoded === '1' ? 'TRUE' : 'FALSE'
           else value = encoded

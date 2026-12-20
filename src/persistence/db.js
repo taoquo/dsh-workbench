@@ -26,7 +26,8 @@ export function storeHealth(db) {
  *
  * A staged restore is carried out first, while nothing has the file open; with
  * `rootPath` the deliverable files that backup was taken with are put back
- * too. Then
+ * too. One that has to wait — another process, or this one, still holds the
+ * store — is reported as deferred and the store is opened as it stands. Then
  * the store is checked: one that fails is still opened and returned, so the
  * caller can say so, but nothing is migrated on it and it must not be written
  * to. `storeHealth(db)` is how the caller asks.

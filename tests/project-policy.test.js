@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { withWorkbench, readyItem } from './fixtures.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
-import { resolvePolicy, policyVersion } from '../src/application/policy.js'
+import { DEFAULT_MAX_TOOL_CALLS, resolvePolicy, policyVersion } from '../src/application/policy.js'
 
 function capturingRuntime() {
   const inner = createLocalRuntime({ stepMs: 0 })
@@ -82,6 +82,7 @@ test('resolvePolicy narrows every field and never lets a project widen the works
     tools: ['read', 'web_search'],
     maxAutonomy: 'assisted',
     defaultAutonomy: 'assisted',
+    maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
   })
 
   // Every field tries to widen, and every field stays at the workspace value.
@@ -101,6 +102,7 @@ test('resolvePolicy narrows every field and never lets a project widen the works
     tools: ['read'],
     maxAutonomy: 'manual',
     defaultAutonomy: 'manual',
+    maxToolCalls: DEFAULT_MAX_TOOL_CALLS,
   })
 
   // An unwritten write policy follows the workspace default; a project can
@@ -127,6 +129,57 @@ test('resolvePolicy narrows every field and never lets a project widen the works
   // A project cannot raise the implicit starting autonomy above assisted.
   assert.equal(resolvePolicy({}, { defaultAutonomy: 'bounded_auto' }).defaultAutonomy, 'assisted')
   assert.equal(resolvePolicy({}, { defaultAutonomy: 'manual' }).defaultAutonomy, 'manual')
+})
+
+test('a tool-call ceiling is the workspace\'s to set and a project\'s only to lower, and the grant carries it', () => {
+  const capturing = capturingRuntime()
+  withWorkbench(({ service, drain }) => {
+    const project = service.createProject({ title: 'Budgeted' })
+    const grantOf = (itemId) => service.getWorkItem(itemId).grants[0]
+    const start = (title) => {
+      const item = readyItem(service, { projectId: project.id, title })
+      service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+      drain()
+      return item.id
+    }
+
+    // Nothing is written: the built-in default stands.
+    const first = start('Default ceiling')
+    assert.equal(grantOf(first).budget.maxToolCalls, DEFAULT_MAX_TOOL_CALLS)
+    assert.equal(
+      capturing.starts.find((entry) => entry.workItem.id === first).context.budget.maxToolCalls,
+      DEFAULT_MAX_TOOL_CALLS,
+    )
+
+    // The workspace raises it, and the project lowers it.
+    service.updateWorkspacePolicy({ policy: { budget: { maxToolCalls: 300 } } }, 'human:local')
+    assert.equal(grantOf(start('Workspace raises the ceiling')).budget.maxToolCalls, 300)
+    service.updateProjectPolicy({ id: project.id, policy: { budget: { maxToolCalls: 80 } } }, 'human:local')
+    assert.equal(grantOf(start('Project lowers the ceiling')).budget.maxToolCalls, 80)
+
+    // A project cannot raise what the workspace allows.
+    service.updateProjectPolicy({ id: project.id, policy: { budget: { maxToolCalls: 500 } } }, 'human:local')
+    assert.equal(grantOf(start('Project cannot raise the ceiling')).budget.maxToolCalls, 300)
+
+    // Only a whole number in range is a ceiling.
+    for (const bad of [0, 1001, 1.5, '20']) {
+      assert.throws(
+        () => service.updateProjectPolicy({ id: project.id, policy: { budget: { maxToolCalls: bad } } }, 'human:local'),
+        (error) => error.code === 'VALIDATION' && error.details.field === 'budget.maxToolCalls',
+      )
+    }
+    assert.throws(
+      () => service.updateWorkspacePolicy({ policy: { budget: [30] } }, 'human:local'),
+      (error) => error.code === 'VALIDATION' && error.details.field === 'budget',
+    )
+
+    // null: the project inherits the workspace again; the workspace clears its own.
+    const cleared = service.updateProjectPolicy({ id: project.id, policy: { budget: null } }, 'human:local')
+    assert.equal('budget' in cleared.policy, false)
+    assert.equal(grantOf(start('Project inherits again')).budget.maxToolCalls, 300)
+    service.updateWorkspacePolicy({ policy: { budget: null } }, 'human:local')
+    assert.equal(grantOf(start('Workspace cleared')).budget.maxToolCalls, DEFAULT_MAX_TOOL_CALLS)
+  }, { runtime: capturing.runtime })
 })
 
 test('policy versions are content hashes, stable for the same policy and different after a change', () => {

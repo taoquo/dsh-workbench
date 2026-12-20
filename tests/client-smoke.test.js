@@ -9,7 +9,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  drain, findAll, findByTestId, loadInternals, resetTime, textOf,
+  advance, drain, findAll, findByTestId, loadInternals, resetTime, textOf,
 } from './client-harness.js'
 import {
   TEST_TOKEN, apiJson, makeTask, makeWorkbench, startApi,
@@ -699,6 +699,186 @@ test('a skill is switched off in the Library, and the host stops offering it', a
       (await app.wiring.offered()).find((skill) => skill.name === 'architect').invocation,
       { modelInvocable: false, userInvocable: true },
     )
+  } finally {
+    await app.close()
+  }
+})
+
+test('a command on a project page leaves unsaved brief and policy edits alone', async () => {
+  const app = await boot()
+  try {
+    const project = app.wb.service.createProject({ title: 'Smoke: drafts survive' })
+    const other = app.wb.service.createProject({ title: 'Smoke: another project' })
+    app.click(findByTestId(await app.settle(), 'tab-projects'))
+    app.click(findByTestId(await app.settle(), `project-open-${project.id}`))
+    let tree = await app.settle()
+
+    // An unsaved brief...
+    app.click(findByTestId(tree, 'project-tab-context'))
+    tree = await app.settle()
+    findByTestId(tree, 'project-brief-input').props.onChange({ target: { value: 'Typed, not saved' } })
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-context-save').props.disabled, false)
+
+    // ...and an unsaved policy choice.
+    app.click(findByTestId(tree, 'project-tab-policy'))
+    tree = await app.settle()
+    findByTestId(tree, 'project-policy-network').props.onChange({ target: { value: 'none' } })
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, false)
+
+    // Adding a note and recording a decision each reload the project.
+    app.click(findByTestId(tree, 'project-tab-knowledge'))
+    tree = await app.settle()
+    findByTestId(tree, 'knowledge-title').props.onChange({ target: { value: 'A note' } })
+    tree = await app.settle()
+    app.click(findByTestId(tree, 'knowledge-add'))
+    tree = await app.settle()
+    assert.equal(app.wb.service.getProjectDetail(project.id).knowledge.length, 1)
+
+    app.click(findByTestId(tree, 'project-tab-decisions'))
+    tree = await app.settle()
+    findByTestId(tree, 'decision-title').props.onChange({ target: { value: 'Ship on Friday' } })
+    tree = await app.settle()
+    findByTestId(tree, 'decision-text').props.onChange({ target: { value: 'The notes are ready' } })
+    tree = await app.settle()
+    app.click(findByTestId(tree, 'decision-add'))
+    tree = await app.settle()
+    assert.equal(app.wb.service.getProjectDetail(project.id).decisions.length, 1)
+
+    app.click(findByTestId(tree, 'project-tab-context'))
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-brief-input').props.value, 'Typed, not saved')
+    assert.equal(findByTestId(tree, 'project-context-save').props.disabled, false, 'it is still unsaved')
+    app.click(findByTestId(tree, 'project-tab-policy'))
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-policy-network').props.value, 'none')
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, false, 'it is still unsaved')
+
+    // Saving each one stores it, and the form rests.
+    app.click(findByTestId(tree, 'project-policy-save'))
+    tree = await app.settle()
+    assert.equal(app.wb.service.getProjectDetail(project.id).project.policy.network, 'none')
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, true)
+    app.click(findByTestId(tree, 'project-tab-context'))
+    tree = await app.settle()
+    app.click(findByTestId(tree, 'project-context-save'))
+    tree = await app.settle()
+    assert.equal(app.wb.service.getProjectDetail(project.id).project.contextJson.brief, 'Typed, not saved')
+    assert.equal(findByTestId(tree, 'project-context-save').props.disabled, true)
+
+    // A draft belongs to its project: opening another one shows that one's
+    // brief, not what was typed here.
+    app.click(findByTestId(tree, 'project-back'))
+    tree = await app.settle()
+    app.click(findByTestId(tree, `project-open-${other.id}`))
+    tree = await app.settle()
+    app.click(findByTestId(tree, 'project-tab-context'))
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-brief-input').props.value, '')
+  } finally {
+    await app.close()
+  }
+})
+
+test('a project policy lowers the tool-call ceiling from its policy tab', async () => {
+  const app = await boot()
+  try {
+    const project = app.wb.service.createProject({ title: 'Smoke: ceiling' })
+    app.click(findByTestId(await app.settle(), 'tab-projects'))
+    app.click(findByTestId(await app.settle(), `project-open-${project.id}`))
+    app.click(findByTestId(await app.settle(), 'project-tab-policy'))
+    let tree = await app.settle()
+
+    const field = findByTestId(tree, 'project-policy-max-tool-calls')
+    assert.equal(field.props.value, '', 'nothing is set until a person sets it')
+    field.props.onChange({ target: { value: '80' } })
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, false)
+    app.click(findByTestId(tree, 'project-policy-save'))
+    tree = await app.settle()
+
+    assert.deepEqual(app.wb.service.getProjectDetail(project.id).project.policy.budget, { maxToolCalls: 80 })
+    assert.equal(findByTestId(tree, 'project-policy-max-tool-calls').props.value, 80)
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, true)
+  } finally {
+    await app.close()
+  }
+})
+
+test('only the wakeup rule with state of its own can be paused; the others say the run engine drives them', async () => {
+  const app = await boot()
+  try {
+    let tree = await app.settle()
+    app.click(findByTestId(tree, 'tab-library'))
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'wakeup-rules'))
+
+    // The one rule a sweep reads can be paused and resumed.
+    assert.ok(findByTestId(tree, 'wakeup-pause-review-overdue'))
+    // The three the run engine drives offer no control at all.
+    for (const id of ['dependency-released', 'delivery-review', 'input-answered']) {
+      assert.equal(findByTestId(tree, `wakeup-pause-${id}`), null, id)
+      assert.equal(findByTestId(tree, `wakeup-resume-${id}`), null, id)
+      assert.ok(findByTestId(tree, `wakeup-engine-${id}`), id)
+    }
+
+    app.click(findByTestId(tree, 'wakeup-pause-review-overdue'))
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'wakeup-paused-review-overdue'))
+    assert.ok(findByTestId(tree, 'wakeup-resume-review-overdue'))
+    app.click(findByTestId(tree, 'wakeup-resume-review-overdue'))
+    tree = await app.settle()
+    assert.ok(findByTestId(tree, 'wakeup-pause-review-overdue'))
+  } finally {
+    await app.close()
+  }
+})
+
+test('a detail poll that fires while a command reloads the task cannot cancel that reload', async () => {
+  const app = await boot()
+  try {
+    const task = makeTask(app.wb.service, { title: 'Reload me' })
+    let tree = await app.settle()
+    app.click(findByTestId(tree, 'tab-work'))
+    tree = await app.settle()
+    app.click(findByTestId(tree, `board-${task.id}`))
+    tree = await app.settle()
+    assert.ok(textOf(findByTestId(tree, 'room-title')).includes('Reload me'))
+
+    // Hold the next read of the task: the one a command asks for once it ran.
+    const realFetch = globalThis.fetch
+    let release = null
+    let holdNext = false
+    globalThis.fetch = (url, init) => {
+      // The one task, not the list: `/queries/work-items` contains this prefix.
+      if (holdNext && /\/queries\/work-item\?/.test(String(url))) {
+        holdNext = false
+        return new Promise((resolve, reject) => {
+          release = () => { realFetch(url, init).then(resolve, reject) }
+        })
+      }
+      return realFetch(url, init)
+    }
+
+    holdNext = true
+    findByTestId(tree, 'task-transition').props.onChange({ target: { value: 'ready' } })
+    for (let round = 0; round < 400 && release === null; round += 1) await drain()
+    assert.ok(release !== null, 'the command asked for the task again, and that read is in flight')
+    tree = await app.settle()
+
+    // The 2 s poll fires while that read is in flight, and answers first.
+    app.wb.service.updateWorkItem({ id: task.id, title: 'Renamed before the poll', expectedRevision: app.wb.service.getWorkItem(task.id).workItem.revision }, 'human:other')
+    advance(2000)
+    tree = await app.settle()
+    assert.ok(textOf(findByTestId(tree, 'room-title')).includes('Renamed before the poll'))
+
+    // What the command's reload reads now is newer than the poll's answer, and
+    // it has to land: the command must not report success over a stale room.
+    app.wb.service.updateWorkItem({ id: task.id, title: 'Renamed after the poll', expectedRevision: app.wb.service.getWorkItem(task.id).workItem.revision }, 'human:other')
+    release()
+    tree = await app.settle()
+    assert.ok(textOf(findByTestId(tree, 'room-title')).includes('Renamed after the poll'))
   } finally {
     await app.close()
   }

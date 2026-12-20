@@ -534,6 +534,52 @@ test('a paused wakeup rule does not fire, and resuming lets the next sweep throu
   })
 })
 
+test('only a rule with state of its own can be paused; the others are the run engine\'s', () => {
+  withWorkbench(({ service }) => {
+    const rules = service.wakeupRules().rules
+    assert.deepEqual(rules.map((rule) => [rule.id, rule.pausable]), [
+      ['dependency-released', false],
+      ['delivery-review', false],
+      ['input-answered', false],
+      ['review-overdue', true],
+    ], 'every rule says whether a person may switch it off')
+
+    const refused = (error) => error.code === 'CONFLICT' && error.details?.reason === 'rule_not_pausable'
+    for (const rule of rules.filter((entry) => entry.pausable !== true)) {
+      assert.throws(() => service.pauseWakeupRule({ ruleId: rule.id, reason: 'later' }, 'human:local'), refused, rule.id)
+      assert.throws(() => service.resumeWakeupRule({ ruleId: rule.id }, 'human:local'), refused, rule.id)
+      const after = service.wakeupRules().rules.find((entry) => entry.id === rule.id)
+      assert.equal(after.state, null, `${rule.id} wrote no state`)
+    }
+    assert.equal(service.wakeupRules().recent.length, 0, 'and no event was written')
+    assert.throws(
+      () => service.pauseWakeupRule({ ruleId: 'no-such-rule' }, 'human:local'),
+      (error) => error.code === 'NOT_FOUND',
+      'a rule that does not exist is still not found',
+    )
+  })
+})
+
+test('state an older version stored for an engine-owned rule is shown to nobody', () => {
+  withWorkbench(({ service, db }) => {
+    // What 0.2.9 and before wrote when asked to pause a rule it never read:
+    // a row that says paused and a system notice built from it.
+    db.prepare(
+      `INSERT INTO wakeup_rule_state (rule_id, fire_count, last_fired_at, paused_reason, paused_at, max_fires, expires_at)
+       VALUES ('dependency-released', 0, NULL, 'operator.paused', '2026-12-01T00:00:00.000Z', 200, NULL)`,
+    ).run()
+
+    const rule = service.wakeupRules().rules.find((entry) => entry.id === 'dependency-released')
+    assert.equal(rule.state, null, 'the rule list shows no state a person cannot change')
+    const notices = service.notifications().entries
+      .filter((entry) => entry.subject?.type === 'wakeup_rule')
+    assert.deepEqual(notices, [], 'and no notice that could never be resolved')
+    // The one rule with state of its own is untouched by that.
+    const own = service.wakeupRules().rules.find((entry) => entry.id === 'review-overdue')
+    assert.equal(own.state?.pausedReason ?? null, null, 'and is not reported as paused either')
+  })
+})
+
 test('notification read and snooze can be undone', () => {
   withWorkbench(({ service, drain }) => {
     const item = readyItem(service, { title: 'Undo notice' })

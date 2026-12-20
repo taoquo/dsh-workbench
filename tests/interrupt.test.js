@@ -440,6 +440,8 @@ test('with the real adapter, an abort that never settles fails the stage and lea
     assert.deepEqual(lines, [
       'system:session_created',
       'brief:',
+      // The test runtime configures no tool, so the stage says so.
+      'system:tools_unavailable',
       'system:approval_policy',
       'system:turn_started',
       'system:interrupted',

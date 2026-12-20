@@ -49,7 +49,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 777 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 808 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -600,7 +600,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 777 个测试，node --test；没有任何东西需要安装
+npm test               # 808 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 npm run lint           # 语法、空白、词典一致性、client.js 是否过期

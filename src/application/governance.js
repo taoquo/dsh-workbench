@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { conflict, forbidden, notFound, validation } from '../domain/errors.js'
 import { nowIso } from '../domain/ids.js'
 import { riskLevelFor } from '../domain/workflow.js'
-import { canonicalPolicy, policyVersion as policyVersionOf } from './policy.js'
+import { DEFAULT_MAX_TOOL_CALLS, canonicalPolicy, policyVersion as policyVersionOf } from './policy.js'
 
 const VERIFICATION_STATUSES = ['passed', 'failed', 'inconclusive', 'skipped']
 /**
@@ -58,7 +58,12 @@ export function createGovernance({ db, ro, appendEvent, transaction, executionPo
         policy: effective === null ? {} : canonicalPolicy(effective),
         scope: [...(workItem.scope ?? [])],
         capabilities: [...(stage.capabilities ?? [])],
-        budget: { maxAttempts: 3, maxToolCalls: 50 },
+        // The tool-call ceiling comes from the effective policy: the
+        // workspace's, lowered by the project when it names one.
+        budget: {
+          maxAttempts: 3,
+          maxToolCalls: Number.isInteger(effective?.maxToolCalls) ? effective.maxToolCalls : DEFAULT_MAX_TOOL_CALLS,
+        },
         riskLevel: riskLevelFor(stage.capabilities ?? []),
       })
       appendEvent({

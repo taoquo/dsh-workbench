@@ -78,6 +78,7 @@ window.__ModuleLoader__.load({
       focusWaitingApprovals: '{n} 项审批',
       inboxReview: '审查',
       inboxAttention: '等待输入 / 阻塞',
+      inboxShownOf: '{shown} / {total}',
       inboxDecision: '需要你回答',
       inboxSelectAll: '全选',
       inboxSelectFor: '选择「{title}」',
@@ -609,7 +610,9 @@ window.__ModuleLoader__.load({
       degraded_unavailable: '部署没有提供可写执行环境',
       degraded_git_unavailable: '部署里没有可用的 git',
       degraded_prepare_failed: '工作树准备失败',
+      degraded_snapshot_unavailable: '无法创建仓库快照，改为直接读取工作区',
       runWorkspaceBranch: '工作树分支 {branch}',
+      runSnapshot: '只读快照 @ {sha}',
       runWorkspaceStatus_creating: '准备中',
       runWorkspaceStatus_ready: '就绪',
       runWorkspaceStatus_committed: '已提交',
@@ -820,6 +823,7 @@ window.__ModuleLoader__.load({
       stageStatus_running: '进行中',
       stageStatus_completed: '完成',
       stageStatus_failed: '失败',
+      stageStatus_blocked: '未通过把关',
       stageStatus_canceled: '取消',
       stageStatus_skipped: '跳过',
       runStatus_running: '运行中',
@@ -1143,6 +1147,7 @@ window.__ModuleLoader__.load({
       attemptNo: '第 {n} 次执行',
       deliverableSave: '存入项目',
       deliverableAccepted: '已接受交付',
+      deliverableSuperseded: '这份交付物已有新版本，已刷新；请查看最新版本后再接受',
       deliverableChangesSent: '已要求修改，任务回到进行中',
       deliverableChangesSentRerun: '已要求修改，并排队重跑',
       deliverableSaved: '已存入项目知识',
@@ -1281,6 +1286,9 @@ window.__ModuleLoader__.load({
       policyDefaultHint: '新任务从这一档开始；任务里随时可改，仍受下面的上限约束。',
       policyCeiling: '自主度上限',
       policyCeilingInherit: '不设上限',
+      policyMaxToolCalls: '单阶段工具调用上限',
+      policyMaxToolCallsHint: '一个阶段最多可调用多少次工具，超出即失败；留空使用内置默认值。这是成本上限而不是权限，项目策略只能把它调低。',
+      projectPolicyMaxToolCallsHint: '留空沿用工作区；填写后本项目的阶段最多调用这么多次工具，且不能高于工作区的上限。',
       policySaved: '工作区权限已保存',
       policySave: '保存权限',
       policySaving: '保存中…',
@@ -1576,6 +1584,7 @@ window.__ModuleLoader__.load({
       wakeupTitle: '唤醒规则',
       wakeupPause: '暂停',
       wakeupResume: '恢复',
+      wakeupEngineDriven: '由运行引擎自动触发，没有可暂停的开关',
       wakeupPaused: '已暂停：{reason}',
       wakeupFires: '已触发 {n} 次',
       wakeupRecent: '最近触发',
@@ -1697,6 +1706,7 @@ window.__ModuleLoader__.load({
       focusWaitingApprovals: '{n} approvals',
       inboxReview: 'Review',
       inboxAttention: 'Waiting / blocked',
+      inboxShownOf: '{shown} / {total}',
       inboxDecision: 'Answer needed',
       inboxSelectAll: 'Select all',
       inboxSelectFor: 'Select {title}',
@@ -2223,7 +2233,9 @@ window.__ModuleLoader__.load({
       degraded_unavailable: 'this deployment has no writable execution environment',
       degraded_git_unavailable: 'this deployment has no usable git',
       degraded_prepare_failed: 'the worktree could not be prepared',
+      degraded_snapshot_unavailable: 'a repository snapshot could not be created, so the checkout was read directly',
       runWorkspaceBranch: 'Worktree branch {branch}',
+      runSnapshot: 'Read-only snapshot @ {sha}',
       runWorkspaceStatus_creating: 'preparing',
       runWorkspaceStatus_ready: 'ready',
       runWorkspaceStatus_committed: 'committed',
@@ -2432,6 +2444,7 @@ window.__ModuleLoader__.load({
       stageStatus_running: 'running',
       stageStatus_completed: 'done',
       stageStatus_failed: 'failed',
+      stageStatus_blocked: 'stopped at gate',
       stageStatus_canceled: 'canceled',
       stageStatus_skipped: 'skipped',
       runStatus_running: 'running',
@@ -2760,6 +2773,7 @@ window.__ModuleLoader__.load({
       attemptNo: 'execution {n}',
       deliverableSave: 'Save to project',
       deliverableAccepted: 'Deliverable accepted',
+      deliverableSuperseded: 'A newer version of this deliverable exists; refreshed, so review the latest version',
       deliverableChangesSent: 'Changes requested; the task is back in progress',
       deliverableChangesSentRerun: 'Changes requested; the next run is queued',
       deliverableSaved: 'Saved to project knowledge',
@@ -2896,6 +2910,9 @@ window.__ModuleLoader__.load({
       policyDefaultHint: 'New tasks start at this level; you can change it per task, and the ceiling below still applies.',
       policyCeiling: 'Autonomy ceiling',
       policyCeilingInherit: 'No ceiling',
+      policyMaxToolCalls: 'Tool calls per stage',
+      policyMaxToolCallsHint: 'How many tool calls one stage may spend before it fails; leave empty for the built-in default. This is a cost ceiling, not a permission: a project policy can only lower it.',
+      projectPolicyMaxToolCallsHint: 'Leave empty to inherit the workspace; when set, a stage in this project stops at this many calls and cannot exceed the workspace ceiling.',
       policySaved: 'Workspace policy saved',
       policySave: 'Save policy',
       policySaving: 'Saving…',
@@ -3187,6 +3204,7 @@ window.__ModuleLoader__.load({
       wakeupTitle: 'Wakeup rules',
       wakeupPause: 'Pause',
       wakeupResume: 'Resume',
+      wakeupEngineDriven: 'Driven by the run engine; there is nothing to pause',
       wakeupPaused: 'Paused: {reason}',
       wakeupFires: 'Fired {n} times',
       wakeupRecent: 'Recently fired',
@@ -4900,9 +4918,15 @@ window.__ModuleLoader__.load({
     }
 
     // The page's four read models behind one sequence. The loaders are what the
-    // polls schedule and `refresh` is what a command calls, so a poll tick and
-    // a manual refresh can never write over each other: whoever asked last owns
-    // the state, and a slower earlier answer is dropped instead of painted.
+    // polls schedule and `refresh` is what a command calls. A poll answer that
+    // started before a command cannot land on top of what the command did: it
+    // holds an older ticket of the shared sequence, and is dropped. The other
+    // direction is the one that used to lose data: a poll tick that fired
+    // while a command's refresh was in flight took a newer ticket, and the
+    // refresh's write was dropped without a word, so the command reported
+    // success over a list that never changed. `refresh` therefore waits on a
+    // ticket of a second sequence, which no poll shares, and reports whether
+    // its write landed.
     function useWorkbenchData() {
       const [overview, setOverview] = React.useState(null)
       const [items, setItems] = React.useState([])
@@ -4911,10 +4935,11 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState(null)
       const [lastSyncedAt, setLastSyncedAt] = React.useState(null)
       const nextTicket = useRequestSeq()
+      const nextManualTicket = useRequestSeq()
 
       // Ask for every status once, then derive both views from it: `items` is
       // the live list Settings reads and keeps archived rows, so a project's
-      // history still resolves by id.
+      // history still resolves by id. The writer says whether it painted.
       const loadAll = React.useCallback(async (guard) => {
         try {
           const [nextOverview, allItems, nextProjects, nextSettings] = await Promise.all([
@@ -4924,23 +4949,37 @@ window.__ModuleLoader__.load({
             queries.settings(),
           ])
           return () => {
-            if (!guard.isCurrent()) return
+            if (!guard.isCurrent()) return false
             setOverview(nextOverview)
             setItems(allItems)
             setProjects(nextProjects)
             setSettings(nextSettings)
             setLastSyncedAt(new Date().toISOString())
             setError(null)
+            return true
           }
         } catch (cause) {
-          return () => { if (guard.isCurrent()) setError(cause) }
+          return () => {
+            if (!guard.isCurrent()) return false
+            setError(cause)
+            return true
+          }
         }
       }, [])
 
+      // Two tickets, two jobs. The shared one is taken so a poll answer that is
+      // already on its way is stale by the time it arrives; the write itself
+      // waits on the manual one, which no poll takes from. A poll that asks
+      // after this refresh and answers before it can therefore be repainted
+      // by a read that is a moment older — both were made after the command,
+      // and the next tick corrects it — but it can no longer cancel the write.
+      // Only a later manual refresh can overtake this one, and that one read
+      // more recently.
       const refresh = React.useCallback(async () => {
-        const write = await loadAll(nextTicket())
-        write()
-      }, [loadAll, nextTicket])
+        nextTicket()
+        const write = await loadAll(nextManualTicket())
+        return write()
+      }, [loadAll, nextManualTicket, nextTicket])
 
       // Overview-only poll: runs advance on the host every ~1.5s, so the 10s
       // full refresh leaves 进行中/待审批 stale. This touches nothing but the
@@ -6177,17 +6216,28 @@ window.__ModuleLoader__.load({
       const selectedIdRef = React.useRef(null)
       selectedIdRef.current = selectedId
       const nextDetailTicket = useRequestSeq()
+      // The reload a command asks for, and the one a change of selection asks
+      // for, wait on a second sequence no poll takes from: a 2 s tick that
+      // fires while one is in flight could otherwise cancel its write, and the
+      // command would report success over a room that never changed.
+      const nextDetailManualTicket = useRequestSeq()
 
       const loadDetail = React.useCallback(async (id, guard = null) => {
         if (id === null || id === undefined) return
-        const own = guard ?? nextDetailTicket()
+        let own = guard
+        if (own === null) {
+          // Taking the shared ticket first makes a poll answer that is already
+          // on its way stale, so it cannot repaint what this load replaces.
+          nextDetailTicket()
+          own = nextDetailManualTicket()
+        }
         try {
           const next = await queries.workItem(id)
           if (selectedIdRef.current === id && own.isCurrent()) setDetail(next)
         } catch (cause) {
           if (selectedIdRef.current === id && own.isCurrent()) setError(cause)
         }
-      }, [nextDetailTicket])
+      }, [nextDetailManualTicket, nextDetailTicket])
 
       React.useEffect(() => { refresh() }, [refresh])
       const fullPollFailed = usePolling(loadAll, 10000, true, nextTicket)
@@ -6347,7 +6397,16 @@ window.__ModuleLoader__.load({
           }
           return true
         } catch (cause) {
-          if (cause.code === 'CONFLICT') {
+          if (cause?.details?.reason === 'superseded') {
+            // A superseded deliverable is the one refusal that changes what
+            // the reviewer is looking at: the dialog below switches to the
+            // latest version once the task reloads, so the notice says so
+            // instead of naming no reason at all.
+            showNotice(t('deliverableSuperseded'), 8000, null, {
+              tone: 'error',
+              detail: String(cause?.message ?? cause),
+            })
+          } else if (cause.code === 'CONFLICT') {
             // A conflict is several different things — a stale revision, a
             // closed completion gate, a closed task, a refused plan edit — and
             // "someone else changed this" is wrong for most of them. The
@@ -7651,6 +7710,17 @@ window.__ModuleLoader__.load({
         .sort((a, b) => String(b.completedAt ?? b.updatedAt).localeCompare(String(a.completedAt ?? a.updatedAt)))
         .slice(0, 4)
       const pendingCount = liveNeeds.length
+      // A list the overview cut at its page size is shorter than the total it
+      // reports, and only then does a count say how much it is not showing.
+      const approvalsTotal = overview?.counts?.pendingApprovals ?? 0
+      const attentionTotal = overview?.counts?.needsAttention ?? 0
+      const approvalsCut = approvalsTotal > (overview?.pendingApprovals ?? []).length
+      const attentionCut = attentionTotal > (overview?.needsAttention ?? []).length
+      const shownOf = (shown, total, cut) => (cut
+        ? fmt(t('inboxShownOf'), { shown, total })
+        : String(shown))
+      const approvalRows = queue('approval').length
+      const attentionRows = queue('decision').length + queue('review').length + queue('attention').length
       // The overview carries only a summary; the full row (objective, context,
       // revision) comes from the work list, which is the same row the board has.
       const answeringItem = answering === null
@@ -8070,25 +8140,37 @@ window.__ModuleLoader__.load({
               // Counts for every queue, including the empty ones: hiding a
               // zero group is tidy, but then a user cannot tell whether there
               // is no approval or merely none being shown.
+              //
+              // The overview hands over a page of each list — 20 approvals,
+              // 20 items that need attention — while `counts` knows the real
+              // totals. A strip that reads "审批 20" when 25 are waiting says
+              // nothing about the other five, so a cut list counts itself
+              // against the total. The three queues that share the attention
+              // list get one pill between them: a total each would be a
+              // number the server does not have.
               h('p', {
                 key: 'counts', className: 'wb-inbox-counts', 'data-testid': 'inbox-counts',
               }, [
                 ['inboxDecision', queue('decision').length],
-                ['inboxApproval', queue('approval').length],
+                ['inboxApproval', approvalRows, shownOf(approvalRows, approvalsTotal, approvalsCut)],
                 ['inboxReview', queue('review').length],
                 ['inboxAttention', queue('attention').length],
-              // Label first, then the count in the same pill every section
-              // header uses. The strip used to read "0 需要你回答  0 审批  3
-              // 审查" — number first, no pill, and the opposite order from the
-              // 「审查 3」 heading directly below it. A queue with something in
-              // it now carries the pill; an empty one is just a faint zero.
-              ].map(([key, count]) => h('span', {
+                // Label first, then the count in the same pill every section
+                // header uses. The strip used to read "0 需要你回答  0 审批  3
+                // 审查" — number first, no pill, and the opposite order from the
+                // 「审查 3」 heading directly below it. A queue with something in
+                // it now carries the pill; an empty one is just a faint zero.
+              ].concat(
+                attentionCut
+                  ? [['needsYou', attentionRows, fmt(t('inboxShownOf'), { shown: attentionRows, total: attentionTotal })]]
+                  : [],
+              ).map(([key, count, text]) => h('span', {
                 key, className: `wb-inbox-count${count === 0 ? ' wb-inbox-count-zero' : ''}`,
               }, [
                 h('span', { key: 'l' }, t(key)),
                 h('span', {
                   key: 'n', className: count === 0 ? 'wb-count wb-count-quiet' : 'wb-count',
-                }, String(count)),
+                }, text ?? String(count)),
               ]))),
               // Only groups with something in them: three empty headings would
               // make an empty inbox read as three separate failures.
@@ -9255,6 +9337,7 @@ window.__ModuleLoader__.load({
           : (policy.network === false ? 'none' : (policy.network === true ? 'web-full' : policy.network)),
         defaultAutonomy: policy.defaultAutonomy ?? '',
         maxAutonomy: policy.maxAutonomy ?? '',
+        maxToolCalls: policy.budget?.maxToolCalls ?? '',
       }
     }
 
@@ -9289,22 +9372,43 @@ window.__ModuleLoader__.load({
         try { localStorage.setItem('wb-project-tab', tab) } catch { /* memory is a convenience */ }
       }, [tab])
 
-      const load = React.useCallback(async () => {
+      // `load` is memoised on the project id, so what the form holds is read
+      // from here rather than from the render that created it.
+      const formRef = React.useRef(null)
+      formRef.current = { detail, brief, teamContext, policyDraft }
+
+      // Any command on this page reloads the project, and every reload used
+      // to reseed the brief, the team context and the policy draft from the
+      // server — so adding a note wiped what someone had typed in another tab
+      // and had not saved. A draft is reseeded only when it belongs to
+      // another project or holds nothing unsaved. `saved` is the one
+      // exception: a policy that was just saved is reseeded, because the
+      // server stores its own reading of what was sent.
+      const load = React.useCallback(async (saved = false) => {
         try {
           const next = await queries.project(project.id)
+          const shown = formRef.current
+          const moved = shown.detail?.project?.id !== project.id
+          const briefClean = shown.detail === null
+            || (shown.brief === (shown.detail.project.contextJson?.brief ?? '')
+              && shown.teamContext === (shown.detail.project.contextJson?.teamContext ?? ''))
+          const policyClean = shown.detail === null
+            || JSON.stringify(shown.policyDraft) === JSON.stringify(policyDraftOf(shown.detail.project))
           setDetail(next)
-          setBrief(next.project.contextJson?.brief ?? '')
-          setTeamContext(next.project.contextJson?.teamContext ?? '')
-          setPolicyDraft(policyDraftOf(next.project))
+          if (moved || briefClean) {
+            setBrief(next.project.contextJson?.brief ?? '')
+            setTeamContext(next.project.contextJson?.teamContext ?? '')
+          }
+          if (moved || saved || policyClean) setPolicyDraft(policyDraftOf(next.project))
           setError(null)
         } catch (cause) {
           setError(cause)
         }
       }, [project.id])
       React.useEffect(() => { load() }, [load])
-      const run = async (fn, message) => {
-        await act(fn, message)
-        await load()
+      const run = async (fn, message, saved = false) => {
+        const done = await act(fn, message)
+        await load(done === true && saved)
       }
 
       const work = (detail?.workItems ?? items ?? []).filter((item) => item.projectId === project.id
@@ -9384,7 +9488,7 @@ window.__ModuleLoader__.load({
         }, [
           h('p', { key: 'text', className: 'wb-muted' }, errorTitle(error, t)),
           h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('errorRetryHint')),
-          h('button', { key: 'retry', type: 'button', className: 'wb-btn', onClick: load }, t('retry')),
+          h('button', { key: 'retry', type: 'button', className: 'wb-btn', onClick: () => { load() } }, t('retry')),
         ])
       } else if (detail === null) {
         panel = h('p', { key: 'loading', className: 'wb-muted' }, t('loading'))
@@ -9776,6 +9880,22 @@ window.__ModuleLoader__.load({
                   t(AUTONOMY_LABELS[autonomy]))),
               ]),
             ]),
+            h('label', { key: 'budget', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyMaxToolCalls')),
+              h('input', {
+                key: 'input',
+                type: 'number',
+                min: 1,
+                max: 1000,
+                step: 1,
+                className: 'wb-input',
+                'data-testid': 'project-policy-max-tool-calls',
+                placeholder: t('projectPolicyInherit'),
+                value: policyDraft.maxToolCalls,
+                onChange: (event) => setPolicy({ maxToolCalls: event.target.value }),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('projectPolicyMaxToolCallsHint')),
+            ]),
             narrowingField('tools', 'toolsOn', 'policyToolsTitle', 'project-policy-tools',
               'projectPolicyToolsHint', 'projectPolicyToolsEnabled', 'read, write'),
             narrowingField('readRoots', 'readOn', 'policyReadRoots', 'project-policy-read-roots',
@@ -9800,8 +9920,9 @@ window.__ModuleLoader__.load({
                   network: policyDraft.network === '' ? null : policyDraft.network,
                   defaultAutonomy: policyDraft.defaultAutonomy === '' ? null : policyDraft.defaultAutonomy,
                   maxAutonomy: policyDraft.maxAutonomy === '' ? null : policyDraft.maxAutonomy,
+                  budget: policyDraft.maxToolCalls === '' ? null : { maxToolCalls: Number(policyDraft.maxToolCalls) },
                 },
-              }), t('projectPolicySaved')),
+              }), t('projectPolicySaved'), true),
             }, t('projectPolicySave')),
           ]),
         ])
@@ -10653,17 +10774,23 @@ window.__ModuleLoader__.load({
                 key: 'paused', className: 'wb-tag wb-tag-danger', 'data-testid': `wakeup-paused-${rule.id}`,
               }, fmt(t('wakeupPaused'), { reason: triggerPauseText(rule.state.pausedReason, t) }))
               : null,
-            rule.state?.pausedReason
-              ? h('button', {
-                key: 'resume', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
-                'data-testid': `wakeup-resume-${rule.id}`,
-                onClick: () => run(commands.resumeWakeup({ ruleId: rule.id }), t('saved')),
-              }, t('wakeupResume'))
-              : h('button', {
-                key: 'pause', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
-                'data-testid': `wakeup-pause-${rule.id}`,
-                onClick: () => run(commands.pauseWakeup({ ruleId: rule.id }), t('saved')),
-              }, t('wakeupPause')),
+            // A rule the run engine drives cannot be switched off: a button
+            // there would look like a control and do nothing.
+            rule.pausable === false
+              ? h('span', {
+                key: 'engine', className: 'wb-muted wb-small', 'data-testid': `wakeup-engine-${rule.id}`,
+              }, t('wakeupEngineDriven'))
+              : rule.state?.pausedReason
+                ? h('button', {
+                  key: 'resume', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                  'data-testid': `wakeup-resume-${rule.id}`,
+                  onClick: () => run(commands.resumeWakeup({ ruleId: rule.id }), t('saved')),
+                }, t('wakeupResume'))
+                : h('button', {
+                  key: 'pause', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                  'data-testid': `wakeup-pause-${rule.id}`,
+                  onClick: () => run(commands.pauseWakeup({ ruleId: rule.id }), t('saved')),
+                }, t('wakeupPause')),
           ]))),
           h('h3', { key: 'recent-h' }, t('wakeupRecent')),
           (wakeups.recent ?? []).length === 0
@@ -11534,11 +11661,18 @@ window.__ModuleLoader__.load({
       compaction_started: ['上下文压缩', 'Context compaction'],
       canceled: ['已取消', 'Canceled'],
       workspace_ready: ['工作区已就绪', 'Workspace ready'],
+      snapshot_ready: ['只读快照已就绪', 'Read-only snapshot ready'],
+      workspace_carried: ['已带入上次退回的改动', 'Carried over the sent-back changes'],
+      workspace_carry_failed: ['未能带入上次退回的改动', 'Could not carry over the sent-back changes'],
       workspace_failed: ['工作区准备失败', 'Workspace preparation failed'],
       workspace_committed: ['已提交到分支', 'Committed to the branch'],
       workspace_rescued: ['取消前的改动已保留到分支', 'Changes kept on the branch before cancel'],
       workspace_rescue_failed: ['取消前的改动未能保留', 'Changes could not be kept before cancel'],
       unattended_policy_unavailable: ['宿主不支持无人值守策略', 'Host has no unattended policy'],
+      tools_unavailable: ['本阶段没有任何工具', 'This stage has no tool'],
+      gate_passed: ['把关通过', 'Gate passed'],
+      gate_failed: ['把关未通过', 'Gate failed'],
+      gate_verdict_missing: ['把关阶段未写判定行', 'Gate stage wrote no verdict line'],
       lost: ['运行时已丢失', 'Lost by the runtime'],
       interrupted: ['已中断', 'Interrupted'],
       resumed: ['已恢复', 'Resumed'],
@@ -13582,6 +13716,10 @@ window.__ModuleLoader__.load({
             const isolation = run.isolation ?? null
             const degraded = isolation?.kind === 'none' && Array.isArray(isolation.degraded)
               && isolation.degraded.length > 0 ? isolation : null
+            // A read-only run in a repository reads a snapshot: the commit it
+            // was taken at, and nothing else. It has no branch and nothing to
+            // commit or merge, so its row says that instead of the worktree's.
+            const snapshot = isolation?.kind === 'snapshot' ? isolation : null
             const workspace = detail.runWorkspace?.runId === run.id ? detail.runWorkspace : null
             const workspaceTerminal = !['running', 'waiting_approval', 'paused'].includes(run.status)
             // How the commit of the accepted work is going. Accepted work that
@@ -13631,7 +13769,19 @@ window.__ModuleLoader__.load({
                 degraded === null ? null : h('p', {
                   key: 'degraded', className: 'wb-run-note', 'data-testid': `run-degraded-${run.id}`,
                 }, fmt(t('runDegraded'), { reason: t(`degraded_${degraded.reason}`) })),
-                workspace === null ? null : h('div', {
+                snapshot === null ? null : h('div', {
+                  key: 'snapshot', className: 'wb-run-workspace',
+                  'data-testid': `run-snapshot-${run.id}`,
+                }, [
+                  h('span', {
+                    key: 'base', className: 'wb-muted wb-small', title: workspace?.path ?? undefined,
+                  }, fmt(t('runSnapshot'), { sha: String(workspace?.baseCommit ?? '').slice(0, 7) })),
+                  h('span', {
+                    key: 'status', className: 'wb-muted wb-small',
+                    'data-testid': `run-snapshot-status-${run.id}`,
+                  }, t(`runWorkspaceStatus_${workspace?.status ?? 'removed'}`)),
+                ]),
+                workspace === null || snapshot !== null ? null : h('div', {
                   key: 'workspace', className: 'wb-run-workspace',
                   'data-testid': `run-workspace-${run.id}`,
                 }, [
@@ -15329,7 +15479,19 @@ window.__ModuleLoader__.load({
         return assignment.attempt > 1 ? `${title} · ${fmt(t('attemptNo'), { n: assignment.attempt })}` : title
       }
 
-
+      // The dialog outlives the click that opened it, and polls keep arriving
+      // meanwhile, so what it shows follows the task: the row itself for its
+      // verdict, and the newest version of the same file, because every
+      // version is a row of its own and the server refuses a verdict on
+      // anything older.
+      const shownArtifact = (() => {
+        if (previewArtifact === null) return null
+        const rows = detail.artifacts ?? []
+        const opened = rows.find((entry) => entry.id === previewArtifact.id) ?? previewArtifact
+        return rows
+          .filter((entry) => entry.uri === opened.uri && entry.version > opened.version)
+          .sort((a, b) => b.version - a.version)[0] ?? opened
+      })()
 
       const roomTabs = [
         ['brief', t('roomBrief')],
@@ -15499,16 +15661,16 @@ window.__ModuleLoader__.load({
         }),
         previewArtifact === null ? null : h(DeliverableDialog, {
           key: 'deliverable',
-          artifact: previewArtifact,
+          artifact: shownArtifact,
           item,
-          origin: artifactOrigin(previewArtifact),
+          origin: artifactOrigin(shownArtifact),
           simulatedRuntime,
           t,
           busy,
           act,
           onAutoCompleted: () => offerCompleteUndo(true),
           onRequestChanges: () => {
-            setChangeNote({ artifact: previewArtifact })
+            setChangeNote({ artifact: shownArtifact })
             setPreviewArtifact(null)
           },
           onClose: () => setPreviewArtifact(null),
@@ -18420,6 +18582,9 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
       // about new tasks.
       const [policyDefault, setPolicyDefault] = React.useState(storedPolicy.defaultAutonomy ?? 'assisted')
       const [policyCeiling, setPolicyCeiling] = React.useState(storedPolicy.maxAutonomy ?? '')
+      // How many tool calls one stage may spend. Empty means the built-in
+      // default; a project may lower it, never raise it.
+      const [policyMaxToolCalls, setPolicyMaxToolCalls] = React.useState(storedPolicy.budget?.maxToolCalls ?? '')
       const [policyBusy, setPolicyBusy] = React.useState(false)
       const [policyNotice, setPolicyNotice] = React.useState(null)
       // The workspace root is a stored setting, changed here by a person and
@@ -18445,6 +18610,7 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
         setPolicyCeiling(policy.maxAutonomy ?? '')
+        setPolicyMaxToolCalls(policy.budget?.maxToolCalls ?? '')
       }, [settings.workspace?.updatedAt])
 
       // Keep the last successful backup visible until the next one; after a
@@ -19225,6 +19391,21 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
                 }, t(AUTONOMY_LABELS[autonomy]))),
               ]),
             ]),
+            h('label', { key: 'budget', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyMaxToolCalls')),
+              h('input', {
+                key: 'input',
+                type: 'number',
+                min: 1,
+                max: 1000,
+                step: 1,
+                className: 'wb-input',
+                'data-testid': 'policy-max-tool-calls',
+                value: policyMaxToolCalls,
+                onChange: (event) => setPolicyMaxToolCalls(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('policyMaxToolCallsHint')),
+            ]),
           ]),
           h('p', { key: 'autonomy-hint', className: 'wb-muted wb-small' }, t('policyDefaultHint')),
           h('div', { key: 'actions', className: 'wb-inline' }, [
@@ -19248,6 +19429,7 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
                       network: policyNetwork,
                       defaultAutonomy: policyDefault,
                       maxAutonomy: policyCeiling === '' ? null : policyCeiling,
+                      budget: policyMaxToolCalls === '' ? null : { maxToolCalls: Number(policyMaxToolCalls) },
                       scripts: {
                         setup: setupScript.trim() === '' ? null : setupScript.trim(),
                         cleanup: cleanupScript.trim() === '' ? null : cleanupScript.trim(),

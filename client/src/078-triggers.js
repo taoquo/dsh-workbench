@@ -373,17 +373,23 @@
                 key: 'paused', className: 'wb-tag wb-tag-danger', 'data-testid': `wakeup-paused-${rule.id}`,
               }, fmt(t('wakeupPaused'), { reason: triggerPauseText(rule.state.pausedReason, t) }))
               : null,
-            rule.state?.pausedReason
-              ? h('button', {
-                key: 'resume', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
-                'data-testid': `wakeup-resume-${rule.id}`,
-                onClick: () => run(commands.resumeWakeup({ ruleId: rule.id }), t('saved')),
-              }, t('wakeupResume'))
-              : h('button', {
-                key: 'pause', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
-                'data-testid': `wakeup-pause-${rule.id}`,
-                onClick: () => run(commands.pauseWakeup({ ruleId: rule.id }), t('saved')),
-              }, t('wakeupPause')),
+            // A rule the run engine drives cannot be switched off: a button
+            // there would look like a control and do nothing.
+            rule.pausable === false
+              ? h('span', {
+                key: 'engine', className: 'wb-muted wb-small', 'data-testid': `wakeup-engine-${rule.id}`,
+              }, t('wakeupEngineDriven'))
+              : rule.state?.pausedReason
+                ? h('button', {
+                  key: 'resume', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                  'data-testid': `wakeup-resume-${rule.id}`,
+                  onClick: () => run(commands.resumeWakeup({ ruleId: rule.id }), t('saved')),
+                }, t('wakeupResume'))
+                : h('button', {
+                  key: 'pause', type: 'button', className: 'wb-btn wb-btn-small', disabled: busy,
+                  'data-testid': `wakeup-pause-${rule.id}`,
+                  onClick: () => run(commands.pauseWakeup({ ruleId: rule.id }), t('saved')),
+                }, t('wakeupPause')),
           ]))),
           h('h3', { key: 'recent-h' }, t('wakeupRecent')),
           (wakeups.recent ?? []).length === 0

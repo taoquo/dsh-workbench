@@ -78,8 +78,14 @@ export function createDispatcher({
   // time, work on different repositories runs side by side.
   const lanes = new Map()
 
-  function claim(limit, kinds) {
-    return ro.claimOutbox(nowIso(), limit, kinds, { owner, leaseMs })
+  // The claim decides what is due and the retry stamps when the next attempt
+  // is; both read the injected clock, the claim once per drain and the retry
+  // when the attempt is given up (a workspace lane can run for a long time
+  // before its step fails). Read from two clocks — the wall clock for one and
+  // the injected one for the other — a row stamped from the injected clock was
+  // compared against the wall clock and waited for the wrong amount of time.
+  function claim(limit, kinds, now) {
+    return ro.claimOutbox(new Date(now).toISOString(), limit, kinds, { owner, leaseMs })
   }
 
   function retry(message, error) {
@@ -252,7 +258,8 @@ export function createDispatcher({
     owner,
     /** Process at most `limit` due assignment messages. Synchronous, so tests are deterministic. */
     drain({ limit = 10 } = {}) {
-      const messages = claim(limit, ['assignment.dispatch'])
+      const now = clock()
+      const messages = claim(limit, ['assignment.dispatch'], now)
       const summary = { claimed: messages.length, dispatched: 0, skipped: 0, failed: 0, retried: 0, lost: 0 }
       for (const message of messages) {
         const outcome = dispatchOne(message)
@@ -268,7 +275,8 @@ export function createDispatcher({
      * other has not claimed, and waits its turn behind the lane it shares.
      */
     async drainAsync({ limit = 10 } = {}) {
-      const messages = claim(limit, WORKSPACE_KINDS)
+      const now = clock()
+      const messages = claim(limit, WORKSPACE_KINDS, now)
       const summary = { claimed: messages.length, dispatched: 0, skipped: 0, failed: 0, retried: 0, lost: 0 }
       const byLane = new Map()
       for (const message of messages) {

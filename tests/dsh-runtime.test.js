@@ -22,11 +22,14 @@ function fakeHost({
   // `manual` leaves every turn open until the test ends or aborts it, which is
   // what an interrupt needs; `cancelThrows` is a host that refuses the abort;
   // `noCancel` is one whose agent cannot be aborted at all; `followupFails` is
-  // how many instructions it rejects; `hangAfterCancel` is a host whose turn
-  // never reports as settled once it was aborted — the slice it applies to may
-  // be chosen by the agent's creation index. `failAppend` names an event type
-  // the session refuses to record.
+  // how many instructions it rejects; `followupRejects` is a host that takes
+  // every message, runs its turn, and then answers with a promise that
+  // rejects; `hangAfterCancel` is a host whose turn never reports as settled
+  // once it was aborted — the slice it applies to may be chosen by the agent's
+  // creation index. `failAppend` names an event type the session refuses to
+  // record.
   manual = false, cancelThrows = false, noCancel = false, followupFails = 0,
+  followupRejects = false,
   hangAfterCancel = false, partial = '被中断的前半句', failAppend = null,
 } = {}) {
   const seen = {
@@ -140,23 +143,27 @@ function fakeHost({
         append('turn/start', { turn })
         if (manual) {
           running = { turn }
-          return
+        } else {
+          toolCalls.forEach((name, index) => {
+            const callId = `call_${turn}_${index + 1}`
+            append('tool/call', {
+              turn, step: 1, callId, name, arguments: JSON.stringify({ query: `${name} 的关键词` }),
+            })
+            append('tool/result', {
+              turn,
+              step: 1,
+              message: { role: 'tool', name, callId, content: [{ type: 'text', text: `${name} 的结果` }] },
+            })
+          })
+          append('assistant/message', {
+            turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: reply }] },
+          })
+          append('turn/end', { turn, reason: 'end_turn' })
         }
-        toolCalls.forEach((name, index) => {
-          const callId = `call_${turn}_${index + 1}`
-          append('tool/call', {
-            turn, step: 1, callId, name, arguments: JSON.stringify({ query: `${name} 的关键词` }),
-          })
-          append('tool/result', {
-            turn,
-            step: 1,
-            message: { role: 'tool', name, callId, content: [{ type: 'text', text: `${name} 的结果` }] },
-          })
-        })
-        append('assistant/message', {
-          turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: reply }] },
-        })
-        append('turn/end', { turn, reason: 'end_turn' })
+        // The host took the message and ran its turn, and still answers the
+        // call with a rejection: a delivery it reports by way of a promise
+        // rather than by throwing.
+        return followupRejects ? Promise.reject(new Error('followup rejected later')) : undefined
       }
       const handle = {
         agent: {
@@ -478,16 +485,33 @@ test('canceling a live stage emits nothing further', async () => {
   assert.deepEqual(host.seen.cancelCauses, [{ kind: 'user' }])
 })
 
-test('with no configured tools the stage denies every inherited tool', async () => {
+test('with no configured tools the stage denies every inherited tool, and says it ran with none', async () => {
   const host = fakeHost()
-  const runtime = createDshRuntime({ getService: host.getService, enabled: true })
+  const warnings = []
+  const runtime = createDshRuntime({
+    getService: host.getService, enabled: true, warn: (message) => warnings.push(message),
+  })
+  const events = []
   runtime.startAssignment({
-    assignment: assignment(), workItem: workItem(), stage: stage(), emit: () => {},
+    assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
   })
   await tick()
   const tools = fakeToolsContext()
   host.seen.setup(tools.ctx)
   assert.deepEqual(tools.calls, [{ allow: [] }])
+
+  // A stage that could call nothing still finishes, so the stream and the log
+  // have to say why its answer came from the brief alone.
+  const entries = events
+    .filter((event) => event.type === 'assignment.activity')
+    .flatMap((event) => event.payload.entries)
+  const said = entries.find((entry) => entry.kind === 'system' && entry.payload.event === 'tools_unavailable')
+  assert.ok(said, 'the stream records that the stage had no tool')
+  assert.equal(said.payload.reason, 'no tool is configured for stages')
+  assert.ok(warnings.some((warning) => /wb-asg_test_1 runs with no tool: no tool is configured for stages/.test(warning)))
+  const completed = events.find((event) => event.type === 'assignment.completed')
+  assert.deepEqual(completed.payload.report.tools, [])
+  assert.deepEqual(completed.payload.report.deniedTools, [])
 })
 
 test('configured read-only tools are allowed, named in the prompt, and recorded', async () => {
@@ -605,6 +629,10 @@ test('the tools a stage gets are the deployment lists narrowed by capability, is
         .filter((event) => event.type === 'assignment.activity')
         .flatMap((event) => event.payload.entries)
         .find((entry) => entry.kind === 'system' && entry.payload.event === 'session_created').payload,
+      unavailable: events
+        .filter((event) => event.type === 'assignment.activity')
+        .flatMap((event) => event.payload.entries)
+        .find((entry) => entry.kind === 'system' && entry.payload.event === 'tools_unavailable')?.payload ?? null,
     }
   }
   const WRITE = ['write', 'edit', 'apply_patch', 'str_replace_editor']
@@ -657,6 +685,17 @@ test('the tools a stage gets are the deployment lists narrowed by capability, is
   const offline = await run({ isolation: { kind: 'worktree' }, network: false })
   assert.deepEqual(offline.allow, ['read', 'glob', ...WRITE, 'bash'])
   assert.deepEqual(offline.created.denied, [{ name: 'web_search', reason: 'network' }])
+  assert.equal(offline.unavailable, null, 'a stage that still has tools says nothing')
+
+  // Nothing is left at all: the stage had tools to ask for and every one was
+  // refused. The report and the stream name them, so "no tool" is answerable.
+  const nothing = await run({ isolation: { kind: 'none' }, tools: ['bash'] }, { capabilities: ['read'] })
+  assert.deepEqual(nothing.allow, [])
+  assert.deepEqual(nothing.report.tools, [])
+  assert.ok(nothing.created.denied.length > 0)
+  assert.deepEqual(nothing.report.deniedTools, nothing.created.denied)
+  assert.match(nothing.unavailable.reason, /^every candidate tool was denied \(/)
+  assert.match(nothing.unavailable.reason, /bash: (capability|isolation)/)
 
   // A host that does not expose a name is the last word.
   const host2 = fakeHost({ presets: { default: 'standard' }, toolsVisible: ['read', 'glob', 'bash', 'write'] })
@@ -877,6 +916,8 @@ for (const [label, options] of [
     assert.deepEqual(entries.map(describeEntry), [
       'system:session_created',
       'brief:true',
+      // The test runtime configures no tool, so every stage says so.
+      'system:tools_unavailable',
       'system:approval_policy',
       'system:turn_started',
       'tool:read call',
@@ -970,6 +1011,8 @@ test('an interrupt aborts the running turn and the stage delivers the next turn\
   assert.deepEqual(lines, [
     'system:session_created',
     'brief:true',
+    // The test runtime configures no tool, so every stage says so.
+    'system:tools_unavailable',
     'system:approval_policy',
     'system:turn_started',
     'system:interrupted',
@@ -1086,6 +1129,146 @@ test('every slice of a fan-out is interrupted, and each delivers its own next tu
   assert.match(completed.payload.report.content, /并行汇总 2\/2/)
   assert.match(completed.payload.report.content, /切片二的新答复/)
   assert.match(completed.payload.report.content, /切片一的新答复/)
+})
+
+// ── steer ───────────────────────────────────────────────────────────────────
+
+test('every live slice of a fan-out is steered, and a slice that has finished is not', async () => {
+  const host = fakeHost({ manual: true })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000 })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage({ fanout: { count: 3, label: 'source slice' } }),
+    emit: (event) => events.push(event),
+  })
+  await tick()
+  assert.equal(host.seen.prompts.length, 3)
+
+  // The first slice has answered and its session is being disposed: an
+  // instruction has nowhere left to land there.
+  host.endTurn('切片一的答复', 0)
+  await tick()
+
+  assert.deepEqual(runtime.steer('asg_test_1', '都改成表格'), { delivered: true, reason: null })
+  assert.equal(host.seen.prompts.length, 5, 'the two slices still running were told')
+  for (const prompt of host.seen.prompts.slice(3)) {
+    const instruction = prompt.content[0].text
+    assert.match(instruction, /人工在运行中插入的指令/)
+    assert.match(instruction, /都改成表格/)
+  }
+
+  host.endTurn('切片二的新答复', 1)
+  await tick()
+  host.endTurn('切片三的新答复', 2)
+  await tick()
+  const completed = events.find((event) => event.type === 'assignment.completed')
+  assert.ok(completed)
+  assert.match(completed.payload.report.content, /并行汇总 3\/3/)
+})
+
+test('a steer one slice refuses is not recorded as delivered', async () => {
+  const host = fakeHost({ manual: true, followupFails: 1 })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 2000 })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage({ fanout: { count: 3, label: 'source slice' } }),
+    emit: (event) => events.push(event),
+  })
+  await tick()
+  assert.equal(host.seen.prompts.length, 3)
+
+  // One slice never heard it, so the caller has to keep the instruction for
+  // the next stage instead of recording it as seen.
+  const outcome = runtime.steer('asg_test_1', '都改成表格')
+  assert.equal(outcome.delivered, false)
+  assert.equal(outcome.reason, 'steer.host_rejected')
+  assert.match(outcome.detail, /followup rejected/)
+  assert.equal(host.seen.rejected, 1)
+  assert.equal(host.seen.prompts.length, 5, 'the other two slices were still told')
+
+  // A refused instruction does not hold the stage up: every slice finishes on
+  // a turn of its own.
+  host.endTurn('切片一的答复', 0)
+  await tick()
+  host.endTurn('切片二的新答复', 1)
+  await tick()
+  host.endTurn('切片三的新答复', 2)
+  await tick()
+  const completed = events.find((event) => event.type === 'assignment.completed')
+  assert.ok(completed)
+  assert.match(completed.payload.report.content, /并行汇总 3\/3/)
+})
+
+test('a followup the host rejects after taking it is reported, and nothing escapes as an unhandled rejection', async () => {
+  const warnings = []
+  const escaped = []
+  const onUnhandled = (reason) => escaped.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    // A stage: its brief, a steer, then an interrupt.
+    const host = fakeHost({ manual: true, followupRejects: true })
+    const runtime = createDshRuntime({
+      getService: host.getService, enabled: true, timeoutMs: 2000,
+      warn: (message) => warnings.push(message),
+    })
+    const events = []
+    runtime.startAssignment({
+      assignment: assignment(), workItem: workItem(), stage: stage(), emit: (event) => events.push(event),
+    })
+    await tick()
+    assert.equal(host.seen.prompts.length, 1, 'the brief is the first turn')
+
+    assert.deepEqual(runtime.steer('asg_test_1', '改成表格'), { delivered: true, reason: null })
+    assert.deepEqual(await runtime.interrupt('asg_test_1', '再改成列表'), {
+      delivered: true, reason: null, mode: 'turn_abort', slices: 1,
+    })
+    host.endTurn('最终答复')
+    await tick()
+    const completed = events.find((event) => event.type === 'assignment.completed')
+    assert.ok(completed, 'the stage finishes on the answer to the last turn')
+    assert.equal(completed.payload.report.content, '最终答复')
+
+    // The one-shot sessions: criteria, a brief, a review.
+    const oneShot = (reply) => {
+      const session = fakeHost({ reply, followupRejects: true })
+      return createDshRuntime({
+        getService: session.getService, enabled: true, timeoutMs: 2000,
+        warn: (message) => warnings.push(message),
+      })
+    }
+    const drafted = await oneShot('{"type":"engineering","typeReason":"要改代码","criteria":[{"description":"README 第 3 行是 receive","required":true}]}')
+      .draftCriteria({ brief: { title: '修复 README 里的错别字', objective: 'recieve → receive' } })
+    assert.deepEqual(drafted.criteria, [{ description: 'README 第 3 行是 receive', required: true }])
+    const brief = await oneShot('{"type":"engineering","typeReason":"要改代码","title":"修复登录超时","objective":"修复登录超时并补测试。","scope":["定位原因"],"exclusions":[],"acceptanceCriteria":["会话 30 分钟后过期"]}')
+      .draftBrief({ brief: { title: '登录超时', objective: '用户反馈登录后会超时' } })
+    assert.equal(brief.brief.title, '修复登录超时')
+    const review = await oneShot('{"summary":"缺一条来源","criteria":[{"id":"ac_1","verdict":"inconclusive","reason":"正文没有给出处"}]}')
+      .reviewReport({
+        workItem: workItem(), criteria: [{ id: 'ac_1', description: '包含角色分工' }], report: { content: '正文' },
+      })
+    assert.equal(review.verdicts[0].status, 'inconclusive')
+
+    // A rejection nothing handled is reported once the microtasks of its tick
+    // have run, so one more tick is the whole wait for it.
+    await tick()
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
+
+  assert.deepEqual(escaped, [], 'no rejection escaped')
+  // The stage's session configures no tool and says so in the log; the
+  // followups are the warnings this test is about.
+  const guarded = warnings.filter((warning) => /could not deliver/.test(warning))
+  assert.equal(guarded.length, 6, 'every followup the adapter sent was guarded')
+  for (const warning of guarded) {
+    assert.match(warning, /could not deliver/)
+    assert.match(warning, /followup rejected later/)
+  }
+  assert.ok(warnings.some((warning) => /wb-asg_test_1 runs with no tool/.test(warning)))
 })
 
 test('the drafter and the reviewer refuse an agent context with no tools service', async () => {
@@ -1633,6 +1816,8 @@ for (const [label, options] of [
     assert.deepEqual(entries.map(describeEntry), [
       'system:session_created',
       'brief:true',
+      // The test runtime configures no tool, so every stage says so.
+      'system:tools_unavailable',
       'system:approval_policy',
       'system:turn_started',
       'tool:read call',
@@ -1757,6 +1942,8 @@ test('an abort that never settles fails the stage: no truncated deliverable is l
   assert.deepEqual(lines, [
     'system:session_created',
     'brief:true',
+    // The test runtime configures no tool, so every stage says so.
+    'system:tools_unavailable',
     'system:approval_policy',
     'system:turn_started',
     'system:interrupted',
@@ -2034,4 +2221,17 @@ test('a model route set in the workbench wins over the bundle route, and the rep
   })
   assert.deepEqual(unreadable.selected, { provider: 'acme', model: 'bundle-model' })
   assert.equal(unreadable.report.modelRouteSource, 'config')
+})
+
+test('a gate stage is told to end its answer with the verdict line; an ordinary stage is not', () => {
+  const base = { workItem: workItem(), tools: ['read'] }
+  const gate = promptFor({ ...base, stage: stage({ gate: true }) })
+  assert.match(gate, /本阶段是把关阶段/)
+  assert.match(gate, /判定：通过/)
+  assert.match(gate, /判定：不通过/)
+  assert.match(gate, /原因：/)
+
+  const ordinary = promptFor({ ...base, stage: stage() })
+  assert.doesNotMatch(ordinary, /把关阶段/)
+  assert.doesNotMatch(ordinary, /判定：/)
 })

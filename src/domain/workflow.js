@@ -106,6 +106,11 @@ export function validateManifest(manifest) {
     }
     const actions = stage.protectedActions ?? []
     if (!Array.isArray(actions)) fail(`workflow ${manifest.id} stage ${stage.id} protectedActions must be an array`)
+    // A gate stage decides whether the stages after it run. A value that is
+    // not true or false would be read as "not a gate" without anyone noticing.
+    if (stage.gate !== undefined && typeof stage.gate !== 'boolean') {
+      fail(`workflow ${manifest.id} stage ${stage.id} gate must be true or false`)
+    }
     // Principles are a closed list (1–24). A typo must fail at load, not
     // silently produce a stage with no method.
     if (stage.principles !== undefined) {

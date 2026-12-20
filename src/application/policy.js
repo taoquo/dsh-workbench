@@ -6,7 +6,8 @@
  * combines by intersection, by the stricter value, or by filtering — never by
  * widening — so a person can lock a project down without a second place that
  * can grant more than the workspace already does. Task-level read-only mounts
- * stay an explicit exception made on the task itself.
+ * stay an explicit exception made on the task itself. The tool-call ceiling
+ * follows the same rule: the workspace sets it, a project may only lower it.
  */
 
 import { createHash } from 'node:crypto'
@@ -19,6 +20,15 @@ import { inside } from './paths.js'
 const NETWORK_RANK = Object.freeze({ none: 0, 'web-read': 1, 'web-full': 2 })
 const AUTONOMY_RANK = Object.freeze({ manual: 0, assisted: 1, bounded_auto: 2 })
 const NETWORK_VALUES = ['web-read', 'web-full', 'none', true, false]
+
+/**
+ * How many tool calls one stage assignment may spend when no policy names a
+ * ceiling, and the most a policy may name. Measured on a real host on
+ * 2026-12-20: the model needed 51 to 54 calls for a read-only fan-out stage
+ * and for a release preflight, so 50 stopped a stage that was working.
+ */
+export const DEFAULT_MAX_TOOL_CALLS = 150
+export const MAX_TOOL_CALLS_ALLOWED = 1000
 
 const trimmedList = (value) => (Array.isArray(value) ? value : [])
   .filter((entry) => typeof entry === 'string' && entry.trim() !== '')
@@ -75,6 +85,17 @@ function tighterTools(workspaceTools, projectTools) {
   if (projectTools === null) return workspaceTools
   const allowed = new Set(projectTools)
   return [...new Set(workspaceTools.filter((tool) => allowed.has(tool)))]
+}
+
+/**
+ * The tool-call ceiling a policy names, or null when it names none. Only a
+ * whole number within the allowed range counts; anything else is no ceiling.
+ */
+function toolCallCeiling(budget) {
+  const value = budget !== null && typeof budget === 'object' && !Array.isArray(budget)
+    ? budget.maxToolCalls
+    : undefined
+  return Number.isInteger(value) && value >= 1 && value <= MAX_TOOL_CALLS_ALLOWED ? value : null
 }
 
 /**
@@ -135,6 +156,25 @@ export function applyPolicyUpdate(current, source, { inheritNull = false } = {})
           .map((entry) => entry.trim())
     }
   }
+  // How many tool calls one stage assignment may spend. A ceiling, not a
+  // permission: the workspace sets it and a project may only lower it.
+  if (source.budget !== undefined) {
+    if (inheritNull && source.budget === null) {
+      delete next.budget
+    } else {
+      if (source.budget !== null && (typeof source.budget !== 'object' || Array.isArray(source.budget))) {
+        validation('budget must be an object or null', { field: 'budget' })
+      }
+      const ceiling = source.budget === null ? null : source.budget.maxToolCalls
+      if (ceiling !== undefined && ceiling !== null
+        && !(Number.isInteger(ceiling) && ceiling >= 1 && ceiling <= MAX_TOOL_CALLS_ALLOWED)) {
+        validation(`budget.maxToolCalls must be a whole number between 1 and ${MAX_TOOL_CALLS_ALLOWED}`, {
+          field: 'budget.maxToolCalls',
+        })
+      }
+      next.budget = { maxToolCalls: ceiling ?? null }
+    }
+  }
   return next
 }
 
@@ -190,6 +230,12 @@ export function resolvePolicy(workspacePolicy = {}, projectPolicy = {}, {
   const projectDefault = AUTONOMY.includes(project.defaultAutonomy) ? project.defaultAutonomy : null
   const defaultAutonomy = tighterAutonomy(workspaceDefault, projectDefault)
 
+  // The tool-call ceiling is the workspace's (or the built-in default), and a
+  // project may only lower it: one place still decides what the most is.
+  const workspaceCeiling = toolCallCeiling(workspace.budget) ?? DEFAULT_MAX_TOOL_CALLS
+  const projectCeiling = toolCallCeiling(project.budget)
+  const maxToolCalls = projectCeiling === null ? workspaceCeiling : Math.min(workspaceCeiling, projectCeiling)
+
   return {
     readRoots,
     writeRoots,
@@ -197,6 +243,7 @@ export function resolvePolicy(workspacePolicy = {}, projectPolicy = {}, {
     tools,
     maxAutonomy,
     defaultAutonomy,
+    maxToolCalls,
   }
 }
 

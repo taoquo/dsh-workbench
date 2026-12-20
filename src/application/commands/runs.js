@@ -43,6 +43,41 @@ export function createRunCommands(ctx) {
   let lastOutboxPrune = 0
 
   /**
+   * The facts only a tick may write: an approval past its deadline is expired,
+   * and finished outbox rows past the retention window are forgotten. The
+   * dispatch command and the wake timer both come through here, so a store
+   * nobody presses the button on is kept exactly as one that is. Returns how
+   * many approvals expired.
+   */
+  function runPeriodicMaintenance() {
+    // An approval past its deadline is a fact, and the tick is where facts
+    // are written: a read never changes the store, so a GET cannot be the
+    // thing that expires a request (or hold a write lock to do it).
+    let expired = 0
+    try {
+      expired = ro.expireApprovals()
+    } catch (error) {
+      warn(`workbench: approval expiry failed: ${error?.message ?? error}`)
+    }
+    // The outbox's history has a retention window, and the tick is where it
+    // is enforced. Once an hour is often enough for a window of days.
+    const now = Date.now()
+    if (now - lastOutboxPrune >= OUTBOX_PRUNE_EVERY_MS) {
+      lastOutboxPrune = now
+      try {
+        const before = new Date(now - OUTBOX_RETENTION_DAYS * 86_400_000).toISOString()
+        const pruned = transaction(db, () => ro.pruneFinishedOutbox(before))
+        if (pruned > 0) {
+          warn(`workbench: pruned ${pruned} finished outbox message(s) older than ${OUTBOX_RETENTION_DAYS} days`)
+        }
+      } catch (error) {
+        warn(`workbench: outbox prune failed: ${error?.message ?? error}`)
+      }
+    }
+    return expired
+  }
+
+  /**
    * The workspace is the permission surface. A task inherits it and may add
    * explicit read-only mounts; nothing here can widen the deployment's tools.
    *
@@ -116,9 +151,10 @@ export function createRunCommands(ctx) {
       return { cwd: base, readRoots, ...shared, writeRoots: policyWriteRoots, isolation: { kind: 'none' } }
     }
     // What isolates a stage is the run's own record, and nothing else. A run
-    // that says `worktree` has one — they are created together, and no stage
-    // of such a run starts before its preparation has finished.
-    if (run.isolation?.kind !== 'worktree') {
+    // that says `worktree` or `snapshot` has one — they are created together,
+    // and no stage of such a run starts before its preparation has finished.
+    const snapshot = run.isolation?.kind === 'snapshot'
+    if (run.isolation?.kind !== 'worktree' && !snapshot) {
       const isolation = run?.isolation?.kind === 'none' && Array.isArray(run.isolation.degraded)
         ? run.isolation
         : { kind: 'none', degraded: ['edit', 'execute'], reason: 'unavailable' }
@@ -131,9 +167,9 @@ export function createRunCommands(ctx) {
       // without the isolation its run promised.
       conflict('this run is isolated in a worktree that no longer exists', { runId: run.id })
     }
-    // The user's checkout is off the list on purpose: a writable run must not
-    // see — or be confused by — changes that are not its own. Policy roots and
-    // mounts that point outside the repository stay.
+    // The user's checkout is off the list on purpose: a run must not see — or
+    // be confused by — changes that are not its own. Policy roots and mounts
+    // that point outside the repository stay.
     const repoRoot = resolve(runWorkspace.repoRoot)
     const outside = (entry) => typeof entry === 'string' && entry !== ''
       && !inside(repoRoot, resolve(expandHome(entry)))
@@ -146,13 +182,18 @@ export function createRunCommands(ctx) {
         ...(existsSync(attachmentDirForItem) ? [attachmentDirForItem] : []),
       ])],
       ...shared,
-      writeRoots: [...new Set([runWorkspace.path, ...policyWriteRoots.filter(outside).filter((entry) => !inStore(entry))])],
-      isolation: {
-        kind: 'worktree',
-        path: runWorkspace.path,
-        branch: runWorkspace.branch,
-        baseCommit: runWorkspace.baseCommit,
-      },
+      // A snapshot is read and nothing else: no path in it is writable.
+      writeRoots: snapshot
+        ? []
+        : [...new Set([runWorkspace.path, ...policyWriteRoots.filter(outside).filter((entry) => !inStore(entry))])],
+      isolation: snapshot
+        ? { kind: 'snapshot', path: runWorkspace.path, baseCommit: runWorkspace.baseCommit }
+        : {
+            kind: 'worktree',
+            path: runWorkspace.path,
+            branch: runWorkspace.branch,
+            baseCommit: runWorkspace.baseCommit,
+          },
     }
   }
 
@@ -479,29 +520,7 @@ export function createRunCommands(ctx) {
     },
 
     dispatch: command({ tx: false, operator: 'dispatching queued work' }, ({ limit } = {}) => {
-      // An approval past its deadline is a fact, and the tick is where facts
-      // are written: a read never changes the store, so a GET cannot be the
-      // thing that expires a request (or hold a write lock to do it).
-      let expired = 0
-      try {
-        expired = ro.expireApprovals()
-      } catch (error) {
-        warn(`workbench: approval expiry failed: ${error?.message ?? error}`)
-      }
-      // The outbox's history has a retention window, and the tick is where it
-      // is enforced. Once an hour is often enough for a window of days.
-      if (Date.now() - lastOutboxPrune >= OUTBOX_PRUNE_EVERY_MS) {
-        lastOutboxPrune = Date.now()
-        try {
-          const before = new Date(Date.now() - OUTBOX_RETENTION_DAYS * 86_400_000).toISOString()
-          const pruned = transaction(db, () => ro.pruneFinishedOutbox(before))
-          if (pruned > 0) {
-            warn(`workbench: pruned ${pruned} finished outbox message(s) older than ${OUTBOX_RETENTION_DAYS} days`)
-          }
-        } catch (error) {
-          warn(`workbench: outbox prune failed: ${error?.message ?? error}`)
-        }
-      }
+      const expired = runPeriodicMaintenance()
       // Sweep first: a review that crossed the threshold should be recorded
       // even when there is no outbox message to deliver.
       let wakes = { fired: [] }
@@ -658,6 +677,13 @@ export function createRunCommands(ctx) {
         // again and again has had its chance at boot.
         let nextBackupCheckAt = Date.now() + BACKUP_CHECK_MS
         ctx.wakeTimer = setInterval(() => {
+          // A deadline that passes while nobody presses the button is still a
+          // fact, so the timer writes the same ones the command does.
+          try {
+            runPeriodicMaintenance()
+          } catch (error) {
+            warn(`workbench: periodic maintenance failed: ${error?.message ?? error}`)
+          }
           try {
             ctx.sweepWakes()
           } catch (error) {

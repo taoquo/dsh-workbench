@@ -182,6 +182,12 @@ export function resolveConfig(config = {}) {
   if (config.runtime !== undefined && config.runtime !== null && config.runtime !== 'dsh' && config.runtime !== 'local') {
     warnings.push(`runtime: ${describe(config.runtime)} is not an adapter (local or dsh); using dsh`)
   }
+  // A stage of the real runtime acts only through the tools it is granted.
+  // With none configured every stage answers from its brief alone and still
+  // finishes, so a task can look done while nothing was read or written.
+  if (runtime === 'dsh' && runtimeTools.length === 0 && writableTools.length === 0 && shellTools.length === 0) {
+    warnings.push('no tool is configured for stages (runtimeTools, writableTools and shellTools are empty); every stage will run without tools')
+  }
   // The credential the API asks for when the host has no connection service.
   // Left unset, the plugin makes one per run and prints it.
   const apiToken = typeof config.apiToken === 'string' && config.apiToken.trim() !== '' ? config.apiToken.trim() : null

@@ -63,15 +63,16 @@ test('a stage may only pause for a protected action its workflow declares', () =
   }, { runtime: rogue })
 })
 
-test('only a human actor may decide an approval', () => {
-  withWorkbench(({ service, drain }) => {
+test('only a human actor may decide an approval', async () => {
+  await withWorkbench(async ({ service, drain }) => {
     const { item, approval } = pausedDocument(service, drain)
-    assert.throws(
-      () => service.decideApproval({ id: approval.id, decision: 'approved' }, 'agent:model'),
+    // Deciding is asynchronous, so a refusal is a rejection.
+    await assert.rejects(
+      service.decideApproval({ id: approval.id, decision: 'approved' }, 'agent:model'),
       (error) => error.code === 'FORBIDDEN' && /human actor/.test(error.message),
     )
-    assert.throws(
-      () => service.decideApproval({ id: approval.id, decision: 'approved' }, 'system:runs'),
+    await assert.rejects(
+      service.decideApproval({ id: approval.id, decision: 'approved' }, 'system:runs'),
       (error) => error.code === 'FORBIDDEN',
     )
     const after = service.getWorkItem(item.id)
@@ -80,15 +81,15 @@ test('only a human actor may decide an approval', () => {
   })
 })
 
-test('an approval decision is final and single-use', () => {
-  withWorkbench(({ service, drain }) => {
+test('an approval decision is final and single-use', async () => {
+  await withWorkbench(async ({ service, drain }) => {
     const { approval } = pausedDocument(service, drain)
-    const decided = service.decideApproval({ id: approval.id, decision: 'rejected', note: 'not now' }, 'human:tester')
+    const decided = await service.decideApproval({ id: approval.id, decision: 'rejected', note: 'not now' }, 'human:tester')
     assert.equal(decided.approval.status, 'rejected')
     assert.equal(decided.approval.decidedBy, 'human:tester')
     assert.equal(decided.approval.decisionNote, 'not now')
-    assert.throws(
-      () => service.decideApproval({ id: approval.id, decision: 'approved' }, 'human:tester'),
+    await assert.rejects(
+      service.decideApproval({ id: approval.id, decision: 'approved' }, 'human:tester'),
       (error) => error.code === 'CONFLICT' && /already decided/.test(error.message),
     )
     assert.equal(service.listApprovals('pending').length, 0)
@@ -122,8 +123,8 @@ test('a read never expires an approval; the dispatch tick does', () => {
   })
 })
 
-test('an expired approval is refused and its status committed', () => {
-  withWorkbench(({ service, drain }) => {
+test('an expired approval is refused and its status committed', async () => {
+  await withWorkbench(async ({ service, drain }) => {
     const { item, approval } = pausedDocument(service, drain)
     const ttl = service.requestApproval({
       workItemId: item.id,
@@ -133,8 +134,8 @@ test('an expired approval is refused and its status committed', () => {
     }, 'human:tester')
     assert.ok(Date.parse(ttl.expiresAt) < Date.now())
 
-    assert.throws(
-      () => service.decideApproval({ id: ttl.id, decision: 'approved' }, 'human:tester'),
+    await assert.rejects(
+      service.decideApproval({ id: ttl.id, decision: 'approved' }, 'human:tester'),
       (error) => error.code === 'CONFLICT' && /expired/.test(error.message),
     )
     const expired = service.listApprovals('expired').find((entry) => entry.id === ttl.id)
@@ -143,33 +144,33 @@ test('an expired approval is refused and its status committed', () => {
   })
 })
 
-test('the approval is bound to the exact action it approved', () => {
-  withWorkbench(({ service, drain, db }) => {
+test('the approval is bound to the exact action it approved', async () => {
+  await withWorkbench(async ({ service, drain, db }) => {
     const { approval } = pausedDocument(service, drain)
     // Tampering with the stored payload after the human saw the summary must
     // invalidate the approval rather than widen it.
     db.prepare('UPDATE approval_request SET payload_json = ? WHERE id = ?')
       .run(JSON.stringify({ workItemId: 'someone-else' }), approval.id)
 
-    assert.throws(
-      () => service.decideApproval({ id: approval.id, decision: 'approved' }, 'human:tester'),
+    await assert.rejects(
+      service.decideApproval({ id: approval.id, decision: 'approved' }, 'human:tester'),
       (error) => error.code === 'CONFLICT' && error.details.actionChanged === true,
     )
   })
 })
 
-test('executing an approved action needs a live grant that covers it', () => {
-  withWorkbench(({ service }) => {
+test('executing an approved action needs a live grant that covers it', async () => {
+  await withWorkbench(async ({ service }) => {
     const item = readyItem(service, { title: 'Write the launch note', type: 'document' })
     const approval = service.requestApproval({
       workItemId: item.id,
       action: { type: 'publish', params: { workItemId: item.id } },
       summary: 'publish without a run',
     }, 'human:tester')
-    service.decideApproval({ id: approval.id, decision: 'approved' }, 'human:tester')
+    await service.decideApproval({ id: approval.id, decision: 'approved' }, 'human:tester')
 
-    assert.throws(
-      () => service.executeApprovedAction({ id: approval.id }, 'human:tester'),
+    await assert.rejects(
+      service.executeApprovedAction({ id: approval.id }, 'human:tester'),
       (error) => error.code === 'FORBIDDEN' && /execution grant/.test(error.message),
     )
     // Still unconsumed: a refusal must not burn the approval.
@@ -177,16 +178,16 @@ test('executing an approved action needs a live grant that covers it', () => {
   })
 })
 
-test('approving and executing the protected action resumes the run to review', () => {
-  withWorkbench(({ service, drain }) => {
+test('approving and executing the protected action resumes the run to review', async () => {
+  await withWorkbench(async ({ service, drain }) => {
     const { item, run, approval } = pausedDocument(service, drain)
 
-    assert.throws(
-      () => service.executeApprovedAction({ id: approval.id }, 'human:tester'),
+    await assert.rejects(
+      service.executeApprovedAction({ id: approval.id }, 'human:tester'),
       (error) => error.code === 'CONFLICT' && /not in an approved state/.test(error.message),
     )
 
-    const decided = service.decideApproval(
+    const decided = await service.decideApproval(
       { id: approval.id, decision: 'approved', execute: true, note: 'copy reviewed' },
       'human:tester',
     )
@@ -203,10 +204,41 @@ test('approving and executing the protected action resumes the run to review', (
     assert.equal(after.grants.every((grant) => grant.revokedAt !== null), true)
 
     // Replaying the execution is refused, never applied twice.
-    assert.throws(
-      () => service.executeApprovedAction({ id: approval.id }, 'human:tester'),
+    await assert.rejects(
+      service.executeApprovedAction({ id: approval.id }, 'human:tester'),
       (error) => error.code === 'CONFLICT',
     )
+  })
+})
+
+test('rejecting an approval fails the paused stage and blocks the run', async () => {
+  await withWorkbench(async ({ service, drain }) => {
+    const { item, run, approval } = pausedDocument(service, drain)
+
+    const decided = await service.decideApproval(
+      { id: approval.id, decision: 'rejected', note: 'not this week' },
+      'human:tester',
+    )
+    assert.equal(decided.approval.status, 'rejected')
+    assert.equal(decided.resumed, false)
+    assert.equal(decided.failure.failed, true)
+
+    const after = service.getWorkItem(item.id)
+    const blocked = after.runs.find((entry) => entry.id === run.id)
+    assert.equal(blocked.status, 'blocked', 'the run does not wait for a decision that can never come')
+    assert.match(blocked.waitingReason, /publish failed: approval .* was rejected \(not this week\); publish was not executed/)
+    assert.equal(after.workItem.status, 'blocked')
+    const publish = service.getRun(run.id).assignments.find((assignment) => assignment.stageId === 'publish')
+    assert.equal(publish.status, 'failed')
+    assert.equal(after.grants.every((grant) => grant.revokedAt !== null), true)
+
+    // A retry is a fresh attempt of the same stage, and it asks again.
+    const retried = service.retryRun({ runId: run.id }, 'human:tester')
+    assert.equal(retried.run.status, 'running')
+    drain()
+    const again = service.getWorkItem(item.id)
+    assert.equal(again.approvals.filter((entry) => entry.status === 'pending').length, 1)
+    assert.equal(again.runs.find((entry) => entry.id === run.id).status, 'waiting_approval')
   })
 })
 

@@ -134,19 +134,21 @@ test('usePolling: the timer is cleared on unmount and while disabled', async () 
 })
 
 // ── useWorkbenchData ─────────────────────────────────────────────────────────
-test('useWorkbenchData: a refresh that lands after a poll never repaints it', async () => {
+const ok = (value) => ({ status: 200, ok: true, text: async () => JSON.stringify({ ok: true, value }) })
+
+test('useWorkbenchData: a poll tick that fires during a refresh cannot cancel its write', async () => {
   resetTime()
   const { useWorkbenchData, usePolling, react, mount } = loadInternals()
   let releaseSettings = null
   let overviewCalls = 0
+  let projectCalls = 0
   globalThis.fetch = async (url) => {
     if (url.includes('/queries/settings')) {
       await new Promise((resolve) => { releaseSettings = resolve })
     }
-    const value = url.includes('/queries/overview')
-      ? { stamp: overviewCalls += 1 }
-      : []
-    return { status: 200, ok: true, text: async () => JSON.stringify({ ok: true, value }) }
+    if (url.includes('/queries/overview')) return ok({ stamp: overviewCalls += 1 })
+    if (url.includes('/queries/projects')) return ok([{ id: `prj_${projectCalls += 1}` }])
+    return ok([])
   }
 
   let data = null
@@ -156,18 +158,88 @@ test('useWorkbenchData: a refresh that lands after a poll never repaints it', as
     return null
   })
 
-  const slowRefresh = data.refresh()
+  // The command has finished; its refresh is still waiting on the host when
+  // the 2 s poll asks and answers.
+  const commandRefresh = data.refresh()
   advance(2000)
   await drain()
   instance.render()
   assert.equal(data.overview.stamp, 2, 'the poll painted the newer overview')
 
   releaseSettings()
-  await slowRefresh
+  assert.equal(await commandRefresh, true, 'the refresh says its write landed')
   await drain()
   instance.render()
-  assert.equal(data.overview.stamp, 2, 'the slow refresh was dropped, not painted')
-  assert.equal(data.lastSyncedAt, null, 'a dropped refresh does not claim a sync')
+  assert.deepEqual(data.projects, [{ id: 'prj_1' }], 'what only a refresh reads is painted')
+  assert.notEqual(data.lastSyncedAt, null, 'a refresh that landed claims its sync')
+  assert.equal(data.overview.stamp, 1, 'and its own read wins over the poll that answered first')
+  instance.unmount()
+})
+
+test('useWorkbenchData: a poll answer that started before a refresh never repaints it', async () => {
+  resetTime()
+  const { useWorkbenchData, usePolling, react, mount } = loadInternals()
+  let releaseOverview = null
+  let overviewCalls = 0
+  globalThis.fetch = async (url) => {
+    if (url.includes('/queries/overview')) {
+      overviewCalls += 1
+      if (overviewCalls === 1) await new Promise((resolve) => { releaseOverview = resolve })
+      return ok({ stamp: overviewCalls })
+    }
+    if (url.includes('/queries/projects')) return ok([{ id: 'prj_1' }])
+    return ok([])
+  }
+
+  let data = null
+  const instance = mount(() => {
+    data = useWorkbenchData()
+    usePolling(data.loadOverview, 2000, true, data.nextTicket)
+    return null
+  })
+
+  advance(2000)
+  await drain()
+  assert.equal(overviewCalls, 1, 'the poll is waiting on the host')
+
+  assert.equal(await data.refresh(), true)
+  await drain()
+  instance.render()
+  assert.equal(data.overview.stamp, 2, 'the refresh painted')
+
+  releaseOverview()
+  await drain()
+  instance.render()
+  assert.equal(data.overview.stamp, 2, 'the older answer was dropped, not painted')
+  instance.unmount()
+})
+
+test('useWorkbenchData: a refresh that a later refresh overtook says its write was dropped', async () => {
+  resetTime()
+  const { useWorkbenchData, react, mount } = loadInternals()
+  let releaseFirst = null
+  let settingsCalls = 0
+  globalThis.fetch = async (url) => {
+    if (url.includes('/queries/settings')) {
+      settingsCalls += 1
+      if (settingsCalls === 1) await new Promise((resolve) => { releaseFirst = resolve })
+      return ok({ call: settingsCalls })
+    }
+    if (url.includes('/queries/overview')) return ok({ stamp: settingsCalls })
+    return ok([])
+  }
+
+  let data = null
+  const instance = mount(() => { data = useWorkbenchData(); return null })
+  const first = data.refresh()
+  const second = data.refresh()
+  assert.equal(await second, true)
+
+  releaseFirst()
+  assert.equal(await first, false, 'a dropped write is reported, not swallowed')
+  await drain()
+  instance.render()
+  assert.deepEqual(data.settings, { call: 2 }, 'the newer read is what stays')
   instance.unmount()
 })
 
