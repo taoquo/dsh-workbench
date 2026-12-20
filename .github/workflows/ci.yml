@@ -12,6 +12,9 @@ jobs:
   test:
     name: Tests (Node 24)
     runs-on: ubuntu-latest
+    # The suite takes well under a minute; a run that is still going after a
+    # quarter of an hour is a hang, and `node --test` has no timeout of its own.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -191,22 +191,43 @@
         try { localStorage.setItem('wb-project-tab', tab) } catch { /* memory is a convenience */ }
       }, [tab])
 
-      const load = React.useCallback(async () => {
+      // `load` is memoised on the project id, so what the form holds is read
+      // from here rather than from the render that created it.
+      const formRef = React.useRef(null)
+      formRef.current = { detail, brief, teamContext, policyDraft }
+
+      // Any command on this page reloads the project, and every reload used
+      // to reseed the brief, the team context and the policy draft from the
+      // server — so adding a note wiped what someone had typed in another tab
+      // and had not saved. A draft is reseeded only when it belongs to
+      // another project or holds nothing unsaved. `saved` is the one
+      // exception: a policy that was just saved is reseeded, because the
+      // server stores its own reading of what was sent.
+      const load = React.useCallback(async (saved = false) => {
         try {
           const next = await queries.project(project.id)
+          const shown = formRef.current
+          const moved = shown.detail?.project?.id !== project.id
+          const briefClean = shown.detail === null
+            || (shown.brief === (shown.detail.project.contextJson?.brief ?? '')
+              && shown.teamContext === (shown.detail.project.contextJson?.teamContext ?? ''))
+          const policyClean = shown.detail === null
+            || JSON.stringify(shown.policyDraft) === JSON.stringify(policyDraftOf(shown.detail.project))
           setDetail(next)
-          setBrief(next.project.contextJson?.brief ?? '')
-          setTeamContext(next.project.contextJson?.teamContext ?? '')
-          setPolicyDraft(policyDraftOf(next.project))
+          if (moved || briefClean) {
+            setBrief(next.project.contextJson?.brief ?? '')
+            setTeamContext(next.project.contextJson?.teamContext ?? '')
+          }
+          if (moved || saved || policyClean) setPolicyDraft(policyDraftOf(next.project))
           setError(null)
         } catch (cause) {
           setError(cause)
         }
       }, [project.id])
       React.useEffect(() => { load() }, [load])
-      const run = async (fn, message) => {
-        await act(fn, message)
-        await load()
+      const run = async (fn, message, saved = false) => {
+        const done = await act(fn, message)
+        await load(done === true && saved)
       }
 
       const work = (detail?.workItems ?? items ?? []).filter((item) => item.projectId === project.id
@@ -286,7 +307,7 @@
         }, [
           h('p', { key: 'text', className: 'wb-muted' }, errorTitle(error, t)),
           h('p', { key: 'hint', className: 'wb-muted wb-small' }, t('errorRetryHint')),
-          h('button', { key: 'retry', type: 'button', className: 'wb-btn', onClick: load }, t('retry')),
+          h('button', { key: 'retry', type: 'button', className: 'wb-btn', onClick: () => { load() } }, t('retry')),
         ])
       } else if (detail === null) {
         panel = h('p', { key: 'loading', className: 'wb-muted' }, t('loading'))
@@ -703,7 +724,7 @@
                   defaultAutonomy: policyDraft.defaultAutonomy === '' ? null : policyDraft.defaultAutonomy,
                   maxAutonomy: policyDraft.maxAutonomy === '' ? null : policyDraft.maxAutonomy,
                 },
-              }), t('projectPolicySaved')),
+              }), t('projectPolicySaved'), true),
             }, t('projectPolicySave')),
           ]),
         ])

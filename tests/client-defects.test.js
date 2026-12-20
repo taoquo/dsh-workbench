@@ -177,6 +177,10 @@ test('G11: the two dictionaries stay in step and carry nothing dead', () => {
   assert.deepEqual(enKeys.filter((key) => !zhKeys.includes(key)), [], 'no en-only keys')
   assert.equal(new Set(zhKeys).size, zhKeys.length, 'no duplicate zh keys')
   assert.equal(new Set(enKeys).size, enKeys.length, 'no duplicate en keys')
+  // A scan that stops finding keys would make every assertion below it true
+  // for the wrong reason.
+  assert.ok(zhKeys.length >= 1500, `the zh dictionary was read (${zhKeys.length} keys)`)
+  assert.ok(enKeys.length >= 1500, `the en dictionary was read (${enKeys.length} keys)`)
 
   // A key is alive when the panel spells it, when it belongs to a family the
   // panel builds at runtime, or when the server hands it to the panel.

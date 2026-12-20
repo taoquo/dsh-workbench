@@ -326,6 +326,37 @@ test('overview and projects expose the aggregates the UI reads', () => {
   }
 })
 
+test('the overview counts every task and approval in the Inbox, not the rows it shows', () => {
+  const wb = makeWorkbench()
+  try {
+    // More of each than either cap: 20 for the section, 500 for the page the
+    // section is cut from, and 1000 for the approvals the count used to stop at.
+    for (let index = 0; index < 501; index += 1) {
+      const item = makeTask(wb.service, { title: `Review ${index}`, status: 'ready' })
+      const queued = wb.service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+      const started = wb.service.transition({ id: item.id, to: 'in_progress', expectedRevision: queued.revision })
+      wb.service.transition({ id: item.id, to: 'awaiting_review', expectedRevision: started.revision })
+    }
+    const holder = makeTask(wb.service, { title: 'Holds the approvals' })
+    for (let index = 0; index < 1001; index += 1) {
+      wb.service.requestApproval({
+        workItemId: holder.id,
+        action: { type: 'publish', params: { workItemId: holder.id } },
+        summary: `publish ${index}`,
+        ttlMinutes: 60,
+      }, 'human:tester')
+    }
+
+    const overview = wb.service.overview()
+    assert.equal(overview.needsAttention.length, 20, 'the section stays short')
+    assert.equal(overview.pendingApprovals.length, 20, 'and so does the approval list')
+    assert.equal(overview.counts.needsAttention, 501)
+    assert.equal(overview.counts.pendingApprovals, 1001)
+  } finally {
+    wb.close()
+  }
+})
+
 test('a project reports only its own work in counts', () => {
   const wb = makeWorkbench()
   try {

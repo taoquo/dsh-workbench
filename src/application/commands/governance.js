@@ -36,7 +36,11 @@ export function createGovernanceCommands(ctx) {
         }
       }
       if (result.status === 'rejected') {
-        return { approval: result, resumed: false }
+        // A rejection is a decision, not a pause: the stage that asked for the
+        // action fails with it, so the run does not wait for someone to
+        // cancel it by hand.
+        const failure = ctx.runs.failAfterRejection(result, actorOf(actor))
+        return { approval: result, resumed: false, failure }
       }
       return { approval: result, resumed: false }
     },

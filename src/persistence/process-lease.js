@@ -58,6 +58,28 @@ function pidAlive(pid) {
   }
 }
 
+/**
+ * What a lease row says about who may take it, from where one process stands.
+ * `held` is another process with time on its lease; `sleeping` is a holder
+ * that is alive but past its expiry; `same_process` is an older instance of
+ * this process, which cannot keep the lease against the one that replaced it;
+ * `dead` and `expired` are rows nobody holds any more.
+ *
+ * A caller that only needs to know whether the store is still in someone's
+ * hands asks this, so "still held" means the same thing everywhere.
+ */
+export function leaseVerdict(row, { host = hostName(), pid = process.pid, alive = pidAlive } = {}, now = Date.now()) {
+  if (row === null || row === undefined) return 'free'
+  const sameHost = row.hostname === host
+  if (sameHost && Number(row.pid) === pid) return 'same_process'
+  if (sameHost && !alive(Number(row.pid))) return 'dead'
+  const expires = Date.parse(row.expires_at)
+  if (!Number.isFinite(expires) || expires <= now) {
+    return sameHost && alive(Number(row.pid)) && expires + LEASE_PID_GRACE_MS > now ? 'sleeping' : 'expired'
+  }
+  return 'held'
+}
+
 export function createProcessLease(db, options = {}) {
   const {
     dbPath = null,
@@ -107,22 +129,12 @@ export function createProcessLease(db, options = {}) {
   })
 
   /**
-   * What the row says about who may take it. `held` is another process with
-   * time on its lease; `sleeping` is a holder that is alive but past its
-   * expiry; `same_process` is an older instance of this process, which cannot
-   * keep the lease against the one that replaced it.
+   * What the row says about who may take it, for this lease. `ours` is this
+   * lease's own row; every other verdict comes from `leaseVerdict`.
    */
   function verdictFor(row, now) {
-    if (row === null || row === undefined) return 'free'
-    if (row.owner === owner) return 'ours'
-    const sameHost = row.hostname === host
-    if (sameHost && Number(row.pid) === pid) return 'same_process'
-    if (sameHost && !alive(Number(row.pid))) return 'dead'
-    const expires = Date.parse(row.expires_at)
-    if (!Number.isFinite(expires) || expires <= now) {
-      return sameHost && alive(Number(row.pid)) && expires + LEASE_PID_GRACE_MS > now ? 'sleeping' : 'expired'
-    }
-    return 'held'
+    if (row !== null && row !== undefined && row.owner === owner) return 'ours'
+    return leaseVerdict(row, { host, pid, alive }, now)
   }
 
   /** Why a row this process may not take is still held. */

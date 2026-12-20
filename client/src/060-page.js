@@ -321,17 +321,28 @@
       const selectedIdRef = React.useRef(null)
       selectedIdRef.current = selectedId
       const nextDetailTicket = useRequestSeq()
+      // The reload a command asks for, and the one a change of selection asks
+      // for, wait on a second sequence no poll takes from: a 2 s tick that
+      // fires while one is in flight could otherwise cancel its write, and the
+      // command would report success over a room that never changed.
+      const nextDetailManualTicket = useRequestSeq()
 
       const loadDetail = React.useCallback(async (id, guard = null) => {
         if (id === null || id === undefined) return
-        const own = guard ?? nextDetailTicket()
+        let own = guard
+        if (own === null) {
+          // Taking the shared ticket first makes a poll answer that is already
+          // on its way stale, so it cannot repaint what this load replaces.
+          nextDetailTicket()
+          own = nextDetailManualTicket()
+        }
         try {
           const next = await queries.workItem(id)
           if (selectedIdRef.current === id && own.isCurrent()) setDetail(next)
         } catch (cause) {
           if (selectedIdRef.current === id && own.isCurrent()) setError(cause)
         }
-      }, [nextDetailTicket])
+      }, [nextDetailManualTicket, nextDetailTicket])
 
       React.useEffect(() => { refresh() }, [refresh])
       const fullPollFailed = usePolling(loadAll, 10000, true, nextTicket)
@@ -491,7 +502,16 @@
           }
           return true
         } catch (cause) {
-          if (cause.code === 'CONFLICT') {
+          if (cause?.details?.reason === 'superseded') {
+            // A superseded deliverable is the one refusal that changes what
+            // the reviewer is looking at: the dialog below switches to the
+            // latest version once the task reloads, so the notice says so
+            // instead of naming no reason at all.
+            showNotice(t('deliverableSuperseded'), 8000, null, {
+              tone: 'error',
+              detail: String(cause?.message ?? cause),
+            })
+          } else if (cause.code === 'CONFLICT') {
             // A conflict is several different things — a stale revision, a
             // closed completion gate, a closed task, a refused plan edit — and
             // "someone else changed this" is wrong for most of them. The

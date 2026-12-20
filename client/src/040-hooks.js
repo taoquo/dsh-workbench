@@ -153,9 +153,15 @@
     }
 
     // The page's four read models behind one sequence. The loaders are what the
-    // polls schedule and `refresh` is what a command calls, so a poll tick and
-    // a manual refresh can never write over each other: whoever asked last owns
-    // the state, and a slower earlier answer is dropped instead of painted.
+    // polls schedule and `refresh` is what a command calls. A poll answer that
+    // started before a command cannot land on top of what the command did: it
+    // holds an older ticket of the shared sequence, and is dropped. The other
+    // direction is the one that used to lose data: a poll tick that fired
+    // while a command's refresh was in flight took a newer ticket, and the
+    // refresh's write was dropped without a word, so the command reported
+    // success over a list that never changed. `refresh` therefore waits on a
+    // ticket of a second sequence, which no poll shares, and reports whether
+    // its write landed.
     function useWorkbenchData() {
       const [overview, setOverview] = React.useState(null)
       const [items, setItems] = React.useState([])
@@ -164,10 +170,11 @@
       const [error, setError] = React.useState(null)
       const [lastSyncedAt, setLastSyncedAt] = React.useState(null)
       const nextTicket = useRequestSeq()
+      const nextManualTicket = useRequestSeq()
 
       // Ask for every status once, then derive both views from it: `items` is
       // the live list Settings reads and keeps archived rows, so a project's
-      // history still resolves by id.
+      // history still resolves by id. The writer says whether it painted.
       const loadAll = React.useCallback(async (guard) => {
         try {
           const [nextOverview, allItems, nextProjects, nextSettings] = await Promise.all([
@@ -177,23 +184,37 @@
             queries.settings(),
           ])
           return () => {
-            if (!guard.isCurrent()) return
+            if (!guard.isCurrent()) return false
             setOverview(nextOverview)
             setItems(allItems)
             setProjects(nextProjects)
             setSettings(nextSettings)
             setLastSyncedAt(new Date().toISOString())
             setError(null)
+            return true
           }
         } catch (cause) {
-          return () => { if (guard.isCurrent()) setError(cause) }
+          return () => {
+            if (!guard.isCurrent()) return false
+            setError(cause)
+            return true
+          }
         }
       }, [])
 
+      // Two tickets, two jobs. The shared one is taken so a poll answer that is
+      // already on its way is stale by the time it arrives; the write itself
+      // waits on the manual one, which no poll takes from. A poll that asks
+      // after this refresh and answers before it can therefore be repainted
+      // by a read that is a moment older — both were made after the command,
+      // and the next tick corrects it — but it can no longer cancel the write.
+      // Only a later manual refresh can overtake this one, and that one read
+      // more recently.
       const refresh = React.useCallback(async () => {
-        const write = await loadAll(nextTicket())
-        write()
-      }, [loadAll, nextTicket])
+        nextTicket()
+        const write = await loadAll(nextManualTicket())
+        return write()
+      }, [loadAll, nextManualTicket, nextTicket])
 
       // Overview-only poll: runs advance on the host every ~1.5s, so the 10s
       // full refresh leaves 进行中/待审批 stale. This touches nothing but the

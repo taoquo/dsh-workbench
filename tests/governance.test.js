@@ -210,6 +210,37 @@ test('approving and executing the protected action resumes the run to review', (
   })
 })
 
+test('rejecting an approval fails the paused stage and blocks the run', () => {
+  withWorkbench(({ service, drain }) => {
+    const { item, run, approval } = pausedDocument(service, drain)
+
+    const decided = service.decideApproval(
+      { id: approval.id, decision: 'rejected', note: 'not this week' },
+      'human:tester',
+    )
+    assert.equal(decided.approval.status, 'rejected')
+    assert.equal(decided.resumed, false)
+    assert.equal(decided.failure.failed, true)
+
+    const after = service.getWorkItem(item.id)
+    const blocked = after.runs.find((entry) => entry.id === run.id)
+    assert.equal(blocked.status, 'blocked', 'the run does not wait for a decision that can never come')
+    assert.match(blocked.waitingReason, /publish failed: approval .* was rejected \(not this week\); publish was not executed/)
+    assert.equal(after.workItem.status, 'blocked')
+    const publish = service.getRun(run.id).assignments.find((assignment) => assignment.stageId === 'publish')
+    assert.equal(publish.status, 'failed')
+    assert.equal(after.grants.every((grant) => grant.revokedAt !== null), true)
+
+    // A retry is a fresh attempt of the same stage, and it asks again.
+    const retried = service.retryRun({ runId: run.id }, 'human:tester')
+    assert.equal(retried.run.status, 'running')
+    drain()
+    const again = service.getWorkItem(item.id)
+    assert.equal(again.approvals.filter((entry) => entry.status === 'pending').length, 1)
+    assert.equal(again.runs.find((entry) => entry.id === run.id).status, 'waiting_approval')
+  })
+})
+
 test('grants carry the stage risk and die with the assignment', () => {
   withWorkbench(({ service, drain }) => {
     const { detail } = pausedDocument(service, drain)

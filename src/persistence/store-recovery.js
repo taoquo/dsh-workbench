@@ -12,6 +12,12 @@
  * file is moved aside and the backup takes its place. Swapping a file under an
  * open connection is how a healthy store becomes a corrupt one, and a store
  * that failed to open is exactly the case where the swap must wait.
+ *
+ * The process that opens the store next is not always the one that was told
+ * to restart, so the marker also waits while a process still holds the
+ * store's lease: a `dsh web` instance started beside the desktop app, or the
+ * host applying the plugin again with the previous connection still open,
+ * would both move a live file aside and lose what was written after it.
  */
 
 import { DatabaseSync } from 'node:sqlite'
@@ -24,6 +30,7 @@ import { nowIso } from '../domain/ids.js'
 import { conflict, validation } from '../domain/errors.js'
 import { SCHEMA_VERSION } from './migrations.js'
 import { integrityOf } from './integrity.js'
+import { leaseVerdict } from './process-lease.js'
 
 /**
  * A backup's file name: the stamp it was taken at, and nothing that could
@@ -345,17 +352,63 @@ export function cancelStagedRestore({ dbPath } = {}) {
 }
 
 /**
+ * Why a staged restore has to wait, or null when nothing holds the store.
+ *
+ * The row is read read-only and put to the lease's own verdict, so "still
+ * held" means here what it means everywhere else: the holder's pid on this
+ * host, the grace a sleeping machine gets, the expiry. A row this process
+ * holds itself counts as held, because the connection that row belongs to is
+ * still open and writing — a newer instance in the same process takes such a
+ * row at once, and would call it free.
+ *
+ * A store that cannot answer is not a lease: nothing is read, nothing is
+ * held, and the restore goes ahead as it did before.
+ */
+function restoreBlockedBy(dbPath) {
+  if (!existsSync(dbPath)) return null
+  let row = null
+  let db
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true })
+    db.exec('PRAGMA busy_timeout = 5000')
+    row = db.prepare('SELECT * FROM process_lease WHERE id = 1').get() ?? null
+  } catch {
+    // A store that is not a database, or one from before there was a lease,
+    // has no holder to ask about.
+    return null
+  } finally {
+    try { db?.close() } catch { /* nothing to close */ }
+  }
+  const verdict = leaseVerdict(row)
+  if (verdict === 'same_process') return 'this process still has the store open'
+  if (verdict === 'held') return 'another process holds the lease'
+  if (verdict === 'sleeping') return 'the holder has not renewed its lease yet'
+  return null
+}
+
+/**
  * Carry out a staged restore, if there is one, before the store is opened.
  *
  * Returns null when nothing was staged, `{ applied, from, replaced }` when the
  * backup is now the store, and `{ failed, from }` when it could not be: a
  * backup that no longer passes is dropped rather than kept as a boot loop, a
- * failure of the swap itself is retried by the next open.
+ * failure of the swap itself is retried by the next open. `{ deferred,
+ * reason }` leaves the marker exactly as it is because a process still holds
+ * the store: the owner's next real start carries it out, not this one.
  */
 export function applyPendingRestore(dbPath, { rootPath = null } = {}) {
   const staged = `${dbPath}.restore`
   const applying = `${dbPath}.restore.applying`
   if (!existsSync(staged) && !existsSync(applying)) return null
+  // Reading the row can leave an empty log beside a store nothing had open,
+  // so the swap below finds the files as they were. That is done only when
+  // the restore goes ahead: a store somebody holds is left as it was found.
+  const sidecars = ['-wal', '-shm'].map((side) => ({ path: dbPath + side, existed: existsSync(dbPath + side) }))
+  const blocked = restoreBlockedBy(dbPath)
+  if (blocked !== null) return { deferred: true, reason: blocked }
+  for (const side of sidecars) {
+    if (!side.existed) rmSync(side.path, { force: true })
+  }
   try {
     let request = null
     try {

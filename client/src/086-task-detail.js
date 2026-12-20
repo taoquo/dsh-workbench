@@ -736,7 +736,19 @@
         return assignment.attempt > 1 ? `${title} · ${fmt(t('attemptNo'), { n: assignment.attempt })}` : title
       }
 
-
+      // The dialog outlives the click that opened it, and polls keep arriving
+      // meanwhile, so what it shows follows the task: the row itself for its
+      // verdict, and the newest version of the same file, because every
+      // version is a row of its own and the server refuses a verdict on
+      // anything older.
+      const shownArtifact = (() => {
+        if (previewArtifact === null) return null
+        const rows = detail.artifacts ?? []
+        const opened = rows.find((entry) => entry.id === previewArtifact.id) ?? previewArtifact
+        return rows
+          .filter((entry) => entry.uri === opened.uri && entry.version > opened.version)
+          .sort((a, b) => b.version - a.version)[0] ?? opened
+      })()
 
       const roomTabs = [
         ['brief', t('roomBrief')],
@@ -906,16 +918,16 @@
         }),
         previewArtifact === null ? null : h(DeliverableDialog, {
           key: 'deliverable',
-          artifact: previewArtifact,
+          artifact: shownArtifact,
           item,
-          origin: artifactOrigin(previewArtifact),
+          origin: artifactOrigin(shownArtifact),
           simulatedRuntime,
           t,
           busy,
           act,
           onAutoCompleted: () => offerCompleteUndo(true),
           onRequestChanges: () => {
-            setChangeNote({ artifact: previewArtifact })
+            setChangeNote({ artifact: shownArtifact })
             setPreviewArtifact(null)
           },
           onClose: () => setPreviewArtifact(null),

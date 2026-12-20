@@ -1,9 +1,67 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { withWorkbench, readyItem, inertRuntime } from './fixtures.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { createRuntimeRegistry } from '../src/runtime/port.js'
-import { registryOf } from './helpers.js'
+import { registryOf, tempDir } from './helpers.js'
+
+/** A runtime that holds every stage it starts until the test emits for it. */
+function holdingRuntime(name) {
+  const emitters = new Map()
+  return {
+    emitters,
+    runtime: {
+      name,
+      available: true,
+      reason: null,
+      startAssignment({ assignment, emit }) {
+        emitters.set(assignment.id, emit)
+        return { sessionId: `s-${assignment.id}` }
+      },
+      pending: () => [...emitters.keys()],
+      cancel: (assignmentId) => emitters.delete(assignmentId),
+    },
+  }
+}
+
+/** A research run whose first stage the runtime is holding. */
+function heldResearch(service, drain, title) {
+  const item = readyItem(service, { type: 'research', title })
+  service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+  const runId = service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local').run.id
+  drain()
+  return { item, runId, assignment: service.getRun(runId).assignments[0] }
+}
+
+/**
+ * Research runs started by one process and picked up by a second one whose
+ * packs no longer hold the workflow: the first leaves its stages running and
+ * closes, and the test is handed the second process.
+ */
+function afterWorkflowWentAway(fn, { tasks = 1 } = {}) {
+  const dir = tempDir('dsh-workbench-')
+  const itemIds = []
+  const runIds = []
+  withWorkbench(({ service, drain }) => {
+    for (let index = 0; index < tasks; index += 1) {
+      const item = readyItem(service, { type: 'research', title: `Started before the workflow went away ${index + 1}` })
+      service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+      runIds.push(service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local').run.id)
+      itemIds.push(item.id)
+    }
+    drain()
+    for (const runId of runIds) assert.equal(service.getRun(runId).assignments[0].status, 'running')
+  }, { dir, name: 'gone', keepDir: true, runtime: holdingRuntime('first').runtime })
+
+  const second = holdingRuntime('second')
+  withWorkbench((ctx) => fn({ ...ctx, itemIds, runIds, holding: second }), {
+    dir,
+    name: 'gone',
+    runtime: second.runtime,
+    service: { workflowsDir: join(dir, 'no-workflows') },
+  })
+}
 
 test('queued task runs every stage and stops at awaiting_review', () => {
   withWorkbench(({ service, drain }) => {
@@ -664,4 +722,305 @@ test('resuming or retrying a run is refused while the configured runtime is unav
     assert.equal(retried.run.status, 'running')
     assert.equal(retried.assignment.attempt, 2)
   }, { service: { registry: registryOf(adapter) } })
+})
+
+test('the wake timer expires overdue approvals and prunes old outbox rows without a command', (t) => {
+  withWorkbench(({ service, db, warnings }) => {
+    const item = readyItem(service, { title: 'Nobody presses the button' })
+    const overdue = service.requestApproval({
+      workItemId: item.id,
+      action: { type: 'publish', params: { workItemId: item.id } },
+      summary: 'publish the note',
+      ttlMinutes: -1,
+    }, 'human:tester')
+    assert.equal(service.listApprovals('pending').some((entry) => entry.id === overdue.id), true)
+
+    // Four rows past the retention window: the two finished kinds the tick
+    // forgets, and the two that are work or a decision and stay. The pending
+    // one is not due, so the dispatcher on the same clock leaves it alone.
+    const old = new Date(Date.now() - 40 * 86_400_000).toISOString()
+    const insert = db.prepare(
+      `INSERT INTO outbox_message (id, event_id, kind, payload_json, status, attempts, next_attempt_at,
+         idempotency_key, created_at, updated_at, completed_at)
+       VALUES (?, 'evt_test', 'assignment.dispatch', '{}', ?, 0, ?, ?, ?, ?, ?)`,
+    )
+    insert.run('out_dispatched', 'dispatched', null, 'key:dispatched', old, old, old)
+    insert.run('out_skipped', 'skipped', null, 'key:skipped', old, old, old)
+    insert.run('out_failed', 'failed', null, 'key:failed', old, old, null)
+    insert.run('out_pending', 'pending', '2999-01-01T00:00:00.000Z', 'key:pending', old, old, null)
+
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    service.startDispatcher({ intervalMs: 60_000 })
+    assert.equal(service.dispatcherStatus().wakeSweep, true)
+    // Time passes on the timers alone: the wake timer has run once, and no
+    // command was called.
+    t.mock.timers.tick(600_000)
+
+    assert.equal(service.listApprovals('pending').some((entry) => entry.id === overdue.id), false)
+    assert.equal(service.listApprovals('expired').some((entry) => entry.id === overdue.id), true)
+    assert.deepEqual(service.listOutbox(50).map((row) => row.id).sort(), ['out_failed', 'out_pending'])
+    assert.ok(warnings.some((message) => /pruned 2 finished outbox/.test(message)))
+  })
+})
+
+test('a runtime event the handler cannot apply fails its stage instead of stranding it', () => {
+  const holding = holdingRuntime('releasing')
+  withWorkbench(({ service, drain, db }) => {
+    const { item, runId, assignment } = heldResearch(service, drain, 'The completion is refused')
+    // The event log refuses this stage's completion, and the adapter is gone
+    // by the time the handler answers: nothing would hold the assignment.
+    db.exec(`CREATE TRIGGER refuse_completion BEFORE INSERT ON domain_event
+      WHEN NEW.type = 'assignment.completed'
+      BEGIN SELECT RAISE(ABORT, 'the event log refused the completion'); END`)
+
+    const result = holding.emitters.get(assignment.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: assignment.stageId, content: 'done' } },
+    })
+
+    assert.equal(result.failed, true)
+    assert.match(result.error, /assignment.completed could not be applied: the event log refused the completion/)
+    const detail = service.getRun(runId)
+    assert.equal(detail.assignments[0].status, 'failed')
+    assert.equal(detail.run.status, 'blocked')
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'blocked')
+    const stream = service.listActivity({ runId }).entries
+    assert.ok(stream.some((entry) => entry.kind === 'error' && /could not be applied/.test(entry.payload.message)))
+  }, { runtime: holding.runtime })
+})
+
+test('a stage that cannot be failed either is left for boot recovery, and the stream says why', () => {
+  const holding = holdingRuntime('releasing')
+  withWorkbench(({ service, drain, db }) => {
+    const { runId, assignment } = heldResearch(service, drain, 'Nothing can be written')
+    db.exec(`CREATE TRIGGER refuse_stage_end BEFORE INSERT ON domain_event
+      WHEN NEW.type IN ('assignment.completed', 'assignment.failed')
+      BEGIN SELECT RAISE(ABORT, 'the event log is closed for this stage'); END`)
+
+    const result = holding.emitters.get(assignment.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: assignment.stageId, content: 'done' } },
+    })
+    assert.equal(result.stranded, true)
+    assert.equal(service.getRun(runId).assignments[0].status, 'running')
+
+    // The adapter released the stage; the row is what boot recovery reads.
+    holding.emitters.delete(assignment.id)
+    const stream = service.listActivity({ runId }).entries
+    const why = stream.filter((entry) => entry.kind === 'error').at(-1)
+    assert.match(why.payload.message, /could not be failed .* and is left for boot recovery/)
+
+    db.exec('DROP TRIGGER refuse_stage_end')
+    const summary = service.recover({ staleMs: 0 })
+    assert.equal(summary.recovered.length, 1)
+    assert.equal(summary.recovered[0].previous, assignment.id)
+  }, { runtime: holding.runtime })
+})
+
+test('a receipt that cannot be written stops the stage the host already has', () => {
+  const holding = holdingRuntime('started')
+  const canceled = []
+  const runtime = {
+    ...holding.runtime,
+    cancel(assignmentId) {
+      canceled.push(assignmentId)
+      return holding.runtime.cancel(assignmentId)
+    },
+  }
+  withWorkbench(({ service, drain, db }) => {
+    const item = readyItem(service, { type: 'research', title: 'The receipt is refused' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    const runId = service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local').run.id
+    // The runtime takes the stage, and only then does the receipt fail.
+    db.exec(`CREATE TRIGGER refuse_receipt BEFORE INSERT ON domain_event
+      WHEN NEW.type = 'assignment.context'
+      BEGIN SELECT RAISE(ABORT, 'the event log refused the receipt'); END`)
+
+    drain()
+
+    const detail = service.getRun(runId)
+    const [assignment] = detail.assignments
+    assert.deepEqual(canceled, [assignment.id], 'the host is told to stop before the stage is failed')
+    assert.deepEqual(holding.runtime.pending(), [])
+    assert.equal(assignment.status, 'failed')
+    assert.match(assignment.error, /the event log refused the receipt/)
+    assert.equal(detail.run.status, 'blocked')
+    assert.ok(service.listOutbox(50).every((message) => message.status !== 'pending'))
+  }, { runtime })
+})
+
+test('an artifact or an approval the handler cannot record fails its stage; a lost note does not', () => {
+  const holding = holdingRuntime('releasing')
+  withWorkbench(({ service, drain, db, warnings }) => {
+    // A delivery the event log refuses: the stage reported an artifact nobody
+    // can review, so it fails instead of completing without it.
+    const delivery = heldResearch(service, drain, 'The artifact is refused')
+    db.exec(`CREATE TRIGGER refuse_artifact BEFORE INSERT ON domain_event
+      WHEN NEW.type = 'artifact.created'
+      BEGIN SELECT RAISE(ABORT, 'the event log refused the artifact'); END`)
+    const artifact = holding.emitters.get(delivery.assignment.id)({
+      type: 'assignment.artifact',
+      payload: { artifact: { uri: 'workbench://stage/report.md', mime: 'text/markdown', body: '# report' } },
+    })
+    assert.equal(artifact.failed, true)
+    assert.match(artifact.error, /assignment.artifact could not be applied: the event log refused the artifact/)
+    assert.equal(service.getRun(delivery.runId).assignments[0].status, 'failed')
+    assert.equal(service.getRun(delivery.runId).run.status, 'blocked')
+    db.exec('DROP TRIGGER refuse_artifact')
+
+    // A progress note the event log refuses is only a note: the stage goes on,
+    // and the process log says what was lost.
+    const noted = heldResearch(service, drain, 'The note is refused')
+    db.exec(`CREATE TRIGGER refuse_progress BEFORE INSERT ON domain_event
+      WHEN NEW.type = 'assignment.progress'
+      BEGIN SELECT RAISE(ABORT, 'the event log refused the note'); END`)
+    const progress = holding.emitters.get(noted.assignment.id)({
+      type: 'assignment.progress',
+      payload: { message: 'still working', percent: 40 },
+    })
+    assert.equal(progress.ignored, true)
+    assert.equal(service.getRun(noted.runId).assignments[0].status, 'running')
+    assert.ok(warnings.some((message) => /assignment.progress could not be applied/.test(message)))
+    db.exec('DROP TRIGGER refuse_progress')
+
+    // The approval a stage paused for cannot be recorded. An adapter does not
+    // read what emit answers, so the stage would wait on a decision nobody can
+    // make: it fails instead.
+    const item = readyItem(service, { type: 'document', title: 'The approval is refused' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    const runId = service.startRun({ workItemId: item.id, workflowId: 'document' }, 'human:local').run.id
+    for (let guard = 0; guard < 6; guard += 1) {
+      drain()
+      const current = service.getRun(runId).assignments.find((entry) => entry.status === 'running')
+      if (current === undefined || current.stageId === 'publish') break
+      holding.emitters.get(current.id)({
+        type: 'assignment.completed',
+        payload: { report: { stageId: current.stageId, content: 'done' } },
+      })
+    }
+    const publish = service.getRun(runId).assignments.find((entry) => entry.stageId === 'publish' && entry.status === 'running')
+    assert.ok(publish, 'the publish stage is held')
+    db.exec(`CREATE TRIGGER refuse_approval BEFORE INSERT ON domain_event
+      WHEN NEW.type = 'run.waiting_approval'
+      BEGIN SELECT RAISE(ABORT, 'the event log refused the approval'); END`)
+    const approval = holding.emitters.get(publish.id)({
+      type: 'assignment.approval_requested',
+      payload: { action: { type: 'publish', params: { workItemId: item.id } }, summary: 'publish the note' },
+    })
+    assert.equal(approval.failed, true)
+    assert.match(approval.error, /assignment.approval_requested could not be applied/)
+    assert.equal(service.getRun(runId).run.status, 'blocked')
+    assert.equal(service.listApprovals('pending').length, 0, 'no approval is left for a decision nobody can make')
+  }, { runtime: holding.runtime })
+})
+
+test('a run whose workflow is no longer loaded finishes on the definition the store kept', () => {
+  afterWorkflowWentAway(({ service, drain, itemIds, runIds, holding }) => {
+    const [runId] = runIds
+    const summary = service.recover({ staleMs: 0 })
+    assert.equal(summary.recovered.length, 1)
+    drain()
+    assert.equal(service.getRun(runId).definition.id, 'research', 'the stored manifest is what the run follows')
+
+    for (let guard = 0; guard < 8 && service.getRun(runId).run.status === 'running'; guard += 1) {
+      const live = service.getRun(runId).assignments.filter((assignment) => assignment.status === 'running')
+      assert.equal(live.length, 1)
+      holding.emitters.get(live[0].id)({
+        type: 'assignment.completed',
+        payload: { report: { stageId: live[0].stageId, content: `done ${live[0].stageId}` } },
+      })
+      drain()
+    }
+
+    const finished = service.getRun(runId)
+    assert.deepEqual(finished.stages.map((stage) => [stage.stageId, stage.status]), [
+      ['frame', 'completed'], ['sources', 'completed'], ['compare', 'completed'], ['report', 'completed'],
+    ])
+    assert.equal(finished.run.status, 'completed')
+    assert.equal(service.getWorkItem(itemIds[0]).workItem.status, 'awaiting_review')
+  })
+})
+
+test('recovery fails a run whose workflow nobody has any more, instead of skipping it', () => {
+  afterWorkflowWentAway(({ service, db, itemIds, runIds }) => {
+    const [runId] = runIds
+    const [previous] = service.getRun(runId).assignments
+    db.prepare('DELETE FROM workflow_definition WHERE id = ?').run('research')
+
+    const summary = service.recover({ staleMs: 0 })
+    assert.deepEqual(summary.recovered, [{ previous: previous.id, definitionMissing: true }])
+
+    const detail = service.getRun(runId)
+    assert.equal(detail.run.status, 'blocked')
+    assert.match(detail.run.waitingReason, /workflow definition research is no longer available/)
+    assert.equal(detail.assignments[0].status, 'failed')
+    const item = service.getWorkItem(itemIds[0]).workItem
+    assert.equal(item.status, 'blocked')
+    assert.match(item.waitingReason, /no longer available/)
+    assert.ok(service.listOutbox(50).every((message) => message.status !== 'pending'))
+  })
+})
+
+test('a stage that cannot start or complete without its workflow fails the run with that reason', () => {
+  afterWorkflowWentAway(({ service, drain, db, itemIds, runIds, holding }) => {
+    const summary = service.recover({ staleMs: 0 })
+    assert.equal(summary.recovered.length, 2)
+    drain()
+    const live = (runId) => service.getRun(runId).assignments.filter((assignment) => assignment.status === 'running')
+    // The first run's stage finishes while the workflow is still there, so
+    // its next stage is queued for dispatch; the second run's stage is live.
+    const [finished] = live(runIds[0])
+    holding.emitters.get(finished.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: finished.stageId, content: 'done' } },
+    })
+    db.prepare('DELETE FROM workflow_definition WHERE id = ?').run('research')
+
+    // Dispatch: no stage of a workflow nobody has can start.
+    drain()
+    const dispatched = service.getRun(runIds[0])
+    const queued = dispatched.assignments.find((assignment) => assignment.stageId === 'sources')
+    assert.equal(queued.status, 'failed')
+    assert.match(queued.error, /workflow definition research is no longer available/)
+    assert.equal(dispatched.run.status, 'blocked')
+
+    // Completion: nothing can say what comes next.
+    const [running] = live(runIds[1])
+    const completed = holding.emitters.get(running.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: running.stageId, content: 'done' } },
+    })
+    assert.equal(completed.failed, true)
+    assert.match(completed.error, /workflow definition research is no longer available/)
+    const blocked = service.getRun(runIds[1])
+    assert.equal(blocked.run.status, 'blocked')
+    assert.equal(blocked.assignments.find((assignment) => assignment.id === running.id).status, 'failed')
+
+    for (const itemId of itemIds) {
+      const item = service.getWorkItem(itemId).workItem
+      assert.equal(item.status, 'blocked')
+      assert.match(item.waitingReason, /no longer available/)
+    }
+    assert.ok(service.listOutbox(50).every((message) => message.status !== 'pending'))
+  }, { tasks: 2 })
+})
+
+test('startRun refuses a manual workflow id that is not loaded instead of running investigation', () => {
+  withWorkbench(({ service }) => {
+    const item = readyItem(service, { title: 'Look into the latency' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+
+    assert.throws(
+      () => service.startRun({ workItemId: item.id, workflowId: 'investigate' }, 'human:local'),
+      (error) => error.code === 'VALIDATION' && error.details.field === 'workflowId'
+        && /investigate/.test(error.message),
+    )
+    const refused = service.getWorkItem(item.id)
+    assert.equal(refused.runs.length, 0, 'a refused start writes no run')
+    assert.equal(refused.workItem.status, 'queued')
+
+    // Naming no workflow is not a typo: the router still decides.
+    const started = service.startRun({ workItemId: item.id }, 'human:local')
+    assert.equal(started.run.source, 'router')
+  })
 })

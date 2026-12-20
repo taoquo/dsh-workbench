@@ -420,6 +420,92 @@ test('a closed task cannot have its deliverable accepted', () => {
   })
 })
 
+test('a superseded version of a deliverable cannot be accepted', () => {
+  // The run holds its stages so the test decides when each one answers and
+  // what file it writes.
+  const emitters = new Map()
+  const holding = {
+    name: 'holding',
+    available: true,
+    reason: null,
+    startAssignment({ assignment, emit }) {
+      emitters.set(assignment.id, emit)
+      return { sessionId: `s-${assignment.id}` }
+    },
+    pending: () => [...emitters.keys()],
+    cancel: (assignmentId) => emitters.delete(assignmentId),
+  }
+  const FILE = 'workbench://x/deliverable.md'
+
+  withWorkbench(({ service, drain }) => {
+    const item = readyItem(service, { title: 'Superseded delivery' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
+    drain()
+
+    // Walk the live run to its end; the last stage writes the delivery.
+    const runToEnd = (body) => {
+      for (;;) {
+        const run = service.listRunsForItem(item.id).find((entry) => entry.status === 'running')
+        if (run === undefined) return
+        const assignment = service.getRun(run.id).assignments.find((entry) => entry.status === 'running')
+        if (assignment === undefined) return
+        if (assignment.stageId === 'handoff') {
+          emitters.get(assignment.id)({
+            type: 'assignment.artifact',
+            payload: { artifact: { uri: FILE, mime: 'text/markdown', body } },
+          })
+        }
+        emitters.get(assignment.id)({
+          type: 'assignment.completed',
+          payload: { report: { stageId: assignment.stageId, content: 'done' } },
+        })
+        drain()
+      }
+    }
+
+    runToEnd('first draft')
+    const first = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+    assert.equal(first.uri, FILE)
+    assert.equal(first.version, 1)
+
+    // The reviewer asks for changes and the next run starts; its first stage
+    // rewrites the same file while the first version is still the delivery.
+    service.requestChanges({
+      id: item.id,
+      expectedRevision: revisionOf(service, item.id),
+      artifactId: first.id,
+      note: 'tighten it',
+      rerun: true,
+    }, 'human:local')
+    drain()
+    const secondRun = service.listRunsForItem(item.id).find((entry) => entry.status === 'running')
+    const [secondStage] = service.getRun(secondRun.id).assignments
+    const second = emitters.get(secondStage.id)({
+      type: 'assignment.artifact',
+      payload: { artifact: { uri: FILE, mime: 'text/markdown', body: 'second draft' } },
+    }).artifact
+    assert.equal(second.version, 2)
+
+    assert.throws(
+      () => service.acceptDeliverable({ id: first.id, note: 'good enough' }, 'human:local'),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'superseded'
+        && error.details.artifactId === first.id && error.details.version === 1
+        && error.details.latestArtifactId === second.id && error.details.latestVersion === 2,
+    )
+    const refused = service.getWorkItem(item.id)
+    assert.equal(refused.artifacts.find((artifact) => artifact.id === first.id).reviewStatus, 'changes_requested')
+    assert.equal(refused.events.filter((event) => event.type === 'artifact.reviewed').length, 0)
+
+    // The latest version is the one that can be accepted.
+    runToEnd('final draft')
+    const current = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+    assert.equal(current.uri, FILE)
+    assert.equal(current.version, 3)
+    const accepted = service.acceptDeliverable({ id: current.id, complete: false }, 'human:local')
+    assert.equal(accepted.artifact.reviewStatus, 'accepted')
+  }, { runtime: holding })
+})
+
 test('accepting a deliverable twice is idempotent once the task has completed', () => {
   withWorkbench(({ service, drain }) => {
     const item = readyItem(service, { title: 'Accept twice' })

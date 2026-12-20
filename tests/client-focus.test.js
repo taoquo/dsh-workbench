@@ -144,3 +144,46 @@ test('Focus: an inbox with nothing waiting has no rows', () => {
   assert.deepEqual(rowIds(app.tree), [])
   app.page.unmount()
 })
+
+test('Focus inbox: a queue the overview cut at its page size is counted against the real total', () => {
+  // The overview lists a page of each list — 20 approvals, 20 items that need
+  // attention — and reports the real totals in `counts`.
+  const approvals = Array.from({ length: 20 }, (_, index) => approval(`apr_${index + 1}`, `wi_a${index + 1}`))
+  const attention = Array.from({ length: 20 }, (_, index) => task(`wi_n${index + 1}`, `Task ${index + 1}`, 'blocked'))
+  const items = [
+    ...attention,
+    ...approvals.map((entry) => task(entry.workItemId, entry.workItemId, 'in_progress')),
+  ]
+  const app = renderFocus('inbox', {
+    items,
+    overview: {
+      pendingApprovals: approvals,
+      needsAttention: attention,
+      active: [],
+      counts: { pendingApprovals: 25, needsAttention: 23 },
+    },
+  })
+  assert.deepEqual(findAll(app.tree, '.wb-inbox-count').map(textOf), [
+    'Answer needed0', 'Approval20 / 25', 'Review0', 'Waiting / blocked20', 'Needs you20 / 23',
+  ], 'the approvals say how many are not shown; the three attention queues share one total')
+  app.page.unmount()
+
+  // Nothing is cut: the strip counts rows, as it always did.
+  const whole = renderFocus('inbox', {
+    items,
+    overview: {
+      pendingApprovals: approvals,
+      needsAttention: attention,
+      active: [],
+      counts: { pendingApprovals: 20, needsAttention: 20 },
+    },
+  })
+  assert.deepEqual(findAll(whole.tree, '.wb-inbox-count').map(textOf), [
+    'Answer needed0', 'Approval20', 'Review0', 'Waiting / blocked20',
+  ])
+  whole.page.unmount()
+
+  const { zh, en } = loadInternals(['zh', 'en'])
+  assert.equal(zh.inboxShownOf, '{shown} / {total}')
+  assert.equal(en.inboxShownOf, '{shown} / {total}')
+})

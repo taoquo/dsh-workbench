@@ -65,16 +65,30 @@ for (const file of files) {
 }
 
 // The two dictionaries are one contract: every key exists in both languages.
+// A key is written bare (`panel`) or quoted when it carries a hyphen
+// (`skillTitle_prove-it-works`), and both forms count. The floor is what keeps
+// a change of indentation or of key shape from turning this into a check that
+// compares two empty sets and passes.
+const DICTIONARY_KEY_FLOOR = 1500
 function dictionaryKeys(file) {
   const source = readFileSync(file, 'utf8')
   const keys = new Set()
-  for (const match of source.matchAll(/^\s{6}([A-Za-z0-9_]+):/gm)) keys.add(match[1])
+  for (const match of source.matchAll(/^\s{6}(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_]+)):/gm)) {
+    keys.add(match[1] ?? match[2] ?? match[3])
+  }
   return keys
 }
-const zh = dictionaryKeys(path.join(root, 'client/src/010-dictionary-zh.js'))
-const en = dictionaryKeys(path.join(root, 'client/src/011-dictionary-en.js'))
-for (const key of zh) if (!en.has(key)) fail(path.join(root, 'client/src/011-dictionary-en.js'), null, `missing dictionary key: ${key}`)
-for (const key of en) if (!zh.has(key)) fail(path.join(root, 'client/src/010-dictionary-zh.js'), null, `missing dictionary key: ${key}`)
+const zhFile = path.join(root, 'client/src/010-dictionary-zh.js')
+const enFile = path.join(root, 'client/src/011-dictionary-en.js')
+const zh = dictionaryKeys(zhFile)
+const en = dictionaryKeys(enFile)
+for (const key of zh) if (!en.has(key)) fail(enFile, null, `missing dictionary key: ${key}`)
+for (const key of en) if (!zh.has(key)) fail(zhFile, null, `missing dictionary key: ${key}`)
+for (const [file, keys] of [[zhFile, zh], [enFile, en]]) {
+  if (keys.size < DICTIONARY_KEY_FLOOR) {
+    fail(file, null, `only ${keys.size} dictionary keys were read; expected at least ${DICTIONARY_KEY_FLOOR}`)
+  }
+}
 
 // The checked-in bundle must be the concatenation of the fragments.
 const build = spawnSync(process.execPath, [path.join(root, 'scripts/build-client.mjs'), '--check'], {

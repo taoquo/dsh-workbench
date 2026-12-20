@@ -219,6 +219,13 @@ export function apply(ctx, config = {}) {
     }
   } else if (restore?.failed !== undefined) {
     ctx.logger?.warn?.(`workbench: the staged restore did not happen: ${restore.failed}`)
+  } else if (restore?.deferred === true) {
+    // The marker is still there, and the person was told a restart is needed:
+    // say why this start did not carry it out, or the wait looks like a miss.
+    ctx.logger?.warn?.(
+      `workbench: the staged restore from ${restore.from ?? 'the staged backup'} waits for the next start `
+      + `(${restore.reason}); the store is opened as it stands`,
+    )
   }
 
   // Filled in when the matching service is available; the HTTP handler reads

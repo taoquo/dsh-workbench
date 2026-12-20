@@ -366,6 +366,22 @@ export function createDeliverableCommands(ctx) {
           reason: 'task_closed', status: owner.status, artifactId,
         })
       }
+      // Every version of a file is its own row, so the artifact the reviewer
+      // opened can be an older one: a later run may have written the same
+      // file again while the dialog stayed open. A verdict belongs to what
+      // was read, so an older version is refused and names the current one.
+      const newer = artifact.workItemId === null ? null : ro.listArtifactsForItem(artifact.workItemId, 1000)
+        .filter((entry) => entry.uri === artifact.uri && entry.version > artifact.version)
+        .sort((a, b) => b.version - a.version)[0] ?? null
+      if (newer !== null) {
+        conflict('a newer version of this file exists; review the latest version', {
+          reason: 'superseded',
+          artifactId,
+          version: artifact.version,
+          latestArtifactId: newer.id,
+          latestVersion: newer.version,
+        })
+      }
       const reviewed = ro.reviewArtifact(artifactId, { status: 'accepted', note, by: actorOf(actor) })
       // Accepting again with the same note is the same decision, not a new round.
       if (artifact.reviewStatus !== 'accepted' || (artifact.reviewNote ?? '') !== note) {

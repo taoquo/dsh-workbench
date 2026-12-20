@@ -461,6 +461,10 @@ export function createQueries(ctx) {
     for (const state of repo.listWakeupStates()) {
       if (!state.pausedReason) continue
       const rule = WAKEUP_RULES.find((entry) => entry.id === state.ruleId)
+      // A paused rule nobody can resume is not an occurrence: the engine-owned
+      // rules cannot be paused, and whatever an older version stored about one
+      // is state no sweep reads.
+      if (rule?.pausable !== true) continue
       entries.push({
         kind: 'system',
         key: `system:wakeup:${state.ruleId}:${state.pausedAt ?? 'paused'}`,
@@ -566,6 +570,9 @@ export function createQueries(ctx) {
       // The visible sections are capped at 20 rows so the page stays short. The
       // stat cards must still count everything: a card that says 20 while the
       // queue holds 40 teaches the user to distrust every number on the page.
+      // `items` is a page of 500 itself, so the attention total is counted from
+      // the workspace histogram instead, and the approvals through the same
+      // statement that lists them, with no limit of its own.
       const attention = items.filter((item) => attentionStatuses.includes(item.status))
       const active = items.filter((item) => item.status === 'in_progress' || item.status === 'queued')
       const projects = repo.listProjects()
@@ -574,9 +581,9 @@ export function createQueries(ctx) {
       return {
         stats,
         counts: {
-          needsAttention: attention.length,
-          active: active.length,
-          pendingApprovals: ro.listApprovals('pending', 1000).length,
+          needsAttention: attentionStatuses.reduce((total, status) => total + (stats.byStatus[status] ?? 0), 0),
+          active: (stats.byStatus.in_progress ?? 0) + (stats.byStatus.queued ?? 0),
+          pendingApprovals: ro.countApprovals('pending'),
           projects: projects.filter((project) => project.status !== 'archived').length,
           completed: stats.byStatus.completed ?? 0,
         },

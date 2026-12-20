@@ -370,6 +370,67 @@ test('a stage report over its grant tool-call budget fails instead of completing
   }, { runtime: holding.runtime })
 })
 
+test('a fan-out stage report is counted across its slices against the grant tool-call budget', () => {
+  const holding = holdingRuntime()
+  withWorkbench(({ service, drain }) => {
+    const { item, runId } = startedResearch(service, drain, 'Fan-out over budget')
+    const [frame] = service.getRun(runId).assignments
+    holding.emitters.get(frame.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: frame.stageId, content: 'done', toolCalls: { total: 1, names: ['read'] } } },
+    })
+    drain()
+    const sources = service.getRun(runId).assignments.find((assignment) => assignment.stageId === 'sources')
+    assert.equal(sources.status, 'running')
+
+    // Every slice is inside the grant on its own; together they are over it.
+    const result = holding.emitters.get(sources.id)({
+      type: 'assignment.completed',
+      payload: {
+        report: {
+          stageId: sources.stageId,
+          content: 'done',
+          toolCalls: [{ total: 20, names: ['read'] }, { total: 20, names: ['read'] }, { total: 20, names: ['read'] }],
+        },
+      },
+    })
+    assert.equal(result.failed, true)
+    assert.match(result.error, /tool call budget exceeded: 60 calls > 50 allowed/)
+    const run = service.getRun(runId)
+    assert.equal(run.assignments.find((assignment) => assignment.id === sources.id).status, 'failed')
+    assert.equal(run.run.status, 'blocked')
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'blocked')
+  }, { runtime: holding.runtime })
+})
+
+test('a fan-out stage report whose slices add up to less than the grant tool-call budget completes', () => {
+  const holding = holdingRuntime()
+  withWorkbench(({ service, drain }) => {
+    const { runId } = startedResearch(service, drain, 'Fan-out under budget')
+    const [frame] = service.getRun(runId).assignments
+    holding.emitters.get(frame.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: frame.stageId, content: 'done' } },
+    })
+    drain()
+    const sources = service.getRun(runId).assignments.find((assignment) => assignment.stageId === 'sources')
+
+    const result = holding.emitters.get(sources.id)({
+      type: 'assignment.completed',
+      payload: {
+        report: {
+          stageId: sources.stageId,
+          content: 'done',
+          toolCalls: [{ total: 20, names: ['read'] }, { total: 20, names: ['read'] }, { total: 5, names: ['read'] }],
+        },
+      },
+    })
+    assert.equal(result.advanced, true)
+    assert.equal(result.stage, 'compare')
+    assert.equal(service.getRun(runId).run.status, 'running')
+  }, { runtime: holding.runtime })
+})
+
 test('retrying a failed stage stops at the grant attempt budget', () => {
   const holding = holdingRuntime()
   withWorkbench(({ service, drain }) => {
@@ -449,6 +510,40 @@ test('previewForArtifact extracts DOCX, XLSX and PPTX structure without a conver
   })
   assert.equal(previewForArtifact({ mime: 'text/plain' }, Buffer.from('hello')), null)
   assert.equal(previewForArtifact({ mime: DOCX }, null), null)
+})
+
+test('a hostile Office entry is parsed in linear time', () => {
+  // An open tag that never closes used to make the extractors retry from
+  // every open tag, which is quadratic in the size of the entry.
+  const hostile = (tag) => tag.repeat(Math.ceil((400 * 1024) / tag.length))
+  const cases = [
+    ['docx paragraph', DOCX, zipOf({
+      'word/document.xml': `<w:p><w:r><w:t>Kept</w:t></w:r></w:p>${hostile('<w:p>')}`,
+    }), { kind: 'office', format: 'docx', paragraphs: [{ text: 'Kept' }], truncated: false }],
+    ['pptx paragraph', PPTX, zipOf({
+      'ppt/slides/slide1.xml': `<p:sld><a:p><a:r><a:t>Kept</a:t></a:r></a:p>${hostile('<a:p>')}</p:sld>`,
+    }), { kind: 'office', format: 'pptx', slides: [{ number: 1, paragraphs: ['Kept'] }], truncated: false }],
+    ['xlsx shared string', XLSX, zipOf({
+      'xl/sharedStrings.xml': `<sst><si><t>Kept</t></si>${hostile('<si>')}</sst>`,
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>',
+    }), { kind: 'office', format: 'xlsx', sheets: [{ name: 'sheet1.xml', rows: [['Kept']] }], truncated: false }],
+    ['xlsx row', XLSX, zipOf({
+      'xl/worksheets/sheet1.xml': [
+        '<worksheet><sheetData>',
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>Kept</t></is></c></row>',
+        `${hostile('<row>')}</sheetData></worksheet>`,
+      ].join(''),
+    }), { kind: 'office', format: 'xlsx', sheets: [{ name: 'sheet1.xml', rows: [['Kept']] }], truncated: false }],
+  ]
+  for (const [label, mime, zip, expected] of cases) {
+    const started = performance.now()
+    const preview = previewForArtifact({ mime }, zip)
+    const elapsed = performance.now() - started
+    assert.deepEqual(preview, expected)
+    // A generous ceiling: the fixed walk takes milliseconds, the quadratic one
+    // took seconds at this size.
+    assert.ok(elapsed < 1000, `${label} preview took ${elapsed.toFixed(0)} ms`)
+  }
 })
 
 test('PDF previews are browser-native and refuse a body that is not a PDF', () => {

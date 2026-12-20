@@ -516,6 +516,13 @@ export function createRuntimeRepo(db) {
     ),
     // History keeps every decision, including ones whose task was archived or
     // canceled: the question "what did I approve last week" survives the task.
+    // The Inbox total: the rows `listApprovals` shows, counted without
+    // reading them, so a count is exact however many there are.
+    countApprovals: db.prepare(
+      `SELECT COUNT(*) AS n FROM approval_request a
+       LEFT JOIN work_item w ON w.id = a.work_item_id
+       WHERE a.status = ? AND (w.status IS NULL OR w.status NOT IN ('archived', 'canceled'))`,
+    ),
     listApprovalsHistory: db.prepare(
       'SELECT * FROM approval_request ORDER BY created_at DESC LIMIT ?',
     ),
@@ -1062,6 +1069,7 @@ export function createRuntimeRepo(db) {
       return Number(q.expireApprovals.run(now, now).changes ?? 0)
     },
     listApprovals: (status = 'pending', limit = 50) => q.listApprovals.all(status, limit).map(mapApproval),
+    countApprovals: (status = 'pending') => Number(q.countApprovals.get(status)?.n ?? 0),
     listApprovalsHistory: (limit = 50) => q.listApprovalsHistory.all(limit).map(mapApproval),
     listApprovalsForItem: (itemId, limit = 20) => q.listApprovalsForItem.all(itemId, limit).map(mapApproval),
     listPendingApprovalsForItem: (itemId) => q.listPendingApprovalsForItem.all(itemId).map(mapApproval),

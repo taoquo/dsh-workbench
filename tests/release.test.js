@@ -224,7 +224,7 @@ test('the workbench backs up a store whose newest backup is more than a day old,
   }
 })
 
-test('a backup carries the deliverable files, and a restore puts back a body that was deleted', () => {
+test('a backup carries the deliverable files, and a restore puts back a body that was deleted', async () => {
   const dir = tempDir('dsh-workbench-files-')
   const dbPath = join(dir, 'workbench.sqlite')
   const open = () => {
@@ -281,6 +281,9 @@ test('a backup carries the deliverable files, and a restore puts back a body tha
       assert.equal(staged.staged, true)
       assert.ok(staged.safetyBackup)
     } finally {
+      // The owner ends here: at the next start nothing holds the lease, so the
+      // marker is carried out.
+      await service.shutdown()
       db.close()
     }
   }
@@ -309,7 +312,7 @@ test('a backup carries the deliverable files, and a restore puts back a body tha
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('a restore is staged, and the next open of the store is the backup', () => {
+test('a restore is staged, and the next open of the store is the backup', async () => {
   const dir = tempDir('dsh-workbench-restore-')
   const dbPath = join(dir, 'workbench.sqlite')
   const open = () => {
@@ -369,6 +372,9 @@ test('a restore is staged, and the next open of the store is the backup', () => 
       assert.ok(events.some((entry) => entry.type === 'workspace.restore_canceled'
         && entry.payload?.name === backupName), 'the cancellation is recorded in the log')
     } finally {
+      // The owner ends here: at the next start nothing holds the lease, so the
+      // marker is carried out.
+      await service.shutdown()
       db.close()
     }
   }
@@ -404,6 +410,176 @@ test('a restore is staged, and the next open of the store is the backup', () => 
   }
 
   rmSync(dir, { recursive: true, force: true })
+})
+
+/** A store, a service that owns it, a backup, and a restore staged on it. */
+function stagedStore(prefix, lease = {}) {
+  const dir = tempDir(prefix)
+  const dbPath = join(dir, 'workbench.sqlite')
+  const db = openDatabase(dbPath)
+  const service = createWorkbenchService({
+    db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })), lease,
+  })
+  readyItem(service, { title: 'Kept by the backup' })
+  const backupName = basename(service.backup().path)
+  readyItem(service, { title: 'Written after the backup' })
+  assert.equal(service.restore({ name: backupName }).staged, true)
+  return { dir, dbPath, db, service, backupName, marker: readFileSync(`${dbPath}.restore`, 'utf8') }
+}
+
+/** Nothing was moved aside, nothing was started, and the marker says what it said. */
+function assertNothingHappened({ dir, dbPath, db, marker }) {
+  assert.equal(readFileSync(`${dbPath}.restore`, 'utf8'), marker)
+  assert.equal(existsSync(`${dbPath}.restore.applying`), false)
+  assert.equal(existsSync(`${dbPath}.restoring`), false)
+  assert.equal(readdirSync(dir).filter((name) => name.startsWith('workbench.sqlite.replaced-')).length, 0)
+  assert.equal(existsSync(`${dbPath}-wal`), true)
+  assert.equal(existsSync(`${dbPath}-shm`), true)
+  assert.deepEqual(
+    db.prepare('SELECT title FROM work_item ORDER BY title').all().map((row) => row.title),
+    ['Kept by the backup', 'Written after the backup'],
+  )
+}
+
+test('a staged restore waits while another process still owns the store', async () => {
+  // The desktop app owns the store and a person stages a restore; `dsh web`
+  // is then started on the same store. The second process opens the store
+  // before it learns that it may not change it, so it must find nothing to
+  // undo: moving the live file aside here loses everything written after the
+  // marker.
+  const store = stagedStore('dsh-workbench-defer-', { pid: process.ppid })
+  const { dir, dbPath, db, service } = store
+  try {
+    assert.equal(service.processInfo().mode, 'active')
+
+    const second = openDatabase(dbPath)
+    try {
+      const health = storeHealth(second)
+      assert.equal(health.restore.deferred, true)
+      assert.match(health.restore.reason, /another process holds the lease/)
+      assert.equal(health.restore.applied, undefined)
+      assert.equal(health.restore.failed, undefined)
+    } finally {
+      second.close()
+    }
+    assertNothingHappened(store)
+
+    // The owner's next real start is the one that carries the restore out.
+    await service.shutdown()
+    db.close()
+    const restarted = openDatabase(dbPath)
+    try {
+      assert.equal(storeHealth(restarted).restore.applied, true)
+      const restartedService = createWorkbenchService({
+        db: restarted, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+      })
+      assert.deepEqual(restartedService.listWorkItems().map((item) => item.title), ['Kept by the backup'])
+    } finally {
+      restarted.close()
+    }
+  } finally {
+    try { db.close() } catch { /* already closed */ }
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a staged restore waits while this process still has the store open', () => {
+  // The host applied the bundle again: the same process, a second connection,
+  // and the first one still writing. The person was told a restart is needed,
+  // and a reload is not a restart.
+  const store = stagedStore('dsh-workbench-reload-')
+  const { dir, dbPath, db } = store
+  try {
+    const second = openDatabase(dbPath)
+    try {
+      const health = storeHealth(second)
+      assert.equal(health.ok, true)
+      assert.equal(health.restore.deferred, true)
+      assert.match(health.restore.reason, /this process still has the store open/)
+      assert.equal(health.restore.applied, undefined)
+    } finally {
+      second.close()
+    }
+    assertNothingHappened(store)
+  } finally {
+    try { db.close() } catch { /* noop */ }
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a marker with no lease on the store is applied, as it always was', () => {
+  const dir = tempDir('dsh-workbench-freelease-')
+  const dbPath = join(dir, 'workbench.sqlite')
+  let backupName = null
+  {
+    const db = openDatabase(dbPath)
+    try {
+      const service = createWorkbenchService({
+        db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+        // A caller that owns its store alone never takes a lease, so there is
+        // no row to hold the restore back.
+        lease: false,
+      })
+      readyItem(service, { title: 'Kept by the backup' })
+      backupName = basename(service.backup().path)
+      readyItem(service, { title: 'Only in the store that is replaced' })
+      assert.equal(service.restore({ name: backupName }).staged, true)
+    } finally {
+      db.close()
+    }
+  }
+
+  const db = openDatabase(dbPath)
+  try {
+    const health = storeHealth(db)
+    assert.equal(health.ok, true)
+    assert.equal(health.restore.applied, true)
+    assert.equal(health.restore.deferred, undefined)
+    assert.equal(existsSync(`${dbPath}.restore`), false)
+
+    // The store that was replaced is one file, with no log beside it: reading
+    // the lease must leave nothing behind for the swap to carry over.
+    assert.equal(readdirSync(dir).filter((name) => name.startsWith('workbench.sqlite.replaced-')).length, 1)
+
+    const service = createWorkbenchService({
+      db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+    })
+    assert.deepEqual(service.listWorkItems().map((item) => item.title), ['Kept by the backup'])
+  } finally {
+    try { db.close() } catch { /* noop */ }
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a store whose restore is deferred is a healthy store, and a second process may read it', () => {
+  const store = stagedStore('dsh-workbench-deferred-', { pid: process.ppid })
+  const { dir, dbPath, db } = store
+  try {
+    const second = openDatabase(dbPath)
+    try {
+      // Nothing is wrong with this store: it is only not the store the marker
+      // names yet, so the second process reads it and stands by.
+      assert.deepEqual(storeHealth(second), {
+        ok: true,
+        result: 'ok',
+        checkedAt: storeHealth(second).checkedAt,
+        restore: { deferred: true, reason: 'another process holds the lease' },
+      })
+      const reader = createWorkbenchService({
+        db: second, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+      })
+      assert.equal(reader.processInfo().mode, 'standby')
+      assert.deepEqual(reader.listWorkItems().map((item) => item.title), ['Kept by the backup', 'Written after the backup'])
+      assert.equal(codeOf(() => reader.createWorkItem({ title: 'x', objective: 'y', acceptanceCriteria: ['z'] })), 'CONFLICT')
+      // The marker is still pending, and still says which backup it names.
+      assert.equal(reader.restoreStatus().staged.name, store.backupName)
+    } finally {
+      second.close()
+    }
+  } finally {
+    try { db.close() } catch { /* noop */ }
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a store that is not a database still loads the plugin, and only recovery answers', async () => {
