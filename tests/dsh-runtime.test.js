@@ -2222,3 +2222,16 @@ test('a model route set in the workbench wins over the bundle route, and the rep
   assert.deepEqual(unreadable.selected, { provider: 'acme', model: 'bundle-model' })
   assert.equal(unreadable.report.modelRouteSource, 'config')
 })
+
+test('a gate stage is told to end its answer with the verdict line; an ordinary stage is not', () => {
+  const base = { workItem: workItem(), tools: ['read'] }
+  const gate = promptFor({ ...base, stage: stage({ gate: true }) })
+  assert.match(gate, /本阶段是把关阶段/)
+  assert.match(gate, /判定：通过/)
+  assert.match(gate, /判定：不通过/)
+  assert.match(gate, /原因：/)
+
+  const ordinary = promptFor({ ...base, stage: stage() })
+  assert.doesNotMatch(ordinary, /把关阶段/)
+  assert.doesNotMatch(ordinary, /判定：/)
+})

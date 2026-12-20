@@ -69,6 +69,7 @@ const DEGRADED_REASONS = {
   unavailable: '部署没有提供可写执行环境',
   git_unavailable: '部署里没有可用的 git',
   prepare_failed: '工作树准备失败',
+  snapshot_unavailable: '无法为只读运行创建仓库快照，改为直接读取工作区',
 }
 
 function degradedReasonText(reason) {
@@ -261,6 +262,9 @@ export function promptFor({
     principles === ''
       ? ''
       : `本阶段的判断准则（只引用实际用到的编号）：\n${principles}\n在关键判断处注明依据，例如「依据原则 7」；没有用到的不必提。`,
+    stage.gate === true
+      ? '本阶段是把关阶段：后面的阶段是否继续，由你的判定决定。回答的最后必须另起一行，写固定格式的判定行：\n判定：通过\n或\n判定：不通过\n原因：<一句话，说明哪一项没有满足>\n判定行单独成行，放在最后，不加粗、不编号、不带别的字；判定不通过时，紧跟一行「原因：」。'
+      : '',
     inserted === ''
       ? ''
       : `人工在运行中插入的指令（优先遵守；与验收标准冲突时说明冲突，不要静默忽略）：\n${inserted}`,

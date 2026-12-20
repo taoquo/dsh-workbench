@@ -6,12 +6,14 @@ import { conflict, notFound, validation } from '../domain/errors.js'
 import { canTransition } from '../domain/state-machine.js'
 import { nowIso } from '../domain/ids.js'
 import { stageById, routeWorkItem } from '../domain/workflow.js'
+import { parseVerdict } from '../domain/verdict.js'
 import { assertWorkspaceTransition } from './workspace-state.js'
 import {
   appendActivity, diffEntry, errorEntry, humanEntry, progressEntry, scriptEntry, systemEntry,
 } from './activity.js'
 import { loadAttachments } from './attachments.js'
 import { inside } from './paths.js'
+import { DEFAULT_MAX_TOOL_CALLS } from './policy.js'
 
 /**
  * Workflow runs, assignments and the runtime event handler.
@@ -170,6 +172,20 @@ export function createRunService({
   }
 
   /**
+   * Can a read-only run read the repository as it is at one commit? A
+   * snapshot needs a repository and nothing else: nothing is ever written to
+   * it, so no write policy is asked for. Anything else, and the run reads the
+   * checkout as it always did.
+   */
+  function snapshotPrecheck(item) {
+    if (workspaces === null) return { ok: false, reason: 'unavailable' }
+    const context = executionContext(item)
+    const root = typeof context?.cwd === 'string' && context.cwd !== '' ? context.cwd : null
+    if (root === null || !existsSync(join(root, '.git'))) return { ok: false, reason: 'not_a_repo' }
+    return { ok: true, repoRoot: root }
+  }
+
+  /**
    * The one way a run workspace changes status. The row is read again inside
    * the call, so the transition is checked against what is true now — not
    * against a row read before git ran — and an illegal one is a conflict the
@@ -209,7 +225,7 @@ export function createRunService({
    */
   function continueWithoutStages({ run, definition, item, actor, eventId }) {
     const workspace = ro.getRunWorkspace(run.id)
-    if (workspace !== null && run.isolation?.kind === 'worktree') {
+    if (workspace !== null && (run.isolation?.kind === 'worktree' || run.isolation?.kind === 'snapshot')) {
       // A preparation that failed is tried from the top again; the worktree it
       // already made is reused.
       if (workspace.status === 'failed') {
@@ -225,7 +241,7 @@ export function createRunService({
   /**
    * The grant budget for one stage's next attempt. The grant snapshot is the
    * authority; a missing one falls back to the same defaults the governance
-   * module writes (3 attempts, 50 tool calls).
+   * module writes (3 attempts, the default tool-call ceiling).
    */
   function budgetForAttempt(runId, stageId) {
     const prior = ro.listAssignmentsForRun(runId)
@@ -234,7 +250,7 @@ export function createRunService({
     const latest = prior.at(-1) ?? null
     const grant = latest === null ? null : (ro.listGrantsForAssignment?.(latest.id)?.[0] ?? null)
     const maxAttempts = Number.isInteger(grant?.budget?.maxAttempts) ? grant.budget.maxAttempts : 3
-    const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : 50
+    const maxToolCalls = Number.isInteger(grant?.budget?.maxToolCalls) ? grant.budget.maxToolCalls : DEFAULT_MAX_TOOL_CALLS
     const maxPrior = prior.reduce((highest, assignment) => Math.max(highest, Number(assignment.attempt) || 0), 0)
     return { maxAttempts, maxToolCalls, prior, nextAttempt: maxPrior + 1 }
   }
@@ -354,6 +370,17 @@ export function createRunService({
       })
     }
 
+    // A snapshot has nothing a person comes back for: what the stages read is
+    // on the record as the commit it was taken at. It goes when the run is
+    // over.
+    if (run.isolation?.kind === 'snapshot') {
+      const workspace = ro.getRunWorkspace(run.id)
+      const requested = append(run.workItemId, 'run.workspace_cleanup_requested', {
+        runId: run.id, path: workspace?.path ?? null, reason: 'run_finished',
+      }, actor)
+      queueWorkspace('workspace.cleanup', run.id, run.workItemId, requested.id)
+    }
+
     const verifications = []
     for (const criterion of current.acceptanceCriteria) {
       const { verification } = governance.recordVerificationRun({
@@ -437,6 +464,38 @@ export function createRunService({
     return finished
   }
 
+  /**
+   * A gate stage said the work does not pass. Its answer stands as the
+   * stage's record, but nothing after the gate starts: the run is blocked
+   * with the verdict, the task is blocked with it, and a retry re-runs the
+   * gate stage on the same work.
+   */
+  function stopAtGate({ run, assignment, stageRun, verdict, artifact, actor }) {
+    const stageId = assignment.stageId
+    const reason = verdict.reason ?? 'no reason given'
+    const waitingReason = `stage ${stageId} did not pass its gate: ${reason}`
+    ro.updateStageRun({
+      ...stageRun,
+      status: 'blocked',
+      endedAt: nowIso(),
+      checkpoint: { artifactId: artifact.id, hash: artifact.hash, verdict: 'fail', reason },
+    })
+    const blocked = ro.updateRun({ ...run, status: 'blocked', waitingReason })
+    recordActivity(assignment, [systemEntry('gate_failed', { reason })])
+    append(assignment.workItemId, 'run.gate_blocked', {
+      runId: run.id, assignmentId: assignment.id, stageId, reason, line: verdict.line,
+    }, actor)
+    const item = loadItem(assignment.workItemId)
+    if (item.status === 'in_progress' || item.status === 'awaiting_input') {
+      applyTransition(item, 'blocked', {
+        waitingReason,
+        reason: `run ${run.id} stopped at gate ${stageId}`,
+        actor,
+      })
+    }
+    return { blocked: true, run: blocked, stage: stageId, verdict, artifact }
+  }
+
   function completeStageWithin(assignmentId, report, actor, runDiff, bodies) {
     return transaction(db, () => {
       const assignment = ro.getAssignment(assignmentId)
@@ -505,6 +564,21 @@ export function createRunService({
       // reads; this only fills the gap an approval gate left.
       if (runDiff !== null && ro.getRunArtifact(run.id, 'diff.json') === null) {
         recordRunDiff(assignment, run, runDiff, bodies, actor)
+      }
+
+      // A stage the workflow marks as a gate decides whether the stages after
+      // it run. The verdict is read from the answer the stage wrote; a stage
+      // that wrote none has made no decision, and the run goes on as it did
+      // before with that recorded.
+      if (stageById(definition.manifest, assignment.stageId)?.gate === true) {
+        const verdict = parseVerdict(report?.content)
+        if (verdict === null) {
+          recordActivity(assignment, [systemEntry('gate_verdict_missing')])
+        } else if (verdict.passed) {
+          recordActivity(assignment, [systemEntry('gate_passed')])
+        } else {
+          return stopAtGate({ run, assignment, stageRun, verdict, artifact, actor })
+        }
       }
 
       const item = loadItem(assignment.workItemId)
@@ -785,7 +859,7 @@ export function createRunService({
     // call ceiling while the turn is live and the completion path checks it
     // again. The grant snapshot is read here, next to the dispatch.
     const grant = ro.listGrantsForAssignment?.(running.id)?.[0] ?? null
-    const budget = grant?.budget ?? { maxAttempts: 3, maxToolCalls: 50 }
+    const budget = grant?.budget ?? { maxAttempts: 3, maxToolCalls: DEFAULT_MAX_TOOL_CALLS }
     // Which stage this is, so an adapter can tell the last one — the only one
     // whose changes are the delivery.
     const stageIndex = ro.listStageRuns(run.id).find((entry) => entry.stageId === assignment.stageId)?.stageIndex ?? 0
@@ -1515,12 +1589,16 @@ export function createRunService({
     if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
     const item = loadItem(run.workItemId)
     const scripts = workspacePolicy()?.scripts ?? {}
+    // A read-only run reads a snapshot: the repository as it is at the commit
+    // it starts from. Nothing is written to it, so no setup script runs in
+    // it and no earlier run is a base for it.
+    const snapshot = run.isolation?.kind === 'snapshot'
     // A rework run starts from the last accepted state: the newest run whose
     // changes were committed to its branch, when that branch has moved past
     // its own base. A run that was sent back keeps its worktree and is not a
-    // base; neither is one whose commit failed. Whatever such a run left
-    // uncommitted stays in its worktree, not in this one.
-    const previous = ro.listRunWorkspacesForItem(item.id)
+    // base; neither is one whose commit failed. What a sent-back run left is
+    // not lost, though: it is carried into this worktree below.
+    const previous = snapshot ? null : ro.listRunWorkspacesForItem(item.id)
       .filter((entry) => entry.runId !== runId && entry.status === 'committed')
       .at(-1) ?? null
     const scriptOutput = (phase) => (chunk) => {
@@ -1549,12 +1627,18 @@ export function createRunService({
         runId,
         taskId: item.id,
         base: base.base,
-        setup: scripts.setup,
-        setupAgain,
+        setup: snapshot ? undefined : scripts.setup,
+        setupAgain: snapshot ? false : setupAgain,
         envPassthrough: scripts.envPassthrough,
         onOutput: scriptOutput('setup'),
+        detach: snapshot,
       })
     } catch (error) {
+      if (snapshot) {
+        // A read-only run does not stop because it could not have a snapshot:
+        // it reads the checkout as it did before, and says why.
+        return degradeWorkspace(runId, 'snapshot_unavailable', error?.message ?? String(error), actor)
+      }
       // Nothing a retry does would turn this directory into a repository with
       // commits, or put git on this machine, so the run degrades now instead
       // of after five attempts.
@@ -1605,6 +1689,35 @@ export function createRunService({
       })
       return stopped ? { status: 'blocked', reason: detail } : { status: 'run_not_running' }
     }
+    // Work a person sent back is not thrown away. The last run of this task
+    // still has its worktree, and its delivery is the one that was sent back:
+    // this run's worktree starts with what that worktree holds, as uncommitted
+    // changes of its own. A worktree that is being reused already has whatever
+    // was carried into it.
+    let carried = null
+    if (!snapshot && prepared.reused !== true) {
+      const earlier = ro.listRunWorkspacesForItem(item.id).filter((entry) => entry.runId !== runId).at(-1) ?? null
+      const primary = ro.primaryArtifactForItem(item.id)
+      const sentBack = earlier !== null && earlier.status === 'ready'
+        && primary !== null && primary.workflowRunId === earlier.runId && primary.reviewStatus === 'changes_requested'
+        ? earlier
+        : null
+      if (sentBack !== null) {
+        let result
+        try {
+          result = await workspaces.carry({
+            repoRoot: workspace.repoRoot,
+            from: sentBack.path,
+            fromBase: sentBack.baseCommit,
+            to: prepared.path,
+          })
+        } catch (error) {
+          result = { carried: false, files: 0, reason: 'failed', detail: error?.message ?? String(error) }
+        }
+        // A worktree with nothing in it is no news.
+        if (result?.reason !== 'nothing') carried = { from: sentBack, ...result }
+      }
+    }
     const started = transaction(db, () => {
       const current = ro.getRun(runId)
       if (current === null || current.status !== 'running') return null
@@ -1612,11 +1725,33 @@ export function createRunService({
       // worktree with a successful setup was reused — nothing at all.
       const setup = prepared.setup ?? (setupAgain ? null : workspace.setup)
       const setupReused = prepared.setup === null && setupDone
+      if (carried !== null) {
+        append(item.id, 'run.workspace_carried', {
+          runId,
+          fromRunId: carried.from.runId,
+          fromPath: carried.from.path,
+          carried: carried.carried,
+          files: carried.files,
+          reason: carried.reason ?? null,
+          detail: carried.detail ?? null,
+        }, actor)
+        appendActivity(db, {
+          runId,
+          workItemId: item.id,
+          entries: [systemEntry(carried.carried ? 'workspace_carried' : 'workspace_carry_failed', {
+            fromRunId: carried.from.runId,
+            files: carried.files,
+            reason: carried.reason ?? null,
+            detail: carried.detail ?? null,
+          })],
+        })
+      }
       transitionWorkspace(runId, 'ready', {
         baseCommit: prepared.baseCommit, setup, error: null,
       })
       append(item.id, 'run.workspace_ready', {
         runId,
+        kind: run.isolation?.kind ?? 'worktree',
         path: prepared.path,
         branch: prepared.branch,
         baseCommit: prepared.baseCommit,
@@ -1628,7 +1763,7 @@ export function createRunService({
       appendActivity(db, {
         runId,
         workItemId: item.id,
-        entries: [systemEntry('workspace_ready', {
+        entries: [systemEntry(snapshot ? 'snapshot_ready' : 'workspace_ready', {
           branch: prepared.branch,
           baseCommit: prepared.baseCommit,
           base: base.source,
@@ -1653,7 +1788,7 @@ export function createRunService({
       const run = ro.getRun(runId)
       const workspace = ro.getRunWorkspace(runId)
       if (run === null || workspace === null) return { status: 'missing_run' }
-      if (run.isolation?.kind !== 'worktree') return { status: 'already_degraded' }
+      if (run.isolation?.kind !== 'worktree' && run.isolation?.kind !== 'snapshot') return { status: 'already_degraded' }
       const definition = definitionFor(run.definitionId)
       if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
       const isolation = { kind: 'none', degraded: ['edit', 'execute'], reason, detail: note }
@@ -1678,6 +1813,8 @@ export function createRunService({
    */
   function workspaceHold(run, workspace) {
     if (run === null || workspace === null) return null
+    // A snapshot holds nothing anyone could commit.
+    if (run.isolation?.kind === 'snapshot') return null
     if (workspace.status === 'commit_failed') {
       const detail = workspace.error === null ? '' : `: ${workspace.error}`
       return { status: 'commit_failed', reason: `the commit failed${detail}` }
@@ -1804,6 +1941,7 @@ export function createRunService({
     if (run === null) return { status: 'missing_run' }
     const workspace = ro.getRunWorkspace(runId)
     if (workspace === null) return { status: 'not_needed' }
+    if (run.isolation?.kind === 'snapshot') return { status: 'not_needed' }
     if (workspace.status === 'committed') return { status: 'already_committed' }
     if (workspace.status !== 'ready') return { status: `workspace_${workspace.status}` }
     const item = loadItem(run.workItemId)
@@ -1909,8 +2047,9 @@ export function createRunService({
     const hold = workspaceHold(run, workspace)
     if (hold !== null && !force) return { status: hold.status, reason: hold.reason }
     const workItemId = run?.workItemId ?? ''
+    const snapshot = run?.isolation?.kind === 'snapshot'
     let rescued = null
-    if (!force && run?.status === 'canceled' && workspace.status === 'ready') {
+    if (!force && !snapshot && run?.status === 'canceled' && workspace.status === 'ready') {
       rescued = await rescueWorkspace(run, workspace, actor)
       if (rescued.status === 'failed') return { status: 'commit_failed', reason: rescued.detail }
     }
@@ -1920,7 +2059,7 @@ export function createRunService({
       path: workspace.path,
       taskId: workItemId === '' ? null : workItemId,
       runId,
-      cleanupScript: scripts.cleanup,
+      cleanupScript: snapshot ? undefined : scripts.cleanup,
       envPassthrough: scripts.envPassthrough,
       onOutput: (chunk) => appendActivity(db, {
         runId, workItemId, entries: [scriptEntry({ phase: 'cleanup', stream: chunk.stream, text: chunk.text })],
@@ -1994,7 +2133,9 @@ export function createRunService({
         }
         continue
       }
-      if (!active && item !== null && (item.status === 'archived' || item.status === 'canceled')) {
+      // A snapshot of a run that is over is spent: nothing will read it again.
+      const spent = run.isolation?.kind === 'snapshot' && run.status === 'completed'
+      if (!active && (spent || (item !== null && (item.status === 'archived' || item.status === 'canceled')))) {
         const event = append(run.workItemId, 'run.workspace_cleanup_requested', {
           runId: run.id, path: workspace.path, reason: 'boot_sweep',
         }, actor)
@@ -2176,11 +2317,23 @@ export function createRunService({
       const check = workspacePrecheck(current, definition)
       let isolation = { kind: 'none' }
       let preparing = false
+      let repoRoot = null
       if (check.needed && check.ok) {
         isolation = { kind: 'worktree' }
         preparing = true
+        repoRoot = check.repoRoot
       } else if (check.needed) {
         isolation = { kind: 'none', degraded: ['edit', 'execute'], reason: check.reason }
+      } else {
+        // A read-only run reads a snapshot of the repository at the commit it
+        // starts from, so what its stages see is what was committed then —
+        // not an edit someone made in the checkout while the run was working.
+        const snapshot = snapshotPrecheck(current)
+        if (snapshot.ok) {
+          isolation = { kind: 'snapshot' }
+          preparing = true
+          repoRoot = snapshot.repoRoot
+        }
       }
       const run = ro.createRun({
         workItemId,
@@ -2213,12 +2366,13 @@ export function createRunService({
       if (preparing) {
         const workspace = ro.createRunWorkspace({
           runId: run.id,
-          repoRoot: check.repoRoot,
+          repoRoot,
           path: workspaces.pathFor(run.id),
-          branch: workspaces.branchFor(run.id),
+          // A snapshot is on no branch, and has nothing to commit to one.
+          branch: isolation.kind === 'snapshot' ? '' : workspaces.branchFor(run.id),
         })
         const requested = append(workItemId, 'run.workspace_requested', {
-          runId: run.id, path: workspace.path, branch: workspace.branch, repoRoot: workspace.repoRoot,
+          runId: run.id, path: workspace.path, branch: workspace.branch, repoRoot: workspace.repoRoot, kind: isolation.kind,
         }, actor)
         queueWorkspace('workspace.prepare', run.id, workItemId, requested.id)
       } else {

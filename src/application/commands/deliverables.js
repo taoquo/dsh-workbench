@@ -66,6 +66,9 @@ export function createDeliverableCommands(ctx) {
    */
   function queueWorkspaceCommit(artifact, actor) {
     if (artifact.workflowRunId === null || artifact.workItemId === null) return false
+    // A snapshot has no branch to commit to: what a read-only run delivers is
+    // its answer, not a change set.
+    if (ro.getRun(artifact.workflowRunId)?.isolation?.kind === 'snapshot') return false
     const workspace = ro.getRunWorkspace(artifact.workflowRunId)
     if (workspace === null || workspace.status !== 'ready') return false
     const requested = repo.appendEvent({

@@ -10,6 +10,7 @@ import {
 import { PREVIEW_LIMITS, officeFormat, previewForArtifact } from '../src/application/office-preview.js'
 import { promptFor } from '../src/runtime/dsh.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
+import { DEFAULT_MAX_TOOL_CALLS } from '../src/application/policy.js'
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -125,8 +126,8 @@ function holdingRuntime() {
   }
 }
 
-function startedResearch(service, drain, title) {
-  const item = readyItem(service, { type: 'research', title })
+function startedResearch(service, drain, title, overrides = {}) {
+  const item = readyItem(service, { type: 'research', title, ...overrides })
   service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision }, 'human:local')
   const runId = service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local').run.id
   drain()
@@ -356,17 +357,37 @@ test('a stage report over its grant tool-call budget fails instead of completing
   withWorkbench(({ service, drain }) => {
     const { item, runId } = startedResearch(service, drain, 'Over budget')
     const [assignment] = service.getRun(runId).assignments
+    assert.equal(service.getWorkItem(item.id).grants[0].budget.maxToolCalls, DEFAULT_MAX_TOOL_CALLS)
     const emit = holding.emitters.get(assignment.id)
+    const over = DEFAULT_MAX_TOOL_CALLS + 1
     const result = emit({
       type: 'assignment.completed',
-      payload: { report: { stageId: assignment.stageId, content: 'done', toolCalls: { total: 51 } } },
+      payload: { report: { stageId: assignment.stageId, content: 'done', toolCalls: { total: over } } },
     })
     assert.equal(result.failed, true)
-    assert.match(result.error, /tool call budget exceeded: 51 calls > 50 allowed/)
+    assert.match(result.error, new RegExp(`tool call budget exceeded: ${over} calls > ${DEFAULT_MAX_TOOL_CALLS} allowed`))
     const run = service.getRun(runId)
     assert.equal(run.assignments[0].status, 'failed')
     assert.equal(run.run.status, 'blocked')
     assert.equal(service.getWorkItem(item.id).workItem.status, 'blocked')
+  }, { runtime: holding.runtime })
+})
+
+test('a project policy lowers the tool-call ceiling, and its stages stop at it', () => {
+  const holding = holdingRuntime()
+  withWorkbench(({ service, drain }) => {
+    const project = service.createProject({ title: 'Tight ceiling' })
+    service.updateProjectPolicy({ id: project.id, policy: { budget: { maxToolCalls: 30 } } }, 'human:local')
+    const { item, runId } = startedResearch(service, drain, 'Project budget', { projectId: project.id })
+    const [assignment] = service.getRun(runId).assignments
+    assert.equal(service.getWorkItem(item.id).grants[0].budget.maxToolCalls, 30)
+    const result = holding.emitters.get(assignment.id)({
+      type: 'assignment.completed',
+      payload: { report: { stageId: assignment.stageId, content: 'done', toolCalls: { total: 31 } } },
+    })
+    assert.equal(result.failed, true)
+    assert.match(result.error, /tool call budget exceeded: 31 calls > 30 allowed/)
+    assert.equal(service.getRun(runId).run.status, 'blocked')
   }, { runtime: holding.runtime })
 })
 
@@ -384,18 +405,20 @@ test('a fan-out stage report is counted across its slices against the grant tool
     assert.equal(sources.status, 'running')
 
     // Every slice is inside the grant on its own; together they are over it.
+    const slice = Math.floor(DEFAULT_MAX_TOOL_CALLS / 3)
+    const last = DEFAULT_MAX_TOOL_CALLS + 1 - 2 * slice
     const result = holding.emitters.get(sources.id)({
       type: 'assignment.completed',
       payload: {
         report: {
           stageId: sources.stageId,
           content: 'done',
-          toolCalls: [{ total: 20, names: ['read'] }, { total: 20, names: ['read'] }, { total: 20, names: ['read'] }],
+          toolCalls: [{ total: slice, names: ['read'] }, { total: slice, names: ['read'] }, { total: last, names: ['read'] }],
         },
       },
     })
     assert.equal(result.failed, true)
-    assert.match(result.error, /tool call budget exceeded: 60 calls > 50 allowed/)
+    assert.match(result.error, new RegExp(`tool call budget exceeded: ${DEFAULT_MAX_TOOL_CALLS + 1} calls > ${DEFAULT_MAX_TOOL_CALLS} allowed`))
     const run = service.getRun(runId)
     assert.equal(run.assignments.find((assignment) => assignment.id === sources.id).status, 'failed')
     assert.equal(run.run.status, 'blocked')

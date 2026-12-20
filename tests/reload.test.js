@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { tempDir,  makeWorkbench, startApi, apiJson } from './helpers.js'
+import { collectStderr, tempDir,  makeWorkbench, startApi, apiJson } from './helpers.js'
 import { withWorkbench, readyItem } from './fixtures.js'
+
+// The plugin writes its warnings to the error stream; this file collects them.
+collectStderr()
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 

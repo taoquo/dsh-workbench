@@ -469,6 +469,48 @@ test('Settings: the policy tools field narrows the list and clears back to null'
   assert.equal(saved[1].body.policy.tools, null, 'an empty list clears back to the deployment default')
 })
 
+test('Settings: the tool-call ceiling is saved as a number and clears back to null', async () => {
+  resetTime()
+  const ctx = loadInternals(['Settings', 'ConfirmDialog', 'en'])
+  const calls = stubFetch((path) => {
+    if (path === '/commands/update-workspace-policy') return { value: { updated: true } }
+    return { value: [] }
+  })
+  const base = settingsProps(ctx)
+  const settings = {
+    ...base.settings,
+    workspace: {
+      ...base.settings.workspace,
+      policy: { budget: { maxToolCalls: 300 } },
+    },
+  }
+  const app = ctx.mount(ctx.Settings, { ...base, settings })
+  await drain()
+  let tree = app.render()
+
+  const field = findEl(tree, 'policy-max-tool-calls')
+  assert.equal(field.props.value, 300)
+  assert.ok(textEl(tree).includes(ctx.en.policyMaxToolCalls))
+  assert.ok(textEl(tree).includes(ctx.en.policyMaxToolCallsHint))
+
+  field.props.onChange({ target: { value: '220' } })
+  tree = app.render()
+  await findEl(tree, 'policy-save').props.onClick()
+  await drain()
+  let saved = calls.filter((call) => call.path === '/commands/update-workspace-policy')
+  assert.equal(saved.length, 1)
+  assert.deepEqual(saved[0].body.policy.budget, { maxToolCalls: 220 })
+
+  tree = app.render()
+  findEl(tree, 'policy-max-tool-calls').props.onChange({ target: { value: '' } })
+  tree = app.render()
+  await findEl(tree, 'policy-save').props.onClick()
+  await drain()
+  saved = calls.filter((call) => call.path === '/commands/update-workspace-policy')
+  assert.equal(saved.length, 2)
+  assert.equal(saved[1].body.policy.budget, null, 'an empty field falls back to the built-in default')
+})
+
 test('Settings: a pending restore is shown, replaced with a warning and can be canceled', async () => {
   resetTime()
   const ctx = loadInternals(['Settings', 'ConfirmDialog', 'en'])

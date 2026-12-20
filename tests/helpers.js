@@ -44,6 +44,26 @@ export function dropTempDir(dir) {
   rmSync(dir, { recursive: true, force: true })
 }
 
+/**
+ * Keep the plugin's warnings out of the test output, and keep them readable.
+ * `apply` writes every warning to the process's error stream as well as to
+ * the host's logger, because on a real host the logger shows nothing; a test
+ * file that starts the plugin collects the stream instead of printing it.
+ * The stream is put back when the test process ends.
+ */
+export function collectStderr() {
+  const lines = []
+  const original = process.stderr.write
+  process.stderr.write = function write(chunk, encoding, callback) {
+    lines.push(String(chunk))
+    const done = typeof encoding === 'function' ? encoding : callback
+    done?.()
+    return true
+  }
+  process.on('exit', () => { process.stderr.write = original })
+  return { lines, restore: () => { process.stderr.write = original } }
+}
+
 /** A complete workbench (SQLite + service) in a throwaway directory. */
 export function makeWorkbench(options = {}) {
   const dir = tempDir('dsh-workbench-')

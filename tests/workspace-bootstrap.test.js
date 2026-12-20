@@ -12,7 +12,10 @@ import { apply } from '../index.js'
 import { resolveConfig } from '../src/config.js'
 import { ensureDefaultWorkspace } from '../src/application/workspace-bootstrap.js'
 import { withWorkbench } from './fixtures.js'
-import { tempDir } from './helpers.js'
+import { collectStderr, tempDir } from './helpers.js'
+
+// The plugin writes its warnings to the error stream; this file collects them.
+collectStderr()
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const scratch = () => tempDir('dsh-workbench-bootstrap-')

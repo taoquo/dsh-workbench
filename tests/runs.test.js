@@ -28,9 +28,10 @@ function holdingRuntime(name) {
 /**
  * A runtime that answers every ordinary stage with a written answer, and
  * parks on a protected one the way the real adapters do. Stages finish on
- * the next tick, as a real turn does.
+ * the next tick, as a real turn does. `answer(stage, assignment)` is what a
+ * stage writes.
  */
-function answeringRuntime(name = 'answering') {
+function answeringRuntime(name = 'answering', answer = (stage) => `${stage.id} 的答复`) {
   return {
     name,
     available: true,
@@ -46,6 +47,7 @@ function answeringRuntime(name = 'answering') {
         return { sessionId }
       }
       setImmediate(() => {
+        const body = answer(stage, assignment)
         emit({
           type: 'assignment.artifact',
           assignmentId: assignment.id,
@@ -53,7 +55,7 @@ function answeringRuntime(name = 'answering') {
             artifact: {
               uri: `workbench://assignment/${assignment.id}/deliverable.md`,
               mime: 'text/markdown',
-              body: `${stage.id} 的答复`,
+              body,
             },
           },
         })
@@ -61,7 +63,7 @@ function answeringRuntime(name = 'answering') {
           type: 'assignment.completed',
           assignmentId: assignment.id,
           payload: {
-            report: { stageId: stage.id, summary: `${stage.id} done`, content: `${stage.id} 的答复`, runtime: name },
+            report: { stageId: stage.id, summary: `${stage.id} done`, content: body, runtime: name },
           },
         })
       })
@@ -82,6 +84,16 @@ async function settleUntilApproval(service, drain, runId) {
     if (service.getRun(runId).run.status === 'waiting_approval') return
   }
   throw new Error(`run ${runId} never reached its approval: ${service.getRun(runId).run.status}`)
+}
+
+/** Drive the outbox and the stages until the run is in `status`. */
+async function settleUntilRun(service, drain, runId, status) {
+  for (let round = 0; round < 50; round += 1) {
+    drain()
+    await nextTick()
+    if (service.getRun(runId).run.status === status) return
+  }
+  throw new Error(`run ${runId} never became ${status}: ${service.getRun(runId).run.status}`)
 }
 
 /** A research run whose first stage the runtime is holding. */
@@ -613,6 +625,88 @@ test('a run that ends with an approval gate is reviewed on its last answer, and 
     // The run is over, and what waits on its delivery is told.
     assert.equal(released(next.id), true)
   }, { runtime: answeringRuntime() })
+})
+
+test('a gate stage that does not pass stops the run there, and a retry re-runs the gate', async () => {
+  let reviews = 0
+  const runtime = answeringRuntime('answering', (stage) => {
+    if (stage.id !== 'review') return `${stage.id} 的答复`
+    reviews += 1
+    return reviews === 1
+      ? '草稿可读，但没有任何来源。\n判定：不通过\n原因：草稿没有引用来源'
+      : '来源已补上。\n判定：通过'
+  })
+  await withWorkbench(async ({ service, drain }) => {
+    const item = readyItem(service, {
+      title: 'Write the launch note',
+      type: 'document',
+      acceptanceCriteria: ['note is published'],
+    })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    drain()
+    const runId = service.listRunsForItem(item.id)[0].id
+    await settleUntilRun(service, drain, runId, 'blocked')
+
+    const blocked = service.getRun(runId)
+    assert.equal(blocked.run.waitingReason, 'stage review did not pass its gate: 草稿没有引用来源')
+    const detail = service.getWorkItem(item.id)
+    assert.equal(detail.workItem.status, 'blocked')
+    assert.equal(detail.workItem.waitingReason, blocked.run.waitingReason)
+    // Nothing after the gate started: no publish stage, and no approval to give.
+    assert.deepEqual(blocked.assignments.map((assignment) => assignment.stageId), ['outline', 'draft', 'review'])
+    assert.deepEqual(blocked.stages.map((stage) => [stage.stageId, stage.status]), [
+      ['outline', 'completed'], ['draft', 'completed'], ['review', 'blocked'],
+    ])
+    assert.equal(detail.approvals.length, 0)
+    // The review's answer is the stage's record, verdict and all.
+    const review = blocked.assignments.at(-1)
+    assert.equal(review.status, 'completed')
+    assert.match(review.report.content, /判定：不通过/)
+    const stream = service.listActivity({ runId }).entries
+    assert.ok(stream.some((entry) => entry.kind === 'system'
+      && entry.payload.event === 'gate_failed'
+      && entry.payload.reason === '草稿没有引用来源'))
+    const event = service.listEvents(item.id, 100).find((entry) => entry.type === 'run.gate_blocked')
+    assert.equal(event.payload.stageId, 'review')
+    assert.equal(event.payload.reason, '草稿没有引用来源')
+
+    // A retry re-runs the gate stage on the same work; the second review passes.
+    const retried = service.retryRun({ runId }, 'human:local')
+    assert.equal(retried.stage, 'review')
+    assert.equal(retried.assignment.attempt, 2)
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'in_progress')
+    await settleUntilApproval(service, drain, runId)
+    const after = service.getRun(runId)
+    assert.equal(after.assignments.filter((assignment) => assignment.stageId === 'review').length, 2)
+    assert.equal(after.stages.find((stage) => stage.stageId === 'review').status, 'completed')
+    const passed = service.listActivity({ runId }).entries
+      .filter((entry) => entry.kind === 'system' && entry.payload.event === 'gate_passed')
+    assert.equal(passed.length, 1)
+  }, { runtime })
+})
+
+test('a gate stage that passes, and one that writes no verdict line, both let the run go on — and say which', async () => {
+  for (const [answer, event] of [
+    ['结构完整，事实无误。\n判定：通过', 'gate_passed'],
+    ['整体可用，建议发布。', 'gate_verdict_missing'],
+  ]) {
+    await withWorkbench(async ({ service, drain }) => {
+      const item = readyItem(service, {
+        title: 'Write the launch note',
+        type: 'document',
+        acceptanceCriteria: ['note is published'],
+      })
+      service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+      drain()
+      const runId = service.listRunsForItem(item.id)[0].id
+      await settleUntilApproval(service, drain, runId)
+      const stream = service.listActivity({ runId }).entries
+      const said = stream.filter((entry) => entry.kind === 'system' && entry.payload.event === event)
+      assert.equal(said.length, 1, `${event} is recorded once`)
+      assert.equal(stream.some((entry) => entry.payload?.event === 'gate_failed'), false)
+      assert.equal(service.getRun(runId).stages.find((stage) => stage.stageId === 'review').status, 'completed')
+    }, { runtime: answeringRuntime('answering', (stage) => (stage.id === 'review' ? answer : `${stage.id} 的答复`)) })
+  }
 })
 
 test('boot recovery replaces an assignment the runtime no longer holds', () => {

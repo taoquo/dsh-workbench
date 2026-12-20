@@ -151,9 +151,10 @@ export function createRunCommands(ctx) {
       return { cwd: base, readRoots, ...shared, writeRoots: policyWriteRoots, isolation: { kind: 'none' } }
     }
     // What isolates a stage is the run's own record, and nothing else. A run
-    // that says `worktree` has one — they are created together, and no stage
-    // of such a run starts before its preparation has finished.
-    if (run.isolation?.kind !== 'worktree') {
+    // that says `worktree` or `snapshot` has one — they are created together,
+    // and no stage of such a run starts before its preparation has finished.
+    const snapshot = run.isolation?.kind === 'snapshot'
+    if (run.isolation?.kind !== 'worktree' && !snapshot) {
       const isolation = run?.isolation?.kind === 'none' && Array.isArray(run.isolation.degraded)
         ? run.isolation
         : { kind: 'none', degraded: ['edit', 'execute'], reason: 'unavailable' }
@@ -166,9 +167,9 @@ export function createRunCommands(ctx) {
       // without the isolation its run promised.
       conflict('this run is isolated in a worktree that no longer exists', { runId: run.id })
     }
-    // The user's checkout is off the list on purpose: a writable run must not
-    // see — or be confused by — changes that are not its own. Policy roots and
-    // mounts that point outside the repository stay.
+    // The user's checkout is off the list on purpose: a run must not see — or
+    // be confused by — changes that are not its own. Policy roots and mounts
+    // that point outside the repository stay.
     const repoRoot = resolve(runWorkspace.repoRoot)
     const outside = (entry) => typeof entry === 'string' && entry !== ''
       && !inside(repoRoot, resolve(expandHome(entry)))
@@ -181,13 +182,18 @@ export function createRunCommands(ctx) {
         ...(existsSync(attachmentDirForItem) ? [attachmentDirForItem] : []),
       ])],
       ...shared,
-      writeRoots: [...new Set([runWorkspace.path, ...policyWriteRoots.filter(outside).filter((entry) => !inStore(entry))])],
-      isolation: {
-        kind: 'worktree',
-        path: runWorkspace.path,
-        branch: runWorkspace.branch,
-        baseCommit: runWorkspace.baseCommit,
-      },
+      // A snapshot is read and nothing else: no path in it is writable.
+      writeRoots: snapshot
+        ? []
+        : [...new Set([runWorkspace.path, ...policyWriteRoots.filter(outside).filter((entry) => !inStore(entry))])],
+      isolation: snapshot
+        ? { kind: 'snapshot', path: runWorkspace.path, baseCommit: runWorkspace.baseCommit }
+        : {
+            kind: 'worktree',
+            path: runWorkspace.path,
+            branch: runWorkspace.branch,
+            baseCommit: runWorkspace.baseCommit,
+          },
     }
   }
 

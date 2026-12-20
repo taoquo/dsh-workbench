@@ -45,11 +45,18 @@ These were discovered while making the probe pass; each one changed the code.
    same thing. Do not treat a missing panel as a failed registration. Once the
    panel is reopened, the workbench restores the view named by the URL
    fragment (since 0.2.4).
-2. **`ctx.logger.info` is not visible in the CLI's stdout at the default log
+2. **`ctx.logger` lines are not visible in the CLI's stdout at the default log
    level.** Startup logs only show the token URL, the SQLite warning, and the
    model listing. Registration is therefore proven through the live
    introspection routes (`/queries/skills`, `/queries/tools`) instead of log
-   lines.
+   lines. Measured again on 2026-12-20 (host 0.2.2-rc.3, `--profile web`):
+   `ctx.logger` is the framework's logger — callable for a named logger, with
+   `warn` / `info` / `error` / `debug` on it, and not reachable through
+   `ctx.get('logger')`. Lines reach it and nothing shows them: it keeps its
+   last lines in memory for a start that fails, and that profile registers no
+   sink that prints or files them. The workbench's own `warn` therefore writes
+   each warning to the host process's stderr as well, so a config warning or a
+   stage that was given no tool is seen by whoever started the host.
 3. **Client `dsh.client.inject` lists package rows, not services.** The server
    half's `inject` is a service list; the client half's is the set of client
    packages whose slots/locale APIs the bundle calls

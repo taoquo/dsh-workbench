@@ -610,7 +610,9 @@ window.__ModuleLoader__.load({
       degraded_unavailable: '部署没有提供可写执行环境',
       degraded_git_unavailable: '部署里没有可用的 git',
       degraded_prepare_failed: '工作树准备失败',
+      degraded_snapshot_unavailable: '无法创建仓库快照，改为直接读取工作区',
       runWorkspaceBranch: '工作树分支 {branch}',
+      runSnapshot: '只读快照 @ {sha}',
       runWorkspaceStatus_creating: '准备中',
       runWorkspaceStatus_ready: '就绪',
       runWorkspaceStatus_committed: '已提交',
@@ -821,6 +823,7 @@ window.__ModuleLoader__.load({
       stageStatus_running: '进行中',
       stageStatus_completed: '完成',
       stageStatus_failed: '失败',
+      stageStatus_blocked: '未通过把关',
       stageStatus_canceled: '取消',
       stageStatus_skipped: '跳过',
       runStatus_running: '运行中',
@@ -1283,6 +1286,9 @@ window.__ModuleLoader__.load({
       policyDefaultHint: '新任务从这一档开始；任务里随时可改，仍受下面的上限约束。',
       policyCeiling: '自主度上限',
       policyCeilingInherit: '不设上限',
+      policyMaxToolCalls: '单阶段工具调用上限',
+      policyMaxToolCallsHint: '一个阶段最多可调用多少次工具，超出即失败；留空使用内置默认值。这是成本上限而不是权限，项目策略只能把它调低。',
+      projectPolicyMaxToolCallsHint: '留空沿用工作区；填写后本项目的阶段最多调用这么多次工具，且不能高于工作区的上限。',
       policySaved: '工作区权限已保存',
       policySave: '保存权限',
       policySaving: '保存中…',
@@ -2227,7 +2233,9 @@ window.__ModuleLoader__.load({
       degraded_unavailable: 'this deployment has no writable execution environment',
       degraded_git_unavailable: 'this deployment has no usable git',
       degraded_prepare_failed: 'the worktree could not be prepared',
+      degraded_snapshot_unavailable: 'a repository snapshot could not be created, so the checkout was read directly',
       runWorkspaceBranch: 'Worktree branch {branch}',
+      runSnapshot: 'Read-only snapshot @ {sha}',
       runWorkspaceStatus_creating: 'preparing',
       runWorkspaceStatus_ready: 'ready',
       runWorkspaceStatus_committed: 'committed',
@@ -2436,6 +2444,7 @@ window.__ModuleLoader__.load({
       stageStatus_running: 'running',
       stageStatus_completed: 'done',
       stageStatus_failed: 'failed',
+      stageStatus_blocked: 'stopped at gate',
       stageStatus_canceled: 'canceled',
       stageStatus_skipped: 'skipped',
       runStatus_running: 'running',
@@ -2901,6 +2910,9 @@ window.__ModuleLoader__.load({
       policyDefaultHint: 'New tasks start at this level; you can change it per task, and the ceiling below still applies.',
       policyCeiling: 'Autonomy ceiling',
       policyCeilingInherit: 'No ceiling',
+      policyMaxToolCalls: 'Tool calls per stage',
+      policyMaxToolCallsHint: 'How many tool calls one stage may spend before it fails; leave empty for the built-in default. This is a cost ceiling, not a permission: a project policy can only lower it.',
+      projectPolicyMaxToolCallsHint: 'Leave empty to inherit the workspace; when set, a stage in this project stops at this many calls and cannot exceed the workspace ceiling.',
       policySaved: 'Workspace policy saved',
       policySave: 'Save policy',
       policySaving: 'Saving…',
@@ -9325,6 +9337,7 @@ window.__ModuleLoader__.load({
           : (policy.network === false ? 'none' : (policy.network === true ? 'web-full' : policy.network)),
         defaultAutonomy: policy.defaultAutonomy ?? '',
         maxAutonomy: policy.maxAutonomy ?? '',
+        maxToolCalls: policy.budget?.maxToolCalls ?? '',
       }
     }
 
@@ -9867,6 +9880,22 @@ window.__ModuleLoader__.load({
                   t(AUTONOMY_LABELS[autonomy]))),
               ]),
             ]),
+            h('label', { key: 'budget', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyMaxToolCalls')),
+              h('input', {
+                key: 'input',
+                type: 'number',
+                min: 1,
+                max: 1000,
+                step: 1,
+                className: 'wb-input',
+                'data-testid': 'project-policy-max-tool-calls',
+                placeholder: t('projectPolicyInherit'),
+                value: policyDraft.maxToolCalls,
+                onChange: (event) => setPolicy({ maxToolCalls: event.target.value }),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('projectPolicyMaxToolCallsHint')),
+            ]),
             narrowingField('tools', 'toolsOn', 'policyToolsTitle', 'project-policy-tools',
               'projectPolicyToolsHint', 'projectPolicyToolsEnabled', 'read, write'),
             narrowingField('readRoots', 'readOn', 'policyReadRoots', 'project-policy-read-roots',
@@ -9891,6 +9920,7 @@ window.__ModuleLoader__.load({
                   network: policyDraft.network === '' ? null : policyDraft.network,
                   defaultAutonomy: policyDraft.defaultAutonomy === '' ? null : policyDraft.defaultAutonomy,
                   maxAutonomy: policyDraft.maxAutonomy === '' ? null : policyDraft.maxAutonomy,
+                  budget: policyDraft.maxToolCalls === '' ? null : { maxToolCalls: Number(policyDraft.maxToolCalls) },
                 },
               }), t('projectPolicySaved'), true),
             }, t('projectPolicySave')),
@@ -11631,12 +11661,18 @@ window.__ModuleLoader__.load({
       compaction_started: ['上下文压缩', 'Context compaction'],
       canceled: ['已取消', 'Canceled'],
       workspace_ready: ['工作区已就绪', 'Workspace ready'],
+      snapshot_ready: ['只读快照已就绪', 'Read-only snapshot ready'],
+      workspace_carried: ['已带入上次退回的改动', 'Carried over the sent-back changes'],
+      workspace_carry_failed: ['未能带入上次退回的改动', 'Could not carry over the sent-back changes'],
       workspace_failed: ['工作区准备失败', 'Workspace preparation failed'],
       workspace_committed: ['已提交到分支', 'Committed to the branch'],
       workspace_rescued: ['取消前的改动已保留到分支', 'Changes kept on the branch before cancel'],
       workspace_rescue_failed: ['取消前的改动未能保留', 'Changes could not be kept before cancel'],
       unattended_policy_unavailable: ['宿主不支持无人值守策略', 'Host has no unattended policy'],
       tools_unavailable: ['本阶段没有任何工具', 'This stage has no tool'],
+      gate_passed: ['把关通过', 'Gate passed'],
+      gate_failed: ['把关未通过', 'Gate failed'],
+      gate_verdict_missing: ['把关阶段未写判定行', 'Gate stage wrote no verdict line'],
       lost: ['运行时已丢失', 'Lost by the runtime'],
       interrupted: ['已中断', 'Interrupted'],
       resumed: ['已恢复', 'Resumed'],
@@ -13680,6 +13716,10 @@ window.__ModuleLoader__.load({
             const isolation = run.isolation ?? null
             const degraded = isolation?.kind === 'none' && Array.isArray(isolation.degraded)
               && isolation.degraded.length > 0 ? isolation : null
+            // A read-only run in a repository reads a snapshot: the commit it
+            // was taken at, and nothing else. It has no branch and nothing to
+            // commit or merge, so its row says that instead of the worktree's.
+            const snapshot = isolation?.kind === 'snapshot' ? isolation : null
             const workspace = detail.runWorkspace?.runId === run.id ? detail.runWorkspace : null
             const workspaceTerminal = !['running', 'waiting_approval', 'paused'].includes(run.status)
             // How the commit of the accepted work is going. Accepted work that
@@ -13729,7 +13769,19 @@ window.__ModuleLoader__.load({
                 degraded === null ? null : h('p', {
                   key: 'degraded', className: 'wb-run-note', 'data-testid': `run-degraded-${run.id}`,
                 }, fmt(t('runDegraded'), { reason: t(`degraded_${degraded.reason}`) })),
-                workspace === null ? null : h('div', {
+                snapshot === null ? null : h('div', {
+                  key: 'snapshot', className: 'wb-run-workspace',
+                  'data-testid': `run-snapshot-${run.id}`,
+                }, [
+                  h('span', {
+                    key: 'base', className: 'wb-muted wb-small', title: workspace?.path ?? undefined,
+                  }, fmt(t('runSnapshot'), { sha: String(workspace?.baseCommit ?? '').slice(0, 7) })),
+                  h('span', {
+                    key: 'status', className: 'wb-muted wb-small',
+                    'data-testid': `run-snapshot-status-${run.id}`,
+                  }, t(`runWorkspaceStatus_${workspace?.status ?? 'removed'}`)),
+                ]),
+                workspace === null || snapshot !== null ? null : h('div', {
                   key: 'workspace', className: 'wb-run-workspace',
                   'data-testid': `run-workspace-${run.id}`,
                 }, [
@@ -18530,6 +18582,9 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
       // about new tasks.
       const [policyDefault, setPolicyDefault] = React.useState(storedPolicy.defaultAutonomy ?? 'assisted')
       const [policyCeiling, setPolicyCeiling] = React.useState(storedPolicy.maxAutonomy ?? '')
+      // How many tool calls one stage may spend. Empty means the built-in
+      // default; a project may lower it, never raise it.
+      const [policyMaxToolCalls, setPolicyMaxToolCalls] = React.useState(storedPolicy.budget?.maxToolCalls ?? '')
       const [policyBusy, setPolicyBusy] = React.useState(false)
       const [policyNotice, setPolicyNotice] = React.useState(null)
       // The workspace root is a stored setting, changed here by a person and
@@ -18555,6 +18610,7 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
           : policy.network === 'web-full' ? 'web-full' : 'web-read')
         setPolicyDefault(policy.defaultAutonomy ?? 'assisted')
         setPolicyCeiling(policy.maxAutonomy ?? '')
+        setPolicyMaxToolCalls(policy.budget?.maxToolCalls ?? '')
       }, [settings.workspace?.updatedAt])
 
       // Keep the last successful backup visible until the next one; after a
@@ -19335,6 +19391,21 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
                 }, t(AUTONOMY_LABELS[autonomy]))),
               ]),
             ]),
+            h('label', { key: 'budget', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyMaxToolCalls')),
+              h('input', {
+                key: 'input',
+                type: 'number',
+                min: 1,
+                max: 1000,
+                step: 1,
+                className: 'wb-input',
+                'data-testid': 'policy-max-tool-calls',
+                value: policyMaxToolCalls,
+                onChange: (event) => setPolicyMaxToolCalls(event.target.value),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('policyMaxToolCallsHint')),
+            ]),
           ]),
           h('p', { key: 'autonomy-hint', className: 'wb-muted wb-small' }, t('policyDefaultHint')),
           h('div', { key: 'actions', className: 'wb-inline' }, [
@@ -19358,6 +19429,7 @@ const RECOVER_STALE_MS = 15 * 60 * 1000
                       network: policyNetwork,
                       defaultAutonomy: policyDefault,
                       maxAutonomy: policyCeiling === '' ? null : policyCeiling,
+                      budget: policyMaxToolCalls === '' ? null : { maxToolCalls: Number(policyMaxToolCalls) },
                       scripts: {
                         setup: setupScript.trim() === '' ? null : setupScript.trim(),
                         cleanup: cleanupScript.trim() === '' ? null : cleanupScript.trim(),

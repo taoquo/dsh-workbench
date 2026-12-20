@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canonicalPath } from './paths.js'
@@ -282,10 +282,18 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
     return (await listWorktrees(repo)).some((worktree) => worktree.path === target)
   }
 
-  async function addWorktree(repo, { path, branch, base } = {}) {
+  async function addWorktree(repo, { path, branch, base, detach = false } = {}) {
     assertName('path', path)
-    assertName('branch', branch)
     if (await isRegistered(repo, path)) return { created: false }
+    if (detach) {
+      // A snapshot is checked out at a commit with no branch: nothing is
+      // committed to it, nothing is merged from it, and nothing is left
+      // behind when the worktree goes.
+      assertName('base', base)
+      await run(repo, ['worktree', 'add', '--detach', path, base], { readOnly: false })
+      return { created: true }
+    }
+    assertName('branch', branch)
     // A branch that is already there is checked out as it is; the base only
     // says where a new branch starts.
     const existing = await branchExists(repo, branch)
@@ -371,8 +379,11 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
    * reviewable diff. `tree` is the tree that diff describes: a commit made
    * from this state has exactly that tree, which is what lets a commit be
    * checked against the diff a person reviewed.
+   *
+   * `binary` puts the content of binary files in the patch, which is what a
+   * patch that will be applied needs and a patch a person reads does not.
    */
-  async function diffSnapshot(dir, base) {
+  async function diffSnapshot(dir, base, { binary = false } = {}) {
     if (typeof base !== 'string' || base === '' || base.startsWith('-')) {
       throw new GitError('git diffSnapshot needs the commit to compare with', { code: 'SPAWN' })
     }
@@ -380,12 +391,35 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
       const diff = (flags) => run(dir, [
         '-c', 'core.quotePath=false', 'diff', '--cached', '-M', ...flags, base,
       ], { env, maxBuffer: DIFF_MAX_BUFFER })
-      const patch = await diff(['--no-color', '-U3'])
+      const patch = await diff(binary ? ['--no-color', '-U3', '--binary'] : ['--no-color', '-U3'])
       const nameStatus = await diff(['--name-status', '-z'])
       const numstat = await diff(['--numstat', '-z'])
       const tree = await writeTree(dir, env)
       return { nameStatus, numstat, patch, tree }
     })
+  }
+
+  /**
+   * Apply a patch to the working tree of `dir`, and nothing else: the index
+   * is not touched and nothing is committed. A patch that does not apply is
+   * refused as a whole — git applies none of it — so a caller can start again
+   * from a clean tree.
+   *
+   * The patch is written to a file because `git apply` takes a path and this
+   * module runs git without a standard input to pipe it through.
+   */
+  async function applyPatch(dir, patch) {
+    if (typeof patch !== 'string' || patch === '') {
+      throw new GitError('git applyPatch needs a patch', { code: 'SPAWN' })
+    }
+    const holding = await mkdtemp(join(tmpdir(), 'wb-apply-'))
+    const file = join(holding, 'patch.diff')
+    try {
+      await writeFile(file, patch)
+      await run(dir, ['apply', '--whitespace=nowarn', file], { readOnly: false })
+    } finally {
+      await rm(holding, { recursive: true, force: true })
+    }
   }
 
   /**
@@ -510,6 +544,7 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
     pruneWorktrees,
     statusPorcelain,
     diffSnapshot,
+    applyPatch,
     commitAll,
     currentBranch,
     isAncestor,

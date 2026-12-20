@@ -10,8 +10,11 @@ import { SCHEMA_VERSION } from '../src/persistence/migrations.js'
 import { createWorkbenchService } from '../src/application/service.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { apply } from '../index.js'
-import { tempDir,  makeWorkbench, startApi, apiJson, registryOf } from './helpers.js'
+import { collectStderr, tempDir,  makeWorkbench, startApi, apiJson, registryOf } from './helpers.js'
 import { readyItem } from './fixtures.js'
+
+// The plugin writes its warnings to the error stream; this file collects them.
+collectStderr()
 
 /** The error code a call fails with, or null when it does not fail. */
 const codeOf = (fn) => {

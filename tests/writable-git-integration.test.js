@@ -141,7 +141,12 @@ function withRepo(run) {
   raw('add', '-A')
   raw('commit', '-q', '--no-verify', '-m', 'base')
   const workspaces = createWorkspaceManager({ worktreesDir, git: createGit({ env }) })
-  return run({ root, repo, worktreesDir, workspaces, raw }).finally(() => {
+  const rawAt = (dir) => (...args) => {
+    const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env })
+    assert.equal(result.status, 0, `git ${args.join(' ')} in ${dir}: ${result.stderr}`)
+    return result.stdout
+  }
+  return run({ root, repo, worktreesDir, workspaces, raw, rawAt }).finally(() => {
     rmSync(root, { recursive: true, force: true })
   })
 }
@@ -223,7 +228,8 @@ test('a writable run works in its own worktree, is reviewed as a diff, commits o
         assert.match(service.artifactContent({ id: patch.id }).content, /^diff --git a\/README\.md b\/README\.md$/m)
 
         // Sent back with a comment: the next run starts from the last accepted
-        // state, and the unaccepted changes stay where they are.
+        // state with the unaccepted changes carried over (the test below is
+        // about that), and the first worktree keeps what it had.
         service.addReviewComment({ artifactId: primary.id, path: 'README.md', line: 2, body: '这行换个说法' })
         const sentBack = service.requestChanges({ id: item.id, expectedRevision: detail.workItem.revision, note: '重做' }, 'human:local')
         assert.equal(sentBack.comments, 1)
@@ -277,6 +283,122 @@ test('a writable run works in its own worktree, is reviewed as a diff, commits o
 
         // And a boot afterwards finds nothing left to do.
         assert.deepEqual(await service.sweepWorkspaces(), { requeued: [], removed: [], orphans: [], pruned: [repo], strays: [] })
+      }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
+    } finally {
+      rmSync(serviceDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('a run after a send-back starts with what the sent-back run left, uncommitted; when that no longer fits the base it starts from the base and says so', { skip }, async () => {
+  await withRepo(async ({ repo, worktreesDir, workspaces, raw, rawAt }) => {
+    const host = writingHost()
+    const runtime = createDshRuntime({
+      getService: host.getService, enabled: true, timeoutMs: 5000, workspace: workspaces,
+      tools: ['read', 'glob', 'grep'],
+      writableTools: ['write', 'edit'],
+      shellTools: ['bash'],
+    })
+    const serviceDir = tempDir('wb-e2e-home-')
+    try {
+      await withWorkbench(async ({ service, db, drain, drainAsync }) => {
+        db.prepare('UPDATE workspace SET root_path = ?').run(repo)
+        service.updateWorkspacePolicy({ policy: { writeRoots: [repo] } }, 'human:local')
+        const head = raw('rev-parse', 'HEAD').trim()
+
+        const item = readyItem(service, { title: 'Add the thing' })
+        service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+        drain()
+        const run1 = service.listRunsForItem(item.id)[0]
+        const finished = await settle(service, drain, drainAsync, run1.id)
+        assert.equal(finished.status, 'completed', JSON.stringify(finished.waitingReason ?? ''))
+        const work1 = service.getRun(run1.id).workspace
+        assert.equal(work1.status, 'ready')
+
+        // Sent back: the delivery is marked, and the task is in progress again.
+        const before = service.getWorkItem(item.id)
+        service.requestChanges({ id: item.id, expectedRevision: before.workItem.revision, note: '重做' }, 'human:local')
+        const sentBack = service.getWorkItem(item.id)
+        assert.equal(sentBack.workItem.status, 'in_progress')
+        assert.equal(sentBack.artifacts.find((artifact) => artifact.role === 'primary').reviewStatus, 'changes_requested')
+
+        // The next run's worktree has all of it before its first stage starts —
+        // and none of it is staged or committed.
+        const run2 = service.startRun({ workItemId: item.id }).run
+        await drainAsync()
+        const work2 = service.getRun(run2.id).workspace
+        assert.equal(work2.status, 'ready')
+        assert.equal(work2.baseCommit, head, 'the base is still the last accepted state')
+        assert.equal(readFileSync(join(work2.path, 'README.md'), 'utf8'), '# fixture\nchanged by the agent\n')
+        assert.equal(readFileSync(join(work2.path, 'src', 'added.js'), 'utf8'), 'export const added = true\n')
+        assert.equal(readFileSync(join(work2.path, 'stage-4.txt'), 'utf8'), 'written by turn 4\n')
+        assert.deepEqual(
+          rawAt(work2.path)('status', '--porcelain', '-uall').split('\n').filter((line) => line !== '').sort(),
+          [' M README.md', '?? shell-made.txt', '?? src/added.js', '?? stage-1.txt', '?? stage-2.txt', '?? stage-3.txt', '?? stage-4.txt'].sort(),
+        )
+        assert.equal(rawAt(work2.path)('diff', '--cached', '--name-only'), '')
+        assert.equal(rawAt(work2.path)('rev-parse', 'HEAD').trim(), head)
+
+        const events = service.listEvents(item.id)
+        const carried = events.find((event) => event.type === 'run.workspace_carried')
+        const firstStage = events.find((event) => event.type === 'assignment.created' && event.payload.runId === run2.id)
+        // Events are listed newest first: the stage's assignment is above the carry.
+        assert.ok(firstStage === undefined || events.indexOf(firstStage) < events.indexOf(carried),
+          'the carry is recorded before the first stage of the run starts')
+        assert.equal(carried.payload.runId, run2.id)
+        assert.equal(carried.payload.fromRunId, run1.id)
+        assert.equal(carried.payload.fromPath, work1.path)
+        assert.equal(carried.payload.carried, true)
+        assert.equal(carried.payload.files, CHANGED.length)
+        assert.equal(carried.payload.reason, null)
+        const said = service.listActivity({ runId: run2.id }).entries
+          .find((entry) => entry.kind === 'system' && entry.payload.event === 'workspace_carried')
+        assert.equal(said.payload.fromRunId, run1.id)
+        assert.equal(said.payload.files, CHANGED.length)
+        // The first worktree keeps what it had; the user's tree was never touched.
+        assert.equal(readFileSync(join(work1.path, 'stage-4.txt'), 'utf8'), 'written by turn 4\n')
+        assert.equal(raw('status', '--porcelain'), '')
+
+        // The run goes on from there, and what it delivers is all of it.
+        const again = await settle(service, drain, drainAsync, run2.id)
+        assert.equal(again.status, 'completed', JSON.stringify(again.waitingReason ?? ''))
+        const second = service.getWorkItem(item.id)
+        const primary2 = second.artifacts.find((artifact) => artifact.role === 'primary')
+        assert.equal(primary2.uri, `workbench://run/${run2.id}/diff.json`)
+        const document = JSON.parse(service.artifactContent({ id: primary2.id }).content)
+        assert.deepEqual(document.files.map((file) => file.path).sort(), [...CHANGED].sort())
+
+        // Sent back again, and this time the base has moved under the work.
+        service.requestChanges({ id: item.id, expectedRevision: second.workItem.revision, note: '再改' }, 'human:local')
+        writeFileSync(join(repo, 'README.md'), 'moved on\n')
+        raw('add', 'README.md')
+        raw('commit', '-q', '--no-verify', '-m', 'moved on')
+        const moved = raw('rev-parse', 'HEAD').trim()
+
+        const run3 = service.startRun({ workItemId: item.id }).run
+        await drainAsync()
+        const work3 = service.getRun(run3.id).workspace
+        assert.equal(work3.status, 'ready')
+        assert.equal(work3.baseCommit, moved)
+        assert.equal(readFileSync(join(work3.path, 'README.md'), 'utf8'), 'moved on\n')
+        assert.equal(existsSync(join(work3.path, 'stage-1.txt')), false, 'none of the sent-back work is in it')
+        assert.equal(rawAt(work3.path)('status', '--porcelain'), '', 'the worktree is the clean base')
+        const refused = service.listEvents(item.id)
+          .find((event) => event.type === 'run.workspace_carried' && event.payload.runId === run3.id)
+        assert.equal(refused.payload.fromRunId, run2.id)
+        assert.equal(refused.payload.carried, false)
+        assert.equal(refused.payload.reason, 'conflict')
+        assert.equal(refused.payload.files, CHANGED.length)
+        assert.equal(typeof refused.payload.detail, 'string')
+        const failed = service.listActivity({ runId: run3.id }).entries
+          .find((entry) => entry.kind === 'system' && entry.payload.event === 'workspace_carry_failed')
+        assert.equal(failed.payload.reason, 'conflict')
+
+        // The run goes on from the base; the worktrees that held the work still hold it.
+        const third = await settle(service, drain, drainAsync, run3.id)
+        assert.equal(third.status, 'completed', JSON.stringify(third.waitingReason ?? ''))
+        assert.equal(existsSync(join(work1.path, 'stage-4.txt')), true)
+        assert.equal(existsSync(join(work2.path, 'stage-4.txt')), true)
       }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
     } finally {
       rmSync(serviceDir, { recursive: true, force: true })
@@ -552,6 +674,108 @@ test('a run whose last stage is an approval gate is still reviewed as its diff, 
         const primary2 = done.artifacts.find((artifact) => artifact.role === 'primary')
         assert.equal(primary2.uri, `workbench://run/${run2.id}/diff.json`)
         assert.ok(JSON.parse(service.artifactContent({ id: primary2.id }).content).stats.files > 0)
+      }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
+    } finally {
+      rmSync(serviceDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('a read-only run reads a snapshot of the repository as it was when the run started, and leaves nothing behind', { skip }, async () => {
+  await withRepo(async ({ repo, worktreesDir, workspaces, raw }) => {
+    // A stage that reads, and says what it read.
+    const seen = []
+    const runtime = {
+      name: 'reading',
+      available: true,
+      reason: null,
+      startAssignment({ assignment, stage, context, emit }) {
+        seen.push({
+          stage: stage.id,
+          cwd: context.cwd,
+          isolation: context.isolation,
+          writeRoots: context.writeRoots,
+          readme: readFileSync(join(context.cwd, 'README.md'), 'utf8'),
+        })
+        setImmediate(() => {
+          emit({
+            type: 'assignment.artifact',
+            assignmentId: assignment.id,
+            payload: {
+              artifact: {
+                uri: `workbench://assignment/${assignment.id}/deliverable.md`,
+                mime: 'text/markdown',
+                body: `${stage.id} 的答复`,
+              },
+            },
+          })
+          emit({
+            type: 'assignment.completed',
+            assignmentId: assignment.id,
+            payload: {
+              report: { stageId: stage.id, summary: `${stage.id} done`, content: `${stage.id} 的答复`, runtime: 'reading' },
+            },
+          })
+        })
+        return { sessionId: `s-${assignment.id}` }
+      },
+      pending: () => [],
+      cancel: () => false,
+    }
+    const serviceDir = tempDir('wb-e2e-home-')
+    try {
+      await withWorkbench(async ({ service, db, drain, drainAsync }) => {
+        db.prepare('UPDATE workspace SET root_path = ?').run(repo)
+        const head = raw('rev-parse', 'HEAD').trim()
+
+        const item = readyItem(service, { title: 'Survey the options', type: 'research' })
+        service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+        drain()
+        const run = service.listRunsForItem(item.id)[0]
+        assert.equal(run.isolation.kind, 'snapshot')
+        assert.equal(service.getRun(run.id).workspace.status, 'creating')
+        assert.equal(service.getRun(run.id).stages.length, 0, 'no stage reads the checkout while the snapshot is taken')
+
+        // Only the snapshot is prepared; the checkout then moves before any
+        // stage has read anything.
+        await service.dispatchAsync({ limit: 1 })
+        const work = service.getRun(run.id).workspace
+        assert.equal(work.status, 'ready')
+        assert.equal(work.baseCommit, head)
+        assert.equal(work.branch, '', 'a snapshot is on no branch')
+        writeFileSync(join(repo, 'README.md'), '# edited in the checkout\n')
+        writeFileSync(join(repo, 'untracked.md'), 'not committed\n')
+        raw('add', 'README.md')
+        raw('commit', '-q', '--no-verify', '-m', 'second')
+        assert.equal(existsSync(join(work.path, 'untracked.md')), false, 'what was never committed is not in the snapshot')
+
+        const finished = await settle(service, drain, drainAsync, run.id)
+        assert.equal(finished.status, 'completed')
+        assert.ok(seen.length > 0)
+        for (const entry of seen) {
+          assert.equal(entry.cwd, join(worktreesDir, run.id), 'every stage read the snapshot')
+          assert.equal(entry.readme, '# fixture\n', 'what a stage read is the repository as it was when the run started')
+          assert.equal(entry.isolation.kind, 'snapshot')
+          assert.equal(entry.isolation.baseCommit, head)
+          assert.deepEqual(entry.writeRoots, [], 'nothing in a snapshot is writable')
+        }
+
+        // The run is over: the snapshot is gone, and it left no branch behind.
+        await drainAsync()
+        assert.equal(service.getRun(run.id).workspace.status, 'removed')
+        assert.equal(existsSync(join(worktreesDir, run.id)), false)
+        assert.equal(raw('branch', '--list', 'workbench/*').trim(), '')
+        const worktrees = raw('worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree '))
+        assert.equal(worktrees.length, 1, 'only the main working tree is left')
+
+        // What it delivers is its answer; accepting that commits nothing.
+        const primary = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+        assert.match(primary.uri, /deliverable\.md$/)
+        const accepted = service.acceptDeliverable({ id: primary.id, note: '可以' }, 'human:local')
+        assert.equal(accepted.commitQueued, false)
+        await drainAsync()
+        assert.equal(service.getRun(run.id).workspace.status, 'removed')
+        assert.equal(raw('status', '--porcelain'), '?? untracked.md\n', 'the checkout is as the test left it')
       }, { dir: serviceDir, service: { workspaces, autoReviewOnFinish: false }, runtime })
     } finally {
       rmSync(serviceDir, { recursive: true, force: true })

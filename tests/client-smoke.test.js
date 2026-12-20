@@ -781,6 +781,31 @@ test('a command on a project page leaves unsaved brief and policy edits alone', 
   }
 })
 
+test('a project policy lowers the tool-call ceiling from its policy tab', async () => {
+  const app = await boot()
+  try {
+    const project = app.wb.service.createProject({ title: 'Smoke: ceiling' })
+    app.click(findByTestId(await app.settle(), 'tab-projects'))
+    app.click(findByTestId(await app.settle(), `project-open-${project.id}`))
+    app.click(findByTestId(await app.settle(), 'project-tab-policy'))
+    let tree = await app.settle()
+
+    const field = findByTestId(tree, 'project-policy-max-tool-calls')
+    assert.equal(field.props.value, '', 'nothing is set until a person sets it')
+    field.props.onChange({ target: { value: '80' } })
+    tree = await app.settle()
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, false)
+    app.click(findByTestId(tree, 'project-policy-save'))
+    tree = await app.settle()
+
+    assert.deepEqual(app.wb.service.getProjectDetail(project.id).project.policy.budget, { maxToolCalls: 80 })
+    assert.equal(findByTestId(tree, 'project-policy-max-tool-calls').props.value, 80)
+    assert.equal(findByTestId(tree, 'project-policy-save').props.disabled, true)
+  } finally {
+    await app.close()
+  }
+})
+
 test('only the wakeup rule with state of its own can be paused; the others say the run engine drives them', async () => {
   const app = await boot()
   try {

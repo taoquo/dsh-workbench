@@ -2,9 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { apply } from '../index.js'
+import { apply, warningLine } from '../index.js'
 import { parseModelRef, resolveConfig } from '../src/config.js'
-import { tempDir } from './helpers.js'
+import { collectStderr, tempDir } from './helpers.js'
+
+// The plugin writes its warnings to the error stream; this file collects them.
+const stderr = collectStderr()
 
 const DAY = 24 * 60 * 60 * 1000
 const MB = 1024 * 1024
@@ -224,13 +227,15 @@ test('the plugin logs every config warning when it starts', () => {
     runtimeTools: ['read', 'Bad Name'],
     reviewModel: 'nope',
   })
+  const dropped = 'workbench: config: runtimeTools: dropped "Bad Name" (a tool name is 2 to 41 lowercase letters, digits and underscores)'
+  const review = 'workbench: config: reviewModel: "nope" is not provider/model[/effort]; the profile default is used'
   try {
-    assert.ok(warnings.includes(
-      'workbench: config: runtimeTools: dropped "Bad Name" (a tool name is 2 to 41 lowercase letters, digits and underscores)',
-    ))
-    assert.ok(warnings.includes(
-      'workbench: config: reviewModel: "nope" is not provider/model[/effort]; the profile default is used',
-    ))
+    assert.ok(warnings.includes(dropped))
+    assert.ok(warnings.includes(review))
+    // The host's logger shows nothing in the Web profile, so the same line is
+    // on the host process's error stream — one line, once.
+    assert.ok(stderr.lines.includes(`${dropped}\n`))
+    assert.ok(stderr.lines.includes(`${review}\n`))
   } finally {
     try { service.stopDispatcher() } catch { /* already stopped */ }
     db.close()
@@ -246,9 +251,16 @@ test('the plugin logs every config warning when it starts', () => {
   })
   try {
     assert.ok(bare.includes(`workbench: config: ${NO_TOOLS}`))
+    assert.ok(stderr.lines.includes(`workbench: config: ${NO_TOOLS}\n`))
   } finally {
     try { second.service.stopDispatcher() } catch { /* already stopped */ }
     second.db.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a warning line names the plugin once, whatever the caller already put in front', () => {
+  assert.equal(warningLine('config: something'), 'workbench: config: something')
+  assert.equal(warningLine('workbench: already named'), 'workbench: already named')
+  assert.equal(warningLine(new Error('boom')), 'workbench: Error: boom')
 })

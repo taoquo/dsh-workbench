@@ -9,8 +9,11 @@ import {
 import { createWorkbenchService } from '../src/application/service.js'
 import { createLocalRuntime } from '../src/runtime/local.js'
 import { apply } from '../index.js'
-import { tempDir,  registryOf } from './helpers.js'
+import { collectStderr, tempDir,  registryOf } from './helpers.js'
 import { inertRuntime, readyItem } from './fixtures.js'
+
+// The plugin writes its warnings to the error stream; this file collects them.
+collectStderr()
 
 // Two hosts can open one store: the desktop app and a `dsh web` instance. Only
 // one of them may move work on its own. These tests stand in for the second

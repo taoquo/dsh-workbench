@@ -157,6 +157,7 @@
           : (policy.network === false ? 'none' : (policy.network === true ? 'web-full' : policy.network)),
         defaultAutonomy: policy.defaultAutonomy ?? '',
         maxAutonomy: policy.maxAutonomy ?? '',
+        maxToolCalls: policy.budget?.maxToolCalls ?? '',
       }
     }
 
@@ -699,6 +700,22 @@
                   t(AUTONOMY_LABELS[autonomy]))),
               ]),
             ]),
+            h('label', { key: 'budget', className: 'wb-field' }, [
+              h('span', { key: 'label' }, t('policyMaxToolCalls')),
+              h('input', {
+                key: 'input',
+                type: 'number',
+                min: 1,
+                max: 1000,
+                step: 1,
+                className: 'wb-input',
+                'data-testid': 'project-policy-max-tool-calls',
+                placeholder: t('projectPolicyInherit'),
+                value: policyDraft.maxToolCalls,
+                onChange: (event) => setPolicy({ maxToolCalls: event.target.value }),
+              }),
+              h('span', { key: 'hint', className: 'wb-muted wb-small' }, t('projectPolicyMaxToolCallsHint')),
+            ]),
             narrowingField('tools', 'toolsOn', 'policyToolsTitle', 'project-policy-tools',
               'projectPolicyToolsHint', 'projectPolicyToolsEnabled', 'read, write'),
             narrowingField('readRoots', 'readOn', 'policyReadRoots', 'project-policy-read-roots',
@@ -723,6 +740,7 @@
                   network: policyDraft.network === '' ? null : policyDraft.network,
                   defaultAutonomy: policyDraft.defaultAutonomy === '' ? null : policyDraft.defaultAutonomy,
                   maxAutonomy: policyDraft.maxAutonomy === '' ? null : policyDraft.maxAutonomy,
+                  budget: policyDraft.maxToolCalls === '' ? null : { maxToolCalls: Number(policyDraft.maxToolCalls) },
                 },
               }), t('projectPolicySaved'), true),
             }, t('projectPolicySave')),

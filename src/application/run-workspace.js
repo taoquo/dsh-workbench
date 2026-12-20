@@ -153,10 +153,16 @@ export function createWorkspaceManager({
     return { base: headSha, source: 'head' }
   }
 
-  async function prepare({ repoRoot, runId, taskId, base, setup, setupAgain = false, envPassthrough, onOutput } = {}) {
+  /**
+   * The worktree a run works in. `detach` makes a snapshot instead: the
+   * repository as it is at `base`, on no branch, with no script run in it.
+   */
+  async function prepare({
+    repoRoot, runId, taskId, base, setup, setupAgain = false, envPassthrough, onOutput, detach = false,
+  } = {}) {
     const id = assertRunId(runId)
     const path = pathFor(id)
-    const branch = branchFor(id)
+    const branch = detach ? null : branchFor(id)
     return inRepository(repoRoot, async () => {
       const headSha = await requireRepository(repoRoot)
       // An explicit base is the tip of an earlier run's branch; without one the
@@ -181,7 +187,7 @@ export function createWorkspaceManager({
             await rm(path, { recursive: true, force: true })
             await git.pruneWorktrees(repoRoot)
           }
-          await git.addWorktree(repoRoot, { path, branch, base: baseRef })
+          await git.addWorktree(repoRoot, { path, branch, base: baseRef, detach })
         }
         baseCommit = await git.head(path)
       } catch (error) {
@@ -195,7 +201,7 @@ export function createWorkspaceManager({
       // already there is reused as it is: a script that is not idempotent
       // would otherwise run a second time over work in progress. A caller
       // that knows the script never finished asks for it again.
-      const script = reused && !setupAgain
+      const script = detach || (reused && !setupAgain)
         ? null
         : await runWorkspaceScript({ command: setup, path, branch, runId: id, taskId, envPassthrough, onOutput })
       return { path, branch, baseCommit, reused, setup: script }
@@ -267,6 +273,35 @@ export function createWorkspaceManager({
         removed = true
       }
       return { removed, script }
+    })
+  }
+
+  /**
+   * Put what an earlier run's worktree holds — everything its review looked
+   * at, compared with the commit that run started from — into this run's
+   * worktree, as a patch. The earlier worktree is not touched, and nothing is
+   * committed here: what comes over is uncommitted changes of this run.
+   *
+   * A patch that does not apply is not forced. The caller starts from its
+   * base without it and records that, which is why this answers with a
+   * result instead of throwing for a conflict.
+   */
+  async function carry({ repoRoot, from, fromBase, to } = {}) {
+    return inRepository(repoRoot, async () => {
+      let snapshot
+      try {
+        snapshot = await git.diffSnapshot(from, fromBase, { binary: true })
+      } catch (error) {
+        return { carried: false, files: 0, reason: 'unreadable', detail: error?.message ?? String(error) }
+      }
+      const files = parseNameStatus(snapshot.nameStatus).length
+      if (files === 0) return { carried: false, files: 0, reason: 'nothing', detail: null }
+      try {
+        await git.applyPatch(to, snapshot.patch)
+      } catch (error) {
+        return { carried: false, files, reason: 'conflict', detail: error?.message ?? String(error) }
+      }
+      return { carried: true, files, reason: null, detail: null }
     })
   }
 
@@ -465,6 +500,7 @@ export function createWorkspaceManager({
     baseFor: (input) => operation('baseFor', () => baseFor(input)),
     prepare: (input) => operation('prepare', () => prepare(input)),
     commit: (input) => operation('commit', () => commit(input)),
+    carry: (input) => operation('carry', () => carry(input)),
     merge: (input) => operation('merge', () => merge(input)),
     cleanup: (input) => operation('cleanup', () => cleanup(input)),
     summarize: (path) => operation('summarize', () => summarize(path)),
