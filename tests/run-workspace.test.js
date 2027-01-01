@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GitError, createGit } from '../src/application/git.js'
 import { WorkspaceError, createWorkspaceManager } from '../src/application/run-workspace.js'
@@ -928,4 +928,71 @@ test('merge brings a run branch into the checked-out branch, and only when nothi
     assert.equal(raw('status', '--porcelain').out, '')
     assert.equal(await readFile(join(repo, 'a.txt'), 'utf8'), 'main\n')
   })
+})
+
+test('a sweep whose listing failed still answers for the rows it was given', async () => {
+  // The pass over the rows asks git again for a root's worktrees, with that
+  // root's lane already held. Asking through the queue there put the listing
+  // behind the task that was waiting for it: the sweep never finished, and
+  // the dispatcher behind it never started.
+  const root = tempDir('wb-sweep-')
+  try {
+    const repo = join(root, 'repo')
+    const worktreesDir = join(root, 'worktrees')
+    const claimed = join(worktreesDir, 'run_1')
+    await mkdir(repo)
+    await mkdir(claimed, { recursive: true })
+    const warnings = []
+    const manager = createWorkspaceManager({
+      worktreesDir,
+      warn: (message) => warnings.push(message),
+      git: {
+        async listWorktrees() { throw new GitError('not a git repository', { code: 'EXIT' }) },
+        async pruneWorktrees() { throw new Error('a root that cannot be listed is not pruned') },
+      },
+    })
+    const swept = await Promise.race([
+      manager.sweep({ repoRoots: [repo], registered: [{ repoRoot: repo, path: claimed }] }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('the sweep did not finish')), 5000)),
+    ])
+    assert.deepEqual(swept, { removed: [], pruned: [], strays: [] })
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /sweeping .*repo failed/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a sweep tells a row\'s directory from a stray for a root it was not asked to sweep', async () => {
+  const root = tempDir('wb-sweep-')
+  try {
+    const repo = join(root, 'repo')
+    const worktreesDir = join(root, 'worktrees')
+    const claimed = join(worktreesDir, 'run_1')
+    const stray = join(worktreesDir, 'run_2')
+    await mkdir(repo)
+    await mkdir(claimed, { recursive: true })
+    await mkdir(stray)
+    // Git answers with the paths it has, which are the resolved ones.
+    const claimedReal = await realpath(claimed)
+    const strayReal = await realpath(stray)
+    let listings = 0
+    const manager = createWorkspaceManager({
+      worktreesDir,
+      git: {
+        async listWorktrees() {
+          listings += 1
+          return [{ path: claimedReal, branch: 'workbench/run_1' }, { path: strayReal, branch: 'workbench/run_2' }]
+        },
+      },
+    })
+    const swept = await Promise.race([
+      manager.sweep({ repoRoots: [], registered: [{ repoRoot: repo, path: claimed }] }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('the sweep did not finish')), 5000)),
+    ])
+    assert.deepEqual(swept, { removed: [], pruned: [], strays: [stray] })
+    assert.equal(listings, 1, 'the root is listed once, for the row that claims a directory')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

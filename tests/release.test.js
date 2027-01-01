@@ -510,6 +510,40 @@ test('a staged restore waits while this process still has the store open', () =>
   }
 })
 
+test('a staged restore waits while this process still has the store open, lease or no lease', () => {
+  // The plugin was unloaded and the host applied the bundle again. The lease
+  // was released on unload; the connection was not closed, because the host's
+  // surviving handler still answers through it. Nothing in the store says
+  // "this process" any more, and the connection is still writing.
+  const store = stagedStore('dsh-workbench-released-', false)
+  const { dir, dbPath, db } = store
+  try {
+    const second = openDatabase(dbPath)
+    try {
+      const health = storeHealth(second)
+      assert.equal(health.ok, true)
+      assert.equal(health.restore.deferred, true)
+      assert.match(health.restore.reason, /this process still has the store open/)
+      assert.equal(health.restore.applied, undefined)
+    } finally {
+      second.close()
+    }
+    assertNothingHappened(store)
+
+    // With nothing open on the store any more, the next start carries it out.
+    db.close()
+    const restarted = openDatabase(dbPath)
+    try {
+      assert.equal(storeHealth(restarted).restore.applied, true)
+    } finally {
+      restarted.close()
+    }
+  } finally {
+    try { db.close() } catch { /* already closed */ }
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a marker with no lease on the store is applied, as it always was', () => {
   const dir = tempDir('dsh-workbench-freelease-')
   const dbPath = join(dir, 'workbench.sqlite')

@@ -58,7 +58,7 @@ can review. The workbench adds the parts around it:
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
 | Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 808 tests, `node --test`, no install step |
+| Tests | 859 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -387,15 +387,18 @@ it without a conflict; when it cannot — uncommitted changes, a detached HEAD,
 an unfinished git operation, a conflict — nothing is merged, the row says why,
 and the command stays for you to run. Only an accepted change set is offered.
 Nothing is pushed. Closing the task (archive or cancel) removes its worktrees and keeps
-its branches. Cancelling a run first commits whatever its worktree still holds
-to the run's branch (`workbench: <title> (run <run-id>, canceled before
-review)`), so uncommitted work is not lost with the worktree; a commit that
-keeps failing leaves the worktree in place and says so.
+its branches. Whatever a worktree still holds is committed to its run's branch
+before the worktree is removed — `workbench: <title> (run <run-id>, canceled
+before review)` for a cancelled run, `… removed before review` for any other —
+so uncommitted work is not lost with the worktree; a commit that keeps failing
+leaves the worktree in place and says so, and a worktree whose status cannot be
+read is not removed at all. `force: true` on `POST /commands/cleanup-workspace`
+is a person giving that work up.
 
 The boot sweep reconciles the worktree directory with the database. A
 preparation the last process never finished is queued again, a closed task's
-worktree is queued for removal, and a registered worktree with no changes is
-removed. A worktree with uncommitted changes that no run claims, a working tree
+worktree is queued for removal, and a registered worktree that git can read and
+that holds no changes is removed. A worktree with uncommitted changes that no run claims, a working tree
 no run claims, and a directory under the worktrees directory that is neither,
 are kept and reported as strays: the sweep never deletes work it cannot prove
 is disposable.
@@ -434,7 +437,9 @@ own. Set `autoReviewOnFinish: false` in the bundle config to require an
 explicit review: no reviewer is started when a run lands in `awaiting_review`,
 and the recommendation only exists once a person asks for one with
 `POST /commands/auto-review`. `inconclusive` verdicts are never applied — "I
-could not tell" is a reason to look, not a verdict. Without configuration the
+could not tell" is a reason to look, not a verdict. A recommendation belongs to the
+run whose report it read: once a later run has delivered, it is refused rather
+than applied to work nobody reviewed. Without configuration the
 reviewer runs on the same model family as the worker, so it is a second reading,
 not independent ground truth; setting `reviewModel` routes it to another
 provider/model and the report records `independent: true`. A web-sourced report
@@ -710,7 +715,7 @@ last saw; a stale revision is a conflict, not a silent overwrite.
 | `workbench_record_verification` | record a verification run for a stage |
 | `workbench_file_info` | metadata of one path or up to 50 (kind, bytes, mtime; never content) |
 | `workbench_web_search` | search the public web; at most 10 sources |
-| `workbench_web_fetch` | fetch one public `http(s)` URL; capped at 8,000 characters |
+| `workbench_web_fetch` | fetch one public `http(s)` URL on port 80 or 443; capped at 8,000 characters; fetched by the plugin itself, pinned to the address it checked |
 
 The skills describe the workflow the workbench expects (shape the request, make
 "done" observable, never self-approve). They are registered through
@@ -744,6 +749,12 @@ model and the user.
   contained by this plugin. See [Known limits](#known-limits).
 - **Web content is untrusted data.** The prompt tells the model not to follow
   instructions found in it, and the output still deserves a human read.
+- **`workbench_web_fetch` fetches the page itself.** It does not go through the
+  host's fetcher, which resolves a name again when it connects: the name is
+  resolved once, every address it answers with is checked, and the connection is
+  made to those addresses, so a page cannot point a second lookup at the
+  loopback. Ports other than 80 and 443, and a name that cannot be resolved,
+  are refused.
 - **Nothing is pushed, and merging is a person's decision.** Accepting a diff
   commits on the run's branch. Merging that branch happens only when a person
   asks for it — 合并到当前分支, or a `git merge` they run — and only into the
@@ -754,7 +765,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 808 tests, node --test; there is nothing to install
+npm test               # 859 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 npm run lint           # syntax, whitespace, dictionary parity, stale bundle
@@ -820,6 +831,8 @@ docs/                 design, verification and operations documents
   session's sandbox mode, and a stage that ignores both is not contained by
   this plugin.
   Search returns at most 10 sources and fetch is capped at 8,000 characters.
+  The workbench fetches the page itself, connecting directly to an address it
+  has checked: it does not use the host's fetcher, and it does not use a proxy.
   Web content is untrusted data: the prompt tells the model not to follow
   instructions found in it, but the output still deserves a human read.
 - Writable execution never pushes. Accepting a diff commits it on the run's
@@ -827,10 +840,10 @@ docs/                 design, verification and operations documents
   (合并到当前分支, or a `git merge` they run). The merge runs in the main
   working tree's repository, in the workbench's restricted git environment,
   and only when that tree is clean.
-  Cancelling a run commits what its worktree still holds to the run's branch
-  before the worktree is removed. A worktree with uncommitted changes that no
-  run claims, or a working tree no run claims, is kept by the sweep and reported
-  as a stray for a person to remove.
+  Removing a worktree commits what it still holds to the run's branch first,
+  whatever state the run is in. A worktree with uncommitted changes that no
+  run claims, a working tree no run claims, or a worktree whose status cannot
+  be read, is kept by the sweep and reported as a stray for a person to remove.
 - In the panel, 退回 has 退回后立即重跑 checked by default, so sending a
   delivery back queues the next run in the same decision. The HTTP command
   (`POST /commands/request-changes`) reruns only when `rerun: true` is sent;
@@ -839,7 +852,9 @@ docs/                 design, verification and operations documents
 - Restoring a backup is staged, never immediate (§ Restore): 设置 → 备份 has
   恢复此备份 on each listed backup, and a page whose store cannot be opened
   becomes a recovery panel with the same list and restore action. Both ask
-  first and need a restart of the host to take effect. A pending restore is
+  first and need a restart of the host to take effect. A pending restore also
+  waits while this process still has the store open — a reload is not a restart —
+  and while another process holds its lease. A pending restore is
   shown in both places (backup name and time) with 取消恢复; canceling asks
   first, removes the marker immediately and needs no restart, and staging
   another backup warns that it replaces the pending one. Outbox rows

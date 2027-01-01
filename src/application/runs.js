@@ -1884,8 +1884,13 @@ export function createRunService({
       const accepted = primary !== null && primary.reviewStatus === 'accepted'
       // A canceled run's worktree is held for another reason: the changes it
       // could not put on its branch. There is no acceptance to check — the
-      // retry is the rescue, and it runs as the cleanup it was part of.
-      const rescue = !accepted && run.status === 'canceled'
+      // retry is the rescue, and it runs as the cleanup it was part of. So is
+      // any other run's worktree whose removal was stopped for the same
+      // reason, and the last failure on record says which kind of hold this is.
+      const lastFailure = repo.listEventsFor(item.id, 200).find((entry) =>
+        (entry.type === 'run.workspace_rescue_failed' || entry.type === 'run.workspace_commit_failed')
+        && entry.payload?.runId === run.id)
+      const rescue = !accepted && (run.status === 'canceled' || lastFailure?.type === 'run.workspace_rescue_failed')
       if (!accepted && !rescue) {
         conflict('the deliverable is no longer accepted, so there is nothing to commit')
       }
@@ -1980,22 +1985,26 @@ export function createRunService({
   }
 
   /**
-   * Put what a canceled run left in its worktree on the run's own branch.
+   * Put what a run left in its worktree on the run's own branch, because the
+   * worktree is about to be deleted.
    *
-   * Cancelling is not a verdict on the work: a run is canceled because it was
-   * going the wrong way, because it was in the way, or because the machine was
-   * needed. What it had changed is on no branch yet, and its worktree is about
-   * to be deleted. So the changes are committed first — to the run's own
-   * branch, which nobody has to merge — and the worktree can go without taking
-   * them along. A retry of the task still starts from the last accepted state;
-   * this is the record of what the canceled attempt did, not a base to build on.
+   * Removing a worktree is not a verdict on the work: a run is canceled
+   * because it was going the wrong way, because it was in the way, or because
+   * the machine was needed; a task is closed, or a person removes a finished
+   * run's worktree by hand, with changes in it that nobody accepted. What it
+   * had changed is on no branch yet, and its worktree is the only place it
+   * exists. So the changes are committed first — to the run's own branch,
+   * which nobody has to merge — and the worktree can go without taking them
+   * along. A retry of the task still starts from the last accepted state; this
+   * is the record of what the attempt did, not a base to build on.
    *
    * A commit that cannot be made keeps the worktree: it is held like any
    * other failed commit until a person retries it or gives it up.
    */
   async function rescueWorkspace(run, workspace, actor) {
     const item = repo?.getWorkItem(run.workItemId) ?? null
-    const message = `workbench: ${item?.title ?? run.workItemId} (run ${run.id}, canceled before review)`
+    const before = run.status === 'canceled' ? 'canceled before review' : 'removed before review'
+    const message = `workbench: ${item?.title ?? run.workItemId} (run ${run.id}, ${before})`
     try {
       const committed = await workspaces.commit({ repoRoot: workspace.repoRoot, path: workspace.path, message })
       // A worktree with nothing in it has nothing to keep, and nothing to record.
@@ -2018,7 +2027,7 @@ export function createRunService({
       // accepted while this ran) has already put the changes on the branch.
       if (ro.getRunWorkspace(run.id)?.status !== 'ready') return { status: 'nothing', sha: null }
       transaction(db, () => {
-        transitionWorkspace(run.id, 'commit_failed', { error: `rescuing the canceled run's changes failed: ${detail}` })
+        transitionWorkspace(run.id, 'commit_failed', { error: `rescuing the run's uncommitted changes failed: ${detail}` })
         append(run.workItemId, 'run.workspace_rescue_failed', {
           runId: run.id, branch: workspace.branch, detail,
         }, actor)
@@ -2036,8 +2045,10 @@ export function createRunService({
    * Remove the run's worktree. The branch stays: it is where accepted work was
    * committed. A worktree that holds accepted work nobody committed is not
    * removed — unless a person forces it (`force: true`), which gives that work
-   * up. A canceled run's uncommitted changes are put on its branch first, for
-   * the same reason, unless a person forces the removal.
+   * up. Any other uncommitted changes are put on the run's branch first, as a
+   * canceled run's are: the worktree is the only place they exist, and
+   * removing it is not a decision on the work. A worktree whose status cannot
+   * be read is not removed at all.
    */
   async function cleanupWorkspace(runId, { force = false } = {}, actor = 'system:dispatcher') {
     const workspace = ro.getRunWorkspace(runId)
@@ -2048,8 +2059,24 @@ export function createRunService({
     if (hold !== null && !force) return { status: hold.status, reason: hold.reason }
     const workItemId = run?.workItemId ?? ''
     const snapshot = run?.isolation?.kind === 'snapshot'
+    // What the worktree holds that is on no branch. Only a `ready` worktree
+    // has had a stage work in it; one that never got that far holds whatever
+    // its setup script left, and is removed as it always was.
+    let dirty = false
+    if (!snapshot && workspace.status === 'ready') {
+      try {
+        dirty = await workspaces.isDirty(workspace.path)
+      } catch (error) {
+        // A worktree that is no longer there has nothing to lose, and the
+        // removal below is what marks it removed. One that is there and
+        // cannot be read might hold anything: it stays until git can say.
+        if (existsSync(workspace.path)) {
+          return { status: 'status_unreadable', reason: String(error?.message ?? error).slice(0, 500) }
+        }
+      }
+    }
     let rescued = null
-    if (!force && !snapshot && run?.status === 'canceled' && workspace.status === 'ready') {
+    if (dirty && !force && run !== null) {
       rescued = await rescueWorkspace(run, workspace, actor)
       if (rescued.status === 'failed') return { status: 'commit_failed', reason: rescued.detail }
     }
@@ -2075,8 +2102,10 @@ export function createRunService({
           path: workspace.path,
           branch: workspace.branch,
           script: result.script,
-          // An accepted change set that was never committed went away with it.
-          gaveUp: hold !== null,
+          // Uncommitted changes that were not put on the branch went away with
+          // the worktree: an accepted change set nobody committed, or what a
+          // person gave up by forcing the removal.
+          gaveUp: (hold !== null && force) || (dirty && rescued?.status !== 'rescued'),
           // What a canceled run had changed, now on its branch; null when
           // there was nothing to keep.
           rescued: rescued?.sha ?? null,

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { copyFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase } from '../src/persistence/db.js'
 import {
@@ -345,4 +345,27 @@ test('the lease can be turned off by a caller that owns its store alone', () => 
     db.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a process whose store file was replaced does not become its owner', () => {
+  withStore(({ db, dbPath }) => {
+    const clock = { now: Date.parse('2026-01-01T00:00:00.000Z') }
+    const holder = leaseOn(db, clock, { pid: 1000, dbPath })
+    const other = leaseOn(db, clock, { pid: 2000, dbPath })
+    assert.equal(holder.acquire(), true)
+    assert.equal(other.acquire(), false)
+
+    // The holder goes away, and the file at the path is replaced by another
+    // one: a restore that found no lease to hold it back. The standby's
+    // connection is still on the file that was moved aside.
+    holder.release()
+    const copy = `${dbPath}.copy`
+    copyFileSync(dbPath, copy)
+    renameSync(copy, dbPath)
+
+    assert.equal(other.acquire(), false, 'taking the lease would make this process the owner of the old file')
+    assert.equal(other.state, 'standby')
+    assert.match(other.info().reason, /store file was replaced/)
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM process_lease').get().n, 0, 'nothing was written to it')
+  })
 })

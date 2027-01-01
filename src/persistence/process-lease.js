@@ -28,6 +28,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { hostname as hostName } from 'node:os'
 import { resolve } from 'node:path'
 import { transaction } from './db.js'
@@ -44,6 +45,20 @@ function registry() {
   const global = globalThis
   if (!global[REGISTRY]) global[REGISTRY] = new Map()
   return global[REGISTRY]
+}
+
+/**
+ * Which file is at `path`, as a value two looks can be compared by. Null
+ * when nothing is there, or when the filesystem does not number its files: a
+ * store that cannot be told from another one is not guarded.
+ */
+function fileIdentity(path) {
+  try {
+    const info = statSync(path)
+    return Number.isFinite(info.ino) && info.ino > 0 ? `${info.dev}:${info.ino}` : null
+  } catch {
+    return null
+  }
 }
 
 /** Does this process id exist? A signal of 0 asks without sending anything. */
@@ -94,6 +109,10 @@ export function createProcessLease(db, options = {}) {
 
   const iso = (ms) => new Date(ms).toISOString()
   const key = dbPath === null ? null : resolve(dbPath)
+  // The file this connection was opened on. A lease is taken through that
+  // connection, so it may only be taken while that file is still the store
+  // (see `acquire`).
+  const opened = key === null ? null : fileIdentity(key)
 
   const q = {
     read: db.prepare('SELECT * FROM process_lease WHERE id = 1'),
@@ -166,6 +185,16 @@ export function createProcessLease(db, options = {}) {
    * "not held", and the next heartbeat asks again.
    */
   function acquire() {
+    // A restore that replaced the store while this process had it open (its
+    // lease was not held at that moment, so nothing held the restore back)
+    // left this connection on the old file. Taking the lease now would make
+    // this process the owner of a store that is no longer the one at its
+    // path: recovery, dispatch and every write would go to a file nobody
+    // reads. The instance stays read-only until the host is restarted.
+    if (opened !== null && fileIdentity(key) !== opened) {
+      lose('the store file was replaced while this process had it open')
+      return false
+    }
     let outcome
     try {
       outcome = transaction(db, () => {

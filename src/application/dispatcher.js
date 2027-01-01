@@ -77,6 +77,12 @@ export function createDispatcher({
   // One lane per repository: git work on one repository runs one message at a
   // time, work on different repositories runs side by side.
   const lanes = new Map()
+  // Lanes queued or running. `idle()` waits on this count and not on the map:
+  // a settled promise left in the map by a path that did not clean up would
+  // have a `while (lanes.size > 0)` loop spin on it for ever, and a loop that
+  // never yields to the event loop starves the very timer meant to end it.
+  let activeLanes = 0
+  const quiet = []
 
   // The claim decides what is due and the retry stamps when the next attempt
   // is; both read the injected clock, the claim once per drain and the retry
@@ -292,11 +298,19 @@ export function createDispatcher({
             if (summary[outcome] !== undefined) summary[outcome] += 1
           }
         })
-        lanes.set(key, lane.catch(() => {}))
+        // The map holds the settled form, so a lane that failed does not reject
+        // the one queued behind it. What is taken out again has to be that same
+        // promise: a second `.catch()` is a second promise, and comparing with
+        // it would never match — the lane would stay in the map for good.
+        const settled = lane.then(() => {}, () => {})
+        lanes.set(key, settled)
+        activeLanes += 1
         try {
           await lane
         } finally {
-          if (lanes.get(key) === lane.catch(() => {})) lanes.delete(key)
+          if (lanes.get(key) === settled) lanes.delete(key)
+          activeLanes -= 1
+          if (activeLanes === 0) quiet.splice(0).forEach((resolve) => resolve())
         }
       }))
       return summary
@@ -309,16 +323,19 @@ export function createDispatcher({
      */
     idle({ timeoutMs = 10_000 } = {}) {
       const settled = (async () => {
-        while (lanes.size > 0) await Promise.all([...lanes.values()])
+        while (activeLanes > 0) await new Promise((resolve) => { quiet.push(resolve) })
       })()
       if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return settled
-      return Promise.race([
-        settled,
-        new Promise((resolve) => {
-          const timer = setTimeout(resolve, timeoutMs)
-          timer.unref?.()
-        }),
-      ])
+      return new Promise((resolve) => {
+        const deadline = setTimeout(resolve, timeoutMs)
+        deadline.unref?.()
+        // The timer is cleared when the lanes finish first: nothing is left
+        // pending, and the wait ends for the same reason it was started.
+        settled.then(() => {
+          clearTimeout(deadline)
+          resolve()
+        })
+      })
     },
 
     /**

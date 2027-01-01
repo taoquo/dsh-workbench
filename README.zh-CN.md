@@ -49,7 +49,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
 | 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 808 个测试，`node --test`，不需要安装任何依赖 |
+| 测试 | 859 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -289,12 +289,14 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 才执行；不能合并时（工作区有未提交的改动、处于分离头指针、有没做完的 git 操作、有冲突）什么都
 不会合并，这一行会说明原因，命令留给你自己执行。只有已接受的改动集才会出现这个按钮。
 工作台不推送任何东西。关闭任务（归档或取消）会删除它的 worktree，保留它的分支。
-取消一次运行会先把 worktree 里还没提交的内容提交到运行分支
-（`workbench: <title> (run <run-id>, canceled before review)`），未提交的工作不会随 worktree 一起
-丢掉；提交一直失败时 worktree 会留在原处，界面会说明。
+删除任何 worktree 之前，它里面还没提交的内容都会先提交到那次运行的分支
+（取消的运行是 `workbench: <title> (run <run-id>, canceled before review)`，其他运行是
+`… removed before review`），未提交的工作不会随 worktree 一起丢掉；提交一直失败时 worktree 会留在
+原处，界面会说明；状态读不出来的 worktree 不会被删除。`POST /commands/cleanup-workspace` 带
+`force: true` 是人放弃那份工作。
 
 启动清扫会把 worktree 目录和数据库对账。上一个进程没做完的准备会重新排队，已关闭任务的 worktree
-会排队删除，登记在册且没有改动的 worktree 会被删除。有未提交改动且没有任何运行认领的 worktree、
+会排队删除，登记在册、git 读得出状态且没有改动的 worktree 会被删除。有未提交改动且没有任何运行认领的 worktree、
 没有任何运行认领的工作树，以及 worktrees 目录下两者都不是的目录，都会被保留并报告为游离项：
 清扫从不删除它无法证明可以丢弃的工作。
 
@@ -318,7 +320,8 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 `awaiting_review` 时都会被自动审核；`assisted` 或 `manual` 的任务由人点「按建议判定」来应用推荐，
 `bounded_auto` 的任务自己应用。在 bundle 配置里设 `autoReviewOnFinish: false` 可以要求显式审核：
 运行落到 `awaiting_review` 时不会启动审核者，只有当人用 `POST /commands/auto-review` 明确请求时才
-会有推荐。`inconclusive` 的判定永远不会被应用——「我判断不了」是去看的理由，不是一个判定。不做
+会有推荐。`inconclusive` 的判定永远不会被应用——「我判断不了」是去看的理由，不是一个判定。推荐属于它读过
+报告的那次运行：之后有新的运行交付过时，它会被拒绝，而不是套用到没人审核过的工作上。不做
 配置时审核者和执行者用的是同一个模型家族，所以它只是第二遍阅读，不是独立的依据；设置
 `reviewModel` 会把它路由到另一个 provider/model，报告里记 `independent: true`。无论如何，来自
 网络的报告仍然是不受信任的输入。
@@ -568,7 +571,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `workbench_record_verification` | 为某个阶段记录一次验证运行 |
 | `workbench_file_info` | 一个路径或最多 50 个路径的元信息（类型、字节数、修改时间；从不返回内容） |
 | `workbench_web_search` | 搜索公开网络；最多 10 个来源 |
-| `workbench_web_fetch` | 抓取一个公开的 `http(s)` 地址；上限 8,000 字符 |
+| `workbench_web_fetch` | 抓取一个公开的 `http(s)` 地址（只限 80 / 443 端口）；上限 8,000 字符；由插件自己抓取，连接固定在检查过的地址上 |
 
 技能描述的是工作台期望的工作方式（把请求塑形成任务、让「完成」可观察、绝不自我批准）。它们通过
 `ctx.skills` 注册，这意味着它们会出现在宿主的技能列表里，模型和用户都能看到。
@@ -592,6 +595,9 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 - **隔离是 worktree，不是沙箱。** 读工具能打开用户能读的任何路径；一个无视自己工作目录的阶段
   不会被这个插件约束住。见[已知限制](#已知限制)。
 - **网络内容是不受信任的数据。** 提示词告诉模型不要执行其中的指令，输出仍然值得人读一遍。
+- **`workbench_web_fetch` 自己抓取页面。** 它不经过宿主的抓取器（后者在连接时会再解析一次域名）：
+  域名只解析一次，它给出的每个地址都被检查，连接只连到这些地址，所以一个页面无法把第二次解析
+  指向回环地址。80 和 443 以外的端口，以及解析不出来的域名，都会被拒绝。
 - **不推送，合并由人决定。** 接受 diff 是提交到运行分支。合并那个分支只在你要求时发生——
   「合并到当前分支」，或你自己执行的 `git merge`——并且只并入主工作区当前所在的分支。
 
@@ -600,7 +606,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 808 个测试，node --test；没有任何东西需要安装
+npm test               # 859 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 npm run lint           # 语法、空白、词典一致性、client.js 是否过期
@@ -651,18 +657,21 @@ docs/                 设计、验证和运维文档
   工具、可以读哪些根，它没能验证的内容会标「待确认」。brief 里提到、却在读根之外的路径会让
   运行停下来等挂载，但读工具仍然能打开用户能读的任何路径：这不是操作系统沙箱。隔离是一个指向
   阶段的 git worktree 加上宿主会话的沙箱模式，无视两者的阶段不会被这个插件约束住。
-  搜索最多返回 10 个来源，抓取上限 8,000 字符。网络内容是不受信任的数据：提示词告诉模型不要
+  搜索最多返回 10 个来源，抓取上限 8,000 字符。页面由工作台自己抓取，直接连到检查过的地址：
+  它不经过宿主的抓取器，也不走代理。网络内容是不受信任的数据：提示词告诉模型不要
   执行其中的指令，但输出仍然值得人读一遍。
 - 可写执行从不推送。接受 diff 是提交到运行分支；合并那个分支是人另行做出的决定（「合并到当前分支」，
   或人自己执行的 `git merge`）。合并在主工作区的仓库里、只用工作台受限的 git 环境执行，并且只在
   工作区干净时才执行。
-  取消运行会先把 worktree 里还没提交的内容提交到运行分支，再删除 worktree。有未提交改动且没有
-  任何运行认领的 worktree，或者没有任何运行认领的工作树，会被清扫保留并报告为游离项，等人来删。
+  删除 worktree 之前，无论运行处于什么状态，都会先把里面还没提交的内容提交到运行分支。有未提交改动
+  且没有任何运行认领的 worktree、没有任何运行认领的工作树，以及状态读不出来的 worktree，会被清扫
+  保留并报告为游离项，等人来删。
 - 面板里「退回」默认勾选「退回后立即重跑」，所以退回交付物会在同一次决定里排队下一次运行。
   HTTP 命令（`POST /commands/request-changes`）只有传了 `rerun: true` 才会重跑；不传时任务回到
   `in_progress`，下一次运行要人在「进展」里启动。
 - 恢复备份永远是暂存的，不会立刻生效（见「恢复」）：「设置 → 备份」里每份备份都有「恢复此备份」，
-  库打不开时整页会变成恢复面板，列出同样的备份并提供恢复。两处都会先确认，并且要重启宿主才生效。
+  库打不开时整页会变成恢复面板，列出同样的备份并提供恢复。两处都会先确认，并且要重启宿主才生效。只要这个进程还开着这个库（重新加载不等于重启），
+  或者另一个进程持有它的租约，已安排的恢复就会继续等待。
   两处都会显示已安排的恢复（备份名和时间）并提供「取消恢复」；取消先确认，立即移除标记且无需重启；
   再次暂存其他备份时会提示会替换当前已安排的恢复。已送达和已跳过的 outbox 行会在超过 30 天后由调度器
   每小时一次的 tick 清理；`POST /commands/prune-outbox`（只有人能操作）可以按需执行同样的清理，可选传

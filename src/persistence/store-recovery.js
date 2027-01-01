@@ -30,6 +30,7 @@ import { nowIso } from '../domain/ids.js'
 import { conflict, validation } from '../domain/errors.js'
 import { SCHEMA_VERSION } from './migrations.js'
 import { integrityOf } from './integrity.js'
+import { hasOpenStore } from './open-stores.js'
 import { leaseVerdict } from './process-lease.js'
 
 /**
@@ -361,13 +362,19 @@ export function cancelStagedRestore({ dbPath } = {}) {
  * still open and writing — a newer instance in the same process takes such a
  * row at once, and would call it free.
  *
- * A store that cannot answer is not a lease: nothing is read, nothing is
- * held, and the restore goes ahead as it did before.
+ * A row is not the only way a store is held. A process that released its
+ * lease on unload keeps its connection open on purpose (the host's surviving
+ * handler still answers through it), and a store that cannot answer has no
+ * row to ask about at all; in both cases the connection is still open and
+ * still writing, so the open connections of this process are asked next. A
+ * store that cannot answer and that nobody in this process has open is not
+ * held: the restore goes ahead as it did before.
  */
 function restoreBlockedBy(dbPath) {
   if (!existsSync(dbPath)) return null
   let row = null
   let db
+  let readable = true
   try {
     db = new DatabaseSync(dbPath, { readOnly: true })
     db.exec('PRAGMA busy_timeout = 5000')
@@ -375,14 +382,17 @@ function restoreBlockedBy(dbPath) {
   } catch {
     // A store that is not a database, or one from before there was a lease,
     // has no holder to ask about.
-    return null
+    readable = false
   } finally {
     try { db?.close() } catch { /* nothing to close */ }
   }
-  const verdict = leaseVerdict(row)
-  if (verdict === 'same_process') return 'this process still has the store open'
-  if (verdict === 'held') return 'another process holds the lease'
-  if (verdict === 'sleeping') return 'the holder has not renewed its lease yet'
+  if (readable) {
+    const verdict = leaseVerdict(row)
+    if (verdict === 'same_process') return 'this process still has the store open'
+    if (verdict === 'held') return 'another process holds the lease'
+    if (verdict === 'sleeping') return 'the holder has not renewed its lease yet'
+  }
+  if (hasOpenStore(dbPath)) return 'this process still has the store open'
   return null
 }
 

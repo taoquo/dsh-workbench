@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { migrate, SCHEMA_VERSION } from './migrations.js'
 import { integrityOf } from './integrity.js'
+import { trackOpenStore } from './open-stores.js'
 import { applyPendingRestore } from './store-recovery.js'
 
 /** What the integrity check said when each connection was opened. */
@@ -36,6 +37,10 @@ export function openDatabase(dbPath, options = {}) {
   mkdirSync(dirname(dbPath), { recursive: true })
   const restore = applyPendingRestore(dbPath, options)
   const db = new DatabaseSync(dbPath)
+  // Recorded before anything can go wrong below: a connection that is open
+  // holds the file, whatever state the store turns out to be in, and a later
+  // restore in this process must not move the file under it.
+  trackOpenStore(dbPath, db)
   const checkedAt = new Date().toISOString()
   try {
     db.exec('PRAGMA busy_timeout = 5000')

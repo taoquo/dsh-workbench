@@ -347,3 +347,91 @@ test('a review that finishes after the task closed is kept as evidence, not appl
     )
   }, { service: { registry: registryOf(runtime, createLocalRuntime({ stepMs: 0 })), autoReviewOnFinish: false } })
 })
+
+test('a recommendation for an earlier run cannot accept what a newer run delivered', async () => {
+  await withWorkbench(async ({ service, drain }) => {
+    const item = runToReview(service, drain)
+    const firstRunId = service.listRunsForItem(item.id)[0].id
+    const result = await service.autoReview({ id: item.id })
+    assert.equal(result.applied, false)
+
+    // The person sends the delivery back, and a second run delivers.
+    service.requestChanges({
+      id: item.id, expectedRevision: result.item.revision, note: 'not yet', rerun: true,
+    }, 'human:tester')
+    drain()
+    const after = service.getWorkItem(item.id).workItem
+    assert.equal(after.status, 'awaiting_review')
+    assert.equal(service.listRunsForItem(item.id).length, 2)
+    const primary = service.getWorkItem(item.id).artifacts.find((artifact) => artifact.role === 'primary')
+    const secondRunId = primary.workflowRunId
+    assert.notEqual(secondRunId, firstRunId, 'the delivery under review is the second run\'s')
+
+    // The recommendation on record is still the first run's, and nobody
+    // reviewed what the second run delivered.
+    assert.throws(
+      () => service.applyAutoReview({ id: item.id, expectedRevision: after.revision }, 'human:tester'),
+      (error) => {
+        assert.equal(error.code, 'CONFLICT')
+        assert.equal(error.details.reason, 'stale_auto_review')
+        assert.equal(error.details.reviewedRunId, firstRunId)
+        assert.equal(error.details.currentRunId, secondRunId)
+        return true
+      },
+    )
+    const refused = service.getWorkItem(item.id)
+    assert.equal(refused.workItem.status, 'awaiting_review')
+    assert.equal(refused.workItem.acceptanceCriteria[0].status, 'pending')
+    assert.equal(refused.artifacts.find((artifact) => artifact.id === primary.id).reviewStatus, 'pending')
+    assert.equal(
+      service.listEvents(item.id, 100).some((entry) => entry.type === 'work_item.criteria_auto_verified'),
+      false,
+    )
+
+    // A review of the run that delivered is what can be applied.
+    const fresh = await service.autoReview({ id: item.id })
+    const applied = service.applyAutoReview({ id: item.id, expectedRevision: fresh.item.revision }, 'human:tester')
+    assert.equal(applied.status, 'completed')
+  }, { service: { registry: registryOf(reviewerRuntime((criteria) => [
+    { criterionId: criteria[0].id, status: 'passed', reason: '正文给出了结论' },
+  ]), createLocalRuntime({ stepMs: 0 })), autoReviewOnFinish: false } })
+})
+
+test('a review that finishes after a newer run delivered is kept as evidence, not applied', async () => {
+  let service = null
+  let drain = null
+  const base = reviewerRuntime((criteria) => [
+    { criterionId: criteria[0].id, status: 'passed', reason: '正文给出了结论' },
+  ])
+  const runtime = {
+    ...base,
+    async reviewReport(args) {
+      // The person sends the delivery back and a second run delivers while the
+      // reviewer is still reading the first one.
+      const id = args.workItem.id
+      const current = service.getWorkItem(id).workItem
+      service.requestChanges({ id, expectedRevision: current.revision, note: 'not yet', rerun: true }, 'human:tester')
+      drain()
+      return base.reviewReport(args)
+    },
+  }
+  await withWorkbench(async (wb) => {
+    service = wb.service
+    drain = wb.drain
+    const item = runToReview(service, drain)
+    const result = await service.autoReview({ id: item.id, apply: true }, 'human:tester')
+    assert.equal(result.applied, false)
+    assert.equal(result.notApplied.reason, 'stale_auto_review')
+    assert.notEqual(result.notApplied.reviewedRunId, result.notApplied.currentRunId)
+
+    const detail = service.getWorkItem(item.id)
+    assert.equal(detail.workItem.status, 'awaiting_review')
+    assert.equal(detail.workItem.acceptanceCriteria[0].status, 'pending')
+    const primary = detail.artifacts.find((artifact) => artifact.role === 'primary')
+    assert.equal(primary.workflowRunId, result.notApplied.currentRunId)
+    assert.equal(primary.reviewStatus, 'pending', 'the newer delivery was not accepted by the older review')
+    const reviewed = service.listEvents(item.id, 100).find((entry) => entry.type === 'work_item.auto_reviewed')
+    assert.equal(reviewed.payload.applied, false, 'the recommendation is kept as evidence')
+    assert.equal(reviewed.payload.runId, result.notApplied.reviewedRunId)
+  }, { service: { registry: registryOf(runtime, createLocalRuntime({ stepMs: 0 })), autoReviewOnFinish: false } })
+})

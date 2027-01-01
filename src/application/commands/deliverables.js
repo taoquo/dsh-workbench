@@ -117,9 +117,34 @@ export function createDeliverableCommands(ctx) {
     }
   }
 
-  function applyVerdicts(item, verdicts, { appliedBy, reason }) {
+  /**
+   * A recommendation belongs to the run whose report it read. It may settle
+   * the criteria and accept the delivery only while that run's work is still
+   * what the task is waiting on: a rerun that has since delivered is not that
+   * run, and accepting what it delivered on the strength of a review nobody
+   * made of it would close the task around an unread answer.
+   *
+   * Null when the recommendation is current; otherwise the two runs involved.
+   */
+  function staleReview(item, runId) {
+    const primary = primaryArtifact(item.id)
+    return primary !== null && primary.workflowRunId !== runId
+      ? { reviewedRunId: runId, currentRunId: primary.workflowRunId }
+      : null
+  }
+
+  function applyVerdicts(item, verdicts, { appliedBy, reason, runId = null }) {
     requireHuman(appliedBy, 'applying a review verdict')
     assertInReview(item)
+    if (runId !== null) {
+      const stale = staleReview(item, runId)
+      if (stale !== null) {
+        conflict('the auto review is for an earlier run; the deliverable under review comes from another one', {
+          reason: 'stale_auto_review',
+          ...stale,
+        })
+      }
+    }
     const byId = new Map((verdicts ?? []).map((verdict) => [verdict.criterionId, verdict]))
     if (byId.size === 0) return item
     const criteria = (item.acceptanceCriteria ?? []).map((criterion) => {
@@ -274,8 +299,11 @@ export function createDeliverableCommands(ctx) {
       }
       // The task can leave review while the reviewer is still reading. The
       // recommendation is evidence whatever happened meanwhile, so it is kept
-      // — but it settles criteria only while the task is in review.
+      // — but it settles criteria only while the task is in review, and only
+      // while the run it read is still the one whose work is under review.
       const settles = current.status === 'awaiting_review'
+      const stale = settles ? staleReview(current, run.id) : null
+      const applied = apply && settles && stale === null
       repo.appendEvent({
         aggregateType: 'work_item',
         aggregateId: id,
@@ -286,25 +314,27 @@ export function createDeliverableCommands(ctx) {
           summary: review.summary ?? null,
           verdicts: review.verdicts ?? [],
           model: review.model ?? null,
-          applied: apply && settles,
+          applied,
         },
         actor: 'system:auto-review',
       })
       // Only a decision settles a criterion. "I could not tell" is a reason
       // for the human to look, not a verdict to copy over.
       const decisive = (review.verdicts ?? []).filter((verdict) => verdict.status === 'passed' || verdict.status === 'failed')
-      const saved = apply && settles
-        ? applyVerdicts(current, decisive, { appliedBy, reason: 'auto review' })
+      const saved = applied
+        ? applyVerdicts(current, decisive, { appliedBy, reason: 'auto review', runId: run.id })
         : current
       return {
         verdicts: review.verdicts ?? [],
         summary: review.summary ?? null,
-        applied: apply && settles,
+        applied,
         completed: saved.status === 'completed',
         item: saved,
         ...(apply && !settles
           ? { notApplied: { reason: 'task_not_in_review', status: current.status } }
-          : {}),
+          : apply && stale !== null
+            ? { notApplied: { reason: 'stale_auto_review', ...stale } }
+            : {}),
       }
     })
   }
@@ -328,10 +358,12 @@ export function createDeliverableCommands(ctx) {
     }, (input = {}, actor, { item }) => {
       const event = repo.listEventsFor(item.id, 100).find((entry) => entry.type === 'work_item.auto_reviewed')
       if (event === undefined) conflict('run an auto review first')
+      const runId = typeof event.payload?.runId === 'string' && event.payload.runId !== '' ? event.payload.runId : null
+      if (runId === null) conflict('the stored auto review names no run; run an auto review again')
       const verdicts = (Array.isArray(event.payload?.verdicts) ? event.payload.verdicts : [])
         .filter((verdict) => verdict.status === 'passed' || verdict.status === 'failed')
       if (verdicts.length === 0) conflict('the last auto review reached no decision to apply')
-      return applyVerdicts(item, verdicts, { appliedBy: actor, reason: 'auto review applied' })
+      return applyVerdicts(item, verdicts, { appliedBy: actor, reason: 'auto review applied', runId })
     }),
 
     /**
