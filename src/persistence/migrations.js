@@ -715,6 +715,19 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 20,
+    name: 'hot lookups',
+    // Four lookups that ran on every stage start, artifact write and review
+    // scanned their whole table: the grants of an assignment, the newest
+    // version of an artifact URI, a task's review comments and its approvals.
+    sql: `
+      CREATE INDEX idx_grant_assignment ON execution_grant (assignment_id, created_at DESC);
+      CREATE INDEX idx_artifact_uri ON artifact (uri);
+      CREATE INDEX idx_review_comment_item ON review_comment (work_item_id, status);
+      CREATE INDEX idx_approval_item ON approval_request (work_item_id, created_at DESC);
+    `,
+  },
 ]
 
 /**

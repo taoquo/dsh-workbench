@@ -4,7 +4,7 @@
 > day and are kept as history; the current version, schema and test count are
 > in [RELEASE.md](RELEASE.md).
 >
-> **2026-12-06 update (refactor):** this checkout is at schema **v12**, and the
+> **2026-12-06 update (refactor):** that checkout was at schema **v12**, and the
 > suite ran **540/540** after the refactor recorded in
 > [`REFACTOR_IMPLEMENTATION_PLAN.md`](REFACTOR_IMPLEMENTATION_PLAN.md); the
 > per-file counts in §1 are the ones that run produced. The real-host
@@ -31,15 +31,15 @@
 > tasks, and stage agents that mount the profile preset and receive the
 > read-only file tools; R230 added `workbench_file_info`. Live evidence is in
 > §1.1 and §10.3. The
-> round-by-round record is in
-> [`ux-audit/REDESIGN_ROUND_LOG.md`](ux-audit/REDESIGN_ROUND_LOG.md); the full
-> re-run matrix (gates, store audit, all live surfaces, scope probe) is in
-> [`ux-audit/R231_ACCEPTANCE.md`](ux-audit/R231_ACCEPTANCE.md).
+> round-by-round record is in `ux-audit/REDESIGN_ROUND_LOG.md` and the full
+> re-run matrix (gates, store audit, all live surfaces, scope probe) in
+> `ux-audit/R231_ACCEPTANCE.md`; both are kept locally and are not part of the
+> repository.
 
 > **2026-11-19 update:** the suite ran **82/82** that day (added dependency graph,
 > duplicate-edge, deliverable review and board-order coverage). The UX
 > acceptance evidence for the redesign lives in
-> [`~/.dsh/workbench/evidence/ux/INDEX.md`](~/.dsh/workbench/evidence/ux/INDEX.md): numbered flows, a
+> `~/.dsh/workbench/evidence/ux/INDEX.md` on the machine it was made on: numbered flows, a
 > 390/768/1024/1440/1920 viewport matrix, dark theme, and the DOM assertions
 > made before each screenshot. The record below is the older 2026-11-17
 > baseline and is kept for history.

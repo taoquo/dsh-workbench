@@ -320,13 +320,15 @@ test('a new task starts at the workspace default autonomy unless it says otherwi
     const explicit = readyItem(service, { title: 'Chooses its own', autonomy: 'manual' })
     assert.equal(explicit.autonomy, 'manual', 'an explicit choice wins over the default')
 
-    // The default is still a ceiling's subject: it cannot raise it.
+    // The default is still a ceiling's subject: it cannot raise it, and
+    // neither can a task that asks for more.
     service.updateWorkspacePolicy({ policy: { maxAutonomy: 'manual' } }, 'human:local')
-    const capped = readyItem(service, { title: 'Capped at run time' })
-    assert.equal(capped.autonomy, 'bounded_auto')
+    const capped = readyItem(service, { title: 'Capped by the ceiling' })
+    assert.equal(capped.autonomy, 'manual')
+    assert.equal(readyItem(service, { title: 'Asks for more', autonomy: 'bounded_auto' }).autonomy, 'manual')
     assert.equal(service.settings().workspace.policy.maxAutonomy, 'manual')
 
-    service.updateWorkspacePolicy({ policy: { defaultAutonomy: null } }, 'human:local')
+    service.updateWorkspacePolicy({ policy: { defaultAutonomy: null, maxAutonomy: null } }, 'human:local')
     assert.equal(readyItem(service, { title: 'Back to assisted' }).autonomy, 'assisted')
 
     assert.throws(
@@ -526,5 +528,39 @@ test('accepting a deliverable twice is idempotent once the task has completed', 
     assert.equal(detail.workItem.status, 'completed')
     assert.equal(detail.events.filter((event) => event.type === 'artifact.reviewed').length, 1)
     assert.equal(detail.artifacts.find((artifact) => artifact.id === primary.id).reviewStatus, 'accepted')
+  })
+})
+
+test('the autonomy ceiling caps a task when it is created and when it is changed', () => {
+  withWorkbench(({ service }) => {
+    // No ceiling yet: a task may ask for the most there is.
+    const free = readyItem(service, { title: 'Before the ceiling', autonomy: 'bounded_auto' })
+    assert.equal(free.autonomy, 'bounded_auto')
+
+    service.updateWorkspacePolicy({ policy: { maxAutonomy: 'assisted' } }, 'human:local')
+    assert.equal(readyItem(service, { title: 'Under the ceiling', autonomy: 'bounded_auto' }).autonomy, 'assisted')
+    assert.equal(readyItem(service, { title: 'Below it' }).autonomy, 'assisted')
+
+    // A task written under the old policy is capped when it is next written,
+    // and an update cannot lift it above the ceiling.
+    const capped = service.updateWorkItem({
+      id: free.id, expectedRevision: free.revision, patch: { title: 'Renamed under the ceiling' },
+    }, 'human:local')
+    assert.equal(capped.autonomy, 'assisted')
+    const asked = service.updateWorkItem({
+      id: free.id, expectedRevision: capped.revision, patch: { autonomy: 'bounded_auto' },
+    }, 'human:local')
+    assert.equal(asked.autonomy, 'assisted', 'an update cannot lift a task above the ceiling')
+
+    // A project may only narrow the workspace's ceiling further.
+    const project = service.createProject({ title: 'Locked down' }, 'human:local')
+    service.updateProjectPolicy({ id: project.id, policy: { maxAutonomy: 'manual' } }, 'human:local')
+    assert.equal(readyItem(service, { title: 'In the project', projectId: project.id }).autonomy, 'manual')
+    // Moving a task into that project caps it there.
+    const moved = service.updateWorkItem({
+      id: free.id, expectedRevision: asked.revision, patch: { projectId: project.id },
+    }, 'human:local')
+    assert.equal(moved.autonomy, 'manual')
+    assert.equal(moved.projectId, project.id)
   })
 })

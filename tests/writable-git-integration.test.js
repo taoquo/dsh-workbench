@@ -88,7 +88,9 @@ function writingHost({ holdFirstTurn = false } = {}) {
                 message: { role: 'tool', name: 'bash', callId: `call_${turn}`, content: [{ type: 'text', text: '' }] },
               })
             }
-            lastReply = `第 ${turn} 阶段完成`
+            // A gate stage's answer has to end with a verdict line, or the run stops there.
+            const isGate = JSON.stringify(message).includes('本阶段是把关阶段')
+            lastReply = `第 ${turn} 阶段完成${isGate ? '\n判定：通过' : ''}`
             append('assistant/message', { turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: lastReply }] } })
             append('turn/end', { turn, reason: 'end_turn' })
           },
@@ -713,7 +715,13 @@ test('a read-only run reads a snapshot of the repository as it was when the run 
             type: 'assignment.completed',
             assignmentId: assignment.id,
             payload: {
-              report: { stageId: stage.id, summary: `${stage.id} done`, content: `${stage.id} 的答复`, runtime: 'reading' },
+              report: {
+                stageId: stage.id,
+                summary: `${stage.id} done`,
+                // A gate stage has to end its answer with a verdict, or the run stops there.
+                content: `${stage.id} 的答复${stage.gate === true ? '\n判定：通过' : ''}`,
+                runtime: 'reading',
+              },
             },
           })
         })

@@ -266,7 +266,9 @@ test('the page: a command that times out hands the buttons back and says so', as
     tree = await app.settle()
     assert.equal(findByTestId(tree, 'focus-delegate').props.disabled, true, 'the command is in flight')
 
-    await run(30000)
+    // Creating a task may wait a minute for criteria to be drafted, so the
+    // client gives it longer than an ordinary command.
+    await run(90000)
     assert.equal(state(), 'fulfilled', 'the command was abandoned on its deadline')
     advance(0)
     tree = await app.settle()
@@ -297,5 +299,34 @@ test('the page: a timed-out backup clears the busy flag the settings page set', 
     assert.ok(textOf(findByTestId(tree, 'backup-result')).length > 0, 'and the failure is reported')
   } finally {
     app.page.unmount()
+  }
+})
+
+test('call: a command that waits on a model turn is given the budget the server gives it', async () => {
+  resetTime()
+  const { call } = loadInternals(['call'])
+  globalThis.fetch = () => new Promise(() => {})
+  // Drafting criteria or a brief may take a minute, an automatic review as
+  // long as a stage (15 minutes). A client that gave up first reported a
+  // failure the server then completed minutes later.
+  for (const [path, ms] of [
+    ['/commands/create-work-item', 90000],
+    ['/commands/draft-brief', 90000],
+    ['/commands/auto-review', 960000],
+  ]) {
+    const pending = call(path, {})
+    const state = watch(pending)
+    advance(ms - 1)
+    await drain()
+    assert.equal(state(), 'pending', `${path} outlives the default timeout`)
+    advance(1)
+    await drain()
+    assert.equal(state(), 'rejected', `${path} is abandoned on its own deadline`)
+    await assert.rejects(pending, (error) => {
+      assert.equal(error.code, 'TIMEOUT')
+      assert.equal(error.message, `${path} timed out after ${ms} ms`)
+      return true
+    })
+    assert.equal(timers.size, 0)
   }
 })

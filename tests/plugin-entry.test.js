@@ -215,6 +215,8 @@ test('a store that cannot be opened still gets an API that says so and can list 
     assert.equal(health.status, 200)
     assert.equal(health.body.value.ok, true)
     assert.equal(health.body.value.store.ok, false)
+    assert.equal(health.body.value.store.result, 'unavailable', 'what is wrong with the store is not said without a session')
+    assert.doesNotMatch(JSON.stringify(health.body.value), /not-a-directory/, 'nor where it is')
 
     const overview = await apiJson(api.base, '/queries/overview', { token: TOKEN })
     assert.equal(overview.status, 503)

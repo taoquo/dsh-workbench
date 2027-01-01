@@ -28,9 +28,11 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { hostname as hostName } from 'node:os'
 import { resolve } from 'node:path'
-import { transaction } from './db.js'
+import { conflict } from '../domain/errors.js'
+import { setWriteFence, transaction } from './db.js'
 
 /** How long a lease holds without a renewal. */
 export const LEASE_TTL_MS = 20_000
@@ -44,6 +46,20 @@ function registry() {
   const global = globalThis
   if (!global[REGISTRY]) global[REGISTRY] = new Map()
   return global[REGISTRY]
+}
+
+/**
+ * Which file is at `path`, as a value two looks can be compared by. Null
+ * when nothing is there, or when the filesystem does not number its files: a
+ * store that cannot be told from another one is not guarded.
+ */
+function fileIdentity(path) {
+  try {
+    const info = statSync(path)
+    return Number.isFinite(info.ino) && info.ino > 0 ? `${info.dev}:${info.ino}` : null
+  } catch {
+    return null
+  }
 }
 
 /** Does this process id exist? A signal of 0 asks without sending anything. */
@@ -94,6 +110,10 @@ export function createProcessLease(db, options = {}) {
 
   const iso = (ms) => new Date(ms).toISOString()
   const key = dbPath === null ? null : resolve(dbPath)
+  // The file this connection was opened on. A lease is taken through that
+  // connection, so it may only be taken while that file is still the store
+  // (see `acquire`).
+  const opened = key === null ? null : fileIdentity(key)
 
   const q = {
     read: db.prepare('SELECT * FROM process_lease WHERE id = 1'),
@@ -115,6 +135,8 @@ export function createProcessLease(db, options = {}) {
   let reason = null
   /** The row as it was at the last look; null when the store had none. */
   let holder = null
+  /** When the store first failed to answer a renewal since the last one that worked. */
+  let silentSince = null
   let timer = null
   let onHeld = null
   let onLost = null
@@ -160,12 +182,39 @@ export function createProcessLease(db, options = {}) {
     onLost?.(why)
   }
 
+  // Every write this process makes goes through `transaction()`, and every
+  // one of those asks the lease row first, inside its transaction. A process
+  // that no longer owns the store writes nothing, whatever it believed when
+  // the command it is in the middle of began — and a standby, which has never
+  // owned the store, is left to the checks that refuse its commands.
+  setWriteFence(db, () => {
+    if (state !== 'active') return
+    const row = q.read.get() ?? null
+    if (row !== null && row.owner === owner) return
+    lose('another process took the lease', row)
+    conflict('another workbench process took the store; nothing was written', {
+      reason: 'lease_lost',
+      owner,
+      holder: mapHolder(row),
+    })
+  })
+
   /**
    * Take the lease if it can be taken. True when this process owns it
    * afterwards. A store that cannot answer is not a lease: the answer is
    * "not held", and the next heartbeat asks again.
    */
   function acquire() {
+    // A restore that replaced the store while this process had it open (its
+    // lease was not held at that moment, so nothing held the restore back)
+    // left this connection on the old file. Taking the lease now would make
+    // this process the owner of a store that is no longer the one at its
+    // path: recovery, dispatch and every write would go to a file nobody
+    // reads. The instance stays read-only until the host is restarted.
+    if (opened !== null && fileIdentity(key) !== opened) {
+      lose('the store file was replaced while this process had it open')
+      return false
+    }
     let outcome
     try {
       outcome = transaction(db, () => {
@@ -213,12 +262,23 @@ export function createProcessLease(db, options = {}) {
     try {
       const now = clock()
       if (q.renew.run(iso(now), iso(now + ttlMs), owner).changes > 0) {
+        silentSince = null
         holder = { ...(holder ?? {}), renewedAt: iso(now), expiresAt: iso(now + ttlMs) }
         return true
       }
       lose('another process took the lease', q.read.get() ?? null)
       return false
     } catch {
+      // A store that could not answer is not a verdict, but it is not a
+      // renewal either. After one lease period of silence this process can no
+      // longer say it holds the lease: it stands down rather than keep
+      // writing beside whoever takes it.
+      const now = clock()
+      if (silentSince === null) silentSince = now
+      if (now - silentSince >= ttlMs) {
+        lose('the store could not be reached to renew the lease')
+        return false
+      }
       return state === 'active'
     }
   }

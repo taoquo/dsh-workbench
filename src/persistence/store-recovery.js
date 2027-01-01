@@ -30,6 +30,7 @@ import { nowIso } from '../domain/ids.js'
 import { conflict, validation } from '../domain/errors.js'
 import { SCHEMA_VERSION } from './migrations.js'
 import { integrityOf } from './integrity.js'
+import { hasOpenStore } from './open-stores.js'
 import { leaseVerdict } from './process-lease.js'
 
 /**
@@ -50,6 +51,47 @@ export const BACKUP_REASONS = Object.freeze(['manual', 'scheduled', 'before-rest
  * rotate; one somebody took on purpose stays until it is clearly old.
  */
 const KEPT = Object.freeze({ automatic: 10, manual: 30 })
+
+/**
+ * How many stores a restore has replaced are kept beside the current one.
+ * The newest one is the way back if the restore turns out to be wrong; older
+ * ones are whole databases nobody will go back to.
+ */
+const KEPT_REPLACED = 3
+
+/** The stores a restore moved aside and that are still beside the current one, oldest first. */
+function replacedStores(dbPath) {
+  let names
+  try {
+    names = readdirSync(dirname(dbPath))
+  } catch {
+    return []
+  }
+  const prefix = `${basename(dbPath)}.replaced-`
+  return names
+    .filter((name) => name.startsWith(prefix) && !name.endsWith('-wal') && !name.endsWith('-shm'))
+    .sort()
+}
+
+/**
+ * The files beside a missing store that say it was moved aside: a store a
+ * restore replaced, or the copy it was about to put in its place. A restore
+ * that was interrupted between the two renames, and whose marker was then
+ * removed, leaves the real store under one of these names and nothing where
+ * the workbench looks.
+ */
+export function storesMovedAside(dbPath) {
+  const names = replacedStores(dbPath)
+  const restoring = `${basename(dbPath)}.restoring`
+  let entries
+  try {
+    entries = readdirSync(dirname(dbPath))
+  } catch {
+    entries = []
+  }
+  return [...names, ...(entries.includes(restoring) ? [restoring] : [])]
+    .map((name) => join(dirname(dbPath), name))
+}
 
 /** Two backups taken in the same millisecond by the same process are still two files. */
 let backupSequence = 0
@@ -361,13 +403,19 @@ export function cancelStagedRestore({ dbPath } = {}) {
  * still open and writing — a newer instance in the same process takes such a
  * row at once, and would call it free.
  *
- * A store that cannot answer is not a lease: nothing is read, nothing is
- * held, and the restore goes ahead as it did before.
+ * A row is not the only way a store is held. A process that released its
+ * lease on unload keeps its connection open on purpose (the host's surviving
+ * handler still answers through it), and a store that cannot answer has no
+ * row to ask about at all; in both cases the connection is still open and
+ * still writing, so the open connections of this process are asked next. A
+ * store that cannot answer and that nobody in this process has open is not
+ * held: the restore goes ahead as it did before.
  */
 function restoreBlockedBy(dbPath) {
   if (!existsSync(dbPath)) return null
   let row = null
   let db
+  let readable = true
   try {
     db = new DatabaseSync(dbPath, { readOnly: true })
     db.exec('PRAGMA busy_timeout = 5000')
@@ -375,14 +423,17 @@ function restoreBlockedBy(dbPath) {
   } catch {
     // A store that is not a database, or one from before there was a lease,
     // has no holder to ask about.
-    return null
+    readable = false
   } finally {
     try { db?.close() } catch { /* nothing to close */ }
   }
-  const verdict = leaseVerdict(row)
-  if (verdict === 'same_process') return 'this process still has the store open'
-  if (verdict === 'held') return 'another process holds the lease'
-  if (verdict === 'sleeping') return 'the holder has not renewed its lease yet'
+  if (readable) {
+    const verdict = leaseVerdict(row)
+    if (verdict === 'same_process') return 'this process still has the store open'
+    if (verdict === 'held') return 'another process holds the lease'
+    if (verdict === 'sleeping') return 'the holder has not renewed its lease yet'
+  }
+  if (hasOpenStore(dbPath)) return 'this process still has the store open'
   return null
 }
 
@@ -456,6 +507,13 @@ export function applyPendingRestore(dbPath, { rootPath = null } = {}) {
       return { failed: error instanceof Error ? error.message : String(error), from: backup }
     }
     rmSync(applying, { force: true })
+    // The stores earlier restores replaced are kept beside this one, the
+    // newest few of them.
+    for (const name of replacedStores(dbPath).slice(0, -KEPT_REPLACED)) {
+      for (const suffix of ['', '-wal', '-shm']) {
+        rmSync(join(dirname(dbPath), name + suffix), { force: true })
+      }
+    }
     // The files are put back only for a caller that says where the store's
     // home is; without it the database is restored on its own.
     let files = null

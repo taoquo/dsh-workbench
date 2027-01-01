@@ -1000,7 +1000,7 @@ test('a closed task refuses a new verdict: its rubric is the record of why it cl
 
     // Reopening keeps the verdicts. The new verdict lands, and a pass closes
     // the task again.
-    const reopened = wb.service.reopenWorkItem({ id: item.id, expectedRevision: closed.revision, reason: 'second look' })
+    const reopened = wb.service.reopenWorkItem({ id: item.id, expectedRevision: closed.revision, reason: 'second look' }, 'human:local')
     assert.equal(reopened.status, 'awaiting_review')
     const failed = wb.service.verifyCriterion({
       id: item.id, criterionId: 'ac_2', status: 'failed', note: 'the commands were not listed', expectedRevision: reopened.revision,
@@ -1022,6 +1022,76 @@ test('a closed task refuses a new verdict: its rubric is the record of why it cl
     assert.throws(() => wb.service.verifyCriterion({
       id: dropped.id, criterionId: 'ac_1', status: 'passed', expectedRevision: canceled.revision,
     }), refusal('canceled'))
+  } finally {
+    wb.close()
+  }
+})
+
+test('a closed task is the record of why it was closed: only its project can change, and reopening takes a person', () => {
+  const wb = makeWorkbench()
+  try {
+    const item = makeTask(wb.service)
+    let revision = item.revision
+    for (const to of ['ready', 'queued', 'in_progress', 'awaiting_review']) {
+      revision = wb.service.transition({ id: item.id, to, expectedRevision: revision }).revision
+    }
+    revision = wb.service.verifyCriterion({
+      id: item.id, criterionId: 'ac_1', status: 'passed', note: 'read the report', expectedRevision: revision,
+    }).revision
+    const closed = wb.service.verifyCriterion({
+      id: item.id, criterionId: 'ac_2', status: 'passed', note: 'commands are listed', expectedRevision: revision,
+    })
+    assert.equal(closed.status, 'completed')
+
+    const refusal = (fields) => (error) => {
+      assert.equal(error.code, 'CONFLICT')
+      assert.equal(error.details.reason, 'task_closed')
+      assert.equal(error.details.status, 'completed')
+      assert.deepEqual(error.details.fields, fields)
+      return true
+    }
+    assert.throws(
+      () => wb.service.updateWorkItem({ id: item.id, expectedRevision: closed.revision, patch: { title: 'Renamed' } }),
+      refusal(['title']),
+    )
+    assert.throws(
+      () => wb.service.updateWorkItem({
+        id: item.id, expectedRevision: closed.revision,
+        acceptanceCriteria: [{ description: 'a criterion added afterwards', required: true }],
+      }, 'agent:model'),
+      refusal(['acceptanceCriteria']),
+    )
+    assert.throws(
+      () => wb.service.updateWorkItem({
+        id: item.id, expectedRevision: closed.revision, patch: { objective: 'something else', priority: 'urgent' },
+      }),
+      refusal(['objective', 'priority']),
+    )
+    assert.equal(wb.service.getWorkItem(item.id).workItem.revision, closed.revision, 'a refusal writes nothing')
+
+    // Filing it under another project is not part of that record.
+    const other = wb.service.createProject({ title: 'Elsewhere' }, 'human:local')
+    const moved = wb.service.updateWorkItem({
+      id: item.id, expectedRevision: closed.revision, patch: { projectId: other.id },
+    })
+    assert.equal(moved.projectId, other.id)
+
+    // Undoing a completion is a decision: nobody without a name, and no
+    // agent, makes it.
+    const notAPerson = (error) => error.code === 'FORBIDDEN'
+    assert.throws(() => wb.service.reopenWorkItem({ id: item.id, expectedRevision: moved.revision }), notAPerson)
+    assert.throws(
+      () => wb.service.reopenWorkItem({ id: item.id, expectedRevision: moved.revision }, 'agent:model'),
+      notAPerson,
+    )
+    const reopened = wb.service.reopenWorkItem({
+      id: item.id, expectedRevision: moved.revision, reason: 'a wording fix',
+    }, 'human:local')
+    assert.equal(reopened.status, 'awaiting_review')
+    const edited = wb.service.updateWorkItem({
+      id: item.id, expectedRevision: reopened.revision, patch: { title: 'Renamed' },
+    })
+    assert.equal(edited.title, 'Renamed')
   } finally {
     wb.close()
   }

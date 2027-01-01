@@ -152,12 +152,23 @@ export function attachmentDir(base, workItemId) {
   return join(base, workItemId)
 }
 
+/**
+ * The copy of an attachment a stage reads.
+ *
+ * The name is one the task has not used, but the directory is a place a stage
+ * can write to, so whatever is at that name is not trusted: a symlink planted
+ * there would send this write wherever it points. An entry that is already
+ * there (a leftover, or a link) is removed — `rmSync` removes a link, never
+ * its target — and the file is then created as a new one, which fails rather
+ * than follows anything.
+ */
 export function writeAttachmentFile(dir, name, body) {
   const checked = sanitizeAttachmentName(name)
   if (!checked.ok) throw new Error(checked.reason)
-  mkdirSync(dir, { recursive: true })
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
   const path = join(dir, checked.name)
-  writeFileSync(path, body)
+  rmSync(path, { force: true })
+  writeFileSync(path, body, { flag: 'wx', mode: 0o600 })
   return path
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerTools } from '../src/adapters/tools.js'
+import { createPublicWebFetcher } from '../src/adapters/web-fetch.js'
 import { withWorkbench, readyItem } from './fixtures.js'
 import { tempDir } from './helpers.js'
 
@@ -407,14 +408,12 @@ test('the web tools are registered and normalize search and fetch results', asyn
           }],
         }
       },
-      async fetch({ url }) {
-        return {
-          url,
-          statusCode: 200,
-          body: { kind: 'html', content: '<html><script>evil()</script><h1>Gold</h1><p>4000 USD</p></html>' },
-          truncated: false,
-        }
-      },
+    }),
+    fetchPage: async (url) => ({
+      url,
+      statusCode: 200,
+      body: { kind: 'html', content: '<html><script>evil()</script><h1>Gold</h1><p>4000 USD</p></html>' },
+      truncated: false,
     }),
   })
 
@@ -428,9 +427,13 @@ test('the web tools are registered and normalize search and fetch results', asyn
 
   const fetch = ctx.registered.find((tool) => tool.name === 'workbench_web_fetch')
   const page = await fetch.execute({ url: 'https://example.com/gold' })
-  assert.equal(page.statusCode, 200)
-  assert.match(page.content, /Gold/)
-  assert.doesNotMatch(page.content, /evil\(\)/)
+  assert.deepEqual(page, {
+    url: 'https://example.com/gold',
+    statusCode: 200,
+    kind: 'html',
+    truncated: false,
+    content: 'Gold 4000 USD',
+  })
 })
 
 test('web search keeps the source count inside the documented bounds', async () => {
@@ -451,34 +454,46 @@ test('web search keeps the source count inside the documented bounds', async () 
   assert.deepEqual(seen, [10, 5, 5])
 })
 
-test('the web tools say why they cannot run when the host has no web seam', async () => {
+test('web search says why it cannot run when the host has no web seam; fetching needs none', async () => {
   const ctx = fakeCtx()
-  registerTools(ctx, {}, { getWeb: () => undefined })
+  registerTools(ctx, {}, {
+    getWeb: () => undefined,
+    fetchPage: async (url) => ({ url, statusCode: 200, body: { kind: 'text', content: 'ok' }, truncated: false }),
+  })
   const search = ctx.registered.find((tool) => tool.name === 'workbench_web_search')
   await assert.rejects(() => search.execute({ query: 'gold' }), /no web search capability/)
+  // The page is fetched by the plugin itself, so that the address it connects
+  // to is the one that was checked. The host's fetcher is not involved.
   const fetch = ctx.registered.find((tool) => tool.name === 'workbench_web_fetch')
-  await assert.rejects(() => fetch.execute({ url: 'https://example.com' }), /no web fetch capability/)
+  assert.equal((await fetch.execute({ url: 'https://example.com/gold' })).content, 'ok')
 })
 
 test('web fetch refuses a non-http scheme and every address that is not the public web', async () => {
-  const fetched = []
+  const asked = []
   const ctx = fakeCtx()
   registerTools(ctx, {}, {
-    getWeb: () => ({
-      async fetch({ url }) {
-        fetched.push(url)
-        return { url, statusCode: 200, body: { kind: 'text', content: 'ok' }, truncated: false }
+    getWeb: () => undefined,
+    // The real fetcher, with a resolver that answers from a table. Nothing
+    // that is refused gets as far as a connection, so nothing is fetched.
+    fetchPage: createPublicWebFetcher({
+      lookup: async (host) => {
+        asked.push(host)
+        if (host === 'rebind.test') return [{ address: '127.0.0.1', family: 4 }]
+        if (host === 'gone.test') throw new Error('getaddrinfo ENOTFOUND')
+        return [{ address: '93.184.216.34', family: 4 }]
       },
     }),
   })
   const fetch = toolOf(ctx, 'workbench_web_fetch')
 
-  // A scheme that is not http(s) is refused before the host is asked.
+  // A scheme that is not http(s) is refused before any name is resolved.
   await assert.rejects(() => fetch.execute({ url: 'file:///etc/passwd' }), /http\(s\)/)
-  assert.deepEqual(fetched, [])
+  await assert.rejects(() => fetch.execute({ url: 'http://user:secret@example.com/' }), /credentials/)
+  await assert.rejects(() => fetch.execute({ url: 'http://example.com:8080/' }), /port 8080/)
 
-  // Loopback, private, link-local and localhost names never reach the host:
-  // a stage could otherwise read another task's deliverable off the local API.
+  // Loopback, private, link-local and localhost names never reach a
+  // connection: a stage could otherwise read another task's deliverable off
+  // the local API.
   const blocked = [
     'http://127.0.0.1:3080/workbench/api/queries/overview',
     'http://localhost:3080/workbench/api/queries/overview',
@@ -492,10 +507,66 @@ test('web fetch refuses a non-http scheme and every address that is not the publ
   for (const url of blocked) {
     await assert.rejects(() => fetch.execute({ url }), `web fetch must refuse ${url}`)
   }
-  assert.deepEqual(fetched, [], 'no private address reached the host seam')
 
-  // The public web still works.
-  const page = await fetch.execute({ url: 'https://example.com/gold' })
-  assert.equal(page.statusCode, 200)
-  assert.deepEqual(fetched, ['https://example.com/gold'])
+  // A name is decided by what it resolves to, and a name that cannot be
+  // resolved is not known to be on the public web.
+  await assert.rejects(() => fetch.execute({ url: 'http://rebind.test/' }), /rebind\.test resolves to a loopback/)
+  await assert.rejects(() => fetch.execute({ url: 'http://gone.test/' }), /gone\.test could not be resolved/)
+  assert.deepEqual(asked, ['rebind.test', 'gone.test'], 'no other name was resolved')
+})
+
+/** The `workbench_web_fetch` tool over a fetcher that answers with one page. */
+function fetchToolFor(body, kind = 'html') {
+  const ctx = fakeCtx()
+  registerTools(ctx, {}, {
+    getWeb: () => undefined,
+    fetchPage: async (url) => ({ url, statusCode: 200, body: { kind, content: body }, truncated: false }),
+  })
+  return toolOf(ctx, 'workbench_web_fetch')
+}
+
+test('a fetched page is text: scripts, styles, comments and tags are gone, entities are not', async () => {
+  const page = await fetchToolFor([
+    '<!doctype html><html><head><TITLE>T</TITLE><style>p { color: red }</style>',
+    '<SCRIPT type="text/javascript">var a = "</div>"; if (a < 3) {}</SCRIPT></head>',
+    '<body><!-- <h1>hidden</h1> --><h1>Gold &amp; silver</h1><p class="x">4000&nbsp;USD</p>',
+    '<p>2 &lt; 3 and 5 &gt; 4</p><p>a &lt; b &gt; c &quot;q&quot; &#39;s&#39;</p>',
+    '<scripting>not a script</scripting><script src="x.js"></script><p>after</p>',
+    '<p>unfinished <',
+  ].join('')).execute({ url: 'https://example.com/gold' })
+  assert.equal(page.kind, 'html')
+  assert.equal(
+    page.content,
+    'T Gold & silver 4000 USD 2 < 3 and 5 > 4 a < b > c "q" \'s\' not a script after unfinished <',
+  )
+})
+
+test('a page that is nothing but unclosed block tags is stripped in one pass', async () => {
+  // The regular expressions this replaced scanned to the end of the input
+  // from every `<script`, so a page like these — any public page can be —
+  // held the whole process for minutes. One pass takes milliseconds.
+  const started = Date.now()
+  // Nothing in this one is a tag (no `>` anywhere), so all of it is text.
+  const open = '<script'.repeat(20_000) + '<style'.repeat(20_000) + '<!--'.repeat(20_000)
+  const text = await fetchToolFor(open).execute({ url: 'https://example.com/open' })
+  assert.equal(text.content, open.slice(0, 8000))
+  // These start blocks that never close, so nothing after the first one is text.
+  for (const shape of ['<script>'.repeat(20_000), '<!--'.repeat(20_000), '<style>'.repeat(20_000) + '<p>hidden</p>']) {
+    const page = await fetchToolFor(shape).execute({ url: 'https://example.com/unclosed' })
+    assert.equal(page.content, '', shape.slice(0, 8))
+  }
+  // Closed blocks before the unclosed ones: each is skipped in turn.
+  const mixed = '<script>x</script>'.repeat(10_000) + '<p>kept</p>' + '<script'.repeat(20_000)
+  const mixedText = `kept ${'<script'.repeat(20_000)}`
+  assert.equal((await fetchToolFor(mixed).execute({ url: 'https://example.com/mixed' })).content, mixedText.slice(0, 8000))
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < 2000, `stripping four hostile pages took ${elapsed} ms`)
+})
+
+test('the text of a page is capped at 8,000 characters, and a text page is not stripped', async () => {
+  const long = 'word '.repeat(4000)
+  assert.equal((await fetchToolFor(long).execute({ url: 'https://example.com/long' })).content.length, 8000)
+  const plain = await fetchToolFor('<p>kept &amp; literal</p>', 'text').execute({ url: 'https://example.com/plain' })
+  assert.equal(plain.kind, 'text')
+  assert.equal(plain.content, '<p>kept &amp; literal</p>')
 })

@@ -552,12 +552,16 @@ export function createRuntimeRepo(db) {
       `UPDATE approval_request SET status = 'expired', decided_at = ?
         WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?`,
     ),
+    // Both are conditional on the state the caller read: the database, not the
+    // caller's memory of the row, is what refuses a second decision or a
+    // second execution.
     decideApproval: db.prepare(
       `UPDATE approval_request SET status = ?, decided_by = ?, decision_note = ?, decided_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'pending'`,
     ),
     consumeApproval: db.prepare(
-      'UPDATE approval_request SET consumed_at = ? WHERE id = ?',
+      `UPDATE approval_request SET consumed_at = ?
+       WHERE id = ? AND consumed_at IS NULL AND status = 'approved'`,
     ),
 
     insertCommand: db.prepare(
@@ -1091,13 +1095,15 @@ export function createRuntimeRepo(db) {
       }
       return [...byItem]
     },
+    /** The decided approval, or null when it was no longer pending. */
     decideApproval(id, { status, decidedBy, note }) {
-      q.decideApproval.run(status, decidedBy, note ?? null, nowIso(), id)
-      return mapApproval(q.getApproval.get(id))
+      const changed = q.decideApproval.run(status, decidedBy, note ?? null, nowIso(), id).changes
+      return changed > 0 ? mapApproval(q.getApproval.get(id)) : null
     },
+    /** The consumed approval, or null when it was no longer an unexecuted, approved one. */
     consumeApproval(id) {
-      q.consumeApproval.run(nowIso(), id)
-      return mapApproval(q.getApproval.get(id))
+      const changed = q.consumeApproval.run(nowIso(), id).changes
+      return changed > 0 ? mapApproval(q.getApproval.get(id)) : null
     },
 
     createVerificationRun(input) {

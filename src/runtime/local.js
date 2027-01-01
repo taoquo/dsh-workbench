@@ -62,6 +62,12 @@ export function createLocalRuntime({ stepMs = 600 } = {}) {
           agentProfile: stage.agentProfile,
           objective: stage.objective,
           summary: `Local runtime completed "${stage.title}" for work item ${workItem.id}.`,
+          // A gate stage's answer has to end with a verdict line, or the run
+          // stops at the gate. The simulator judges nothing: its line says
+          // the mechanics passed, which is all an offline run can say.
+          ...(stage.gate === true
+            ? { content: `Local runtime completed "${stage.title}".\n判定：通过` }
+            : {}),
           evidence: [
             `stage: ${stage.id}`,
             `objective: ${stage.objective}`,

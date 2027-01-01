@@ -31,7 +31,7 @@ function holdingRuntime(name) {
  * the next tick, as a real turn does. `answer(stage, assignment)` is what a
  * stage writes.
  */
-function answeringRuntime(name = 'answering', answer = (stage) => `${stage.id} 的答复`) {
+function answeringRuntime(name = 'answering', answer = (stage) => `${stage.id} 的答复${stage.gate === true ? '\n判定：通过' : ''}`) {
   return {
     name,
     available: true,
@@ -615,7 +615,7 @@ test('a run that ends with an approval gate is reviewed on its last answer, and 
     // review decides on the last answer its stages wrote.
     const primary = after.artifacts.find((artifact) => artifact.role === 'primary')
     assert.equal(primary.uri, `workbench://assignment/${review.id}/deliverable.md`)
-    assert.equal(service.artifactContent({ id: primary.id }).content, 'review 的答复')
+    assert.equal(service.artifactContent({ id: primary.id }).content, 'review 的答复\n判定：通过')
     // The approval's receipt is still a receipt.
     const receipt = after.artifacts.find((artifact) => artifact.assignmentId === publish.id)
     assert.equal(receipt.uri, `workbench://assignment/${publish.id}/report.json`)
@@ -685,28 +685,62 @@ test('a gate stage that does not pass stops the run there, and a retry re-runs t
   }, { runtime })
 })
 
-test('a gate stage that passes, and one that writes no verdict line, both let the run go on — and say which', async () => {
-  for (const [answer, event] of [
-    ['结构完整，事实无误。\n判定：通过', 'gate_passed'],
-    ['整体可用，建议发布。', 'gate_verdict_missing'],
-  ]) {
-    await withWorkbench(async ({ service, drain }) => {
-      const item = readyItem(service, {
-        title: 'Write the launch note',
-        type: 'document',
-        acceptanceCriteria: ['note is published'],
-      })
-      service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
-      drain()
-      const runId = service.listRunsForItem(item.id)[0].id
-      await settleUntilApproval(service, drain, runId)
-      const stream = service.listActivity({ runId }).entries
-      const said = stream.filter((entry) => entry.kind === 'system' && entry.payload.event === event)
-      assert.equal(said.length, 1, `${event} is recorded once`)
-      assert.equal(stream.some((entry) => entry.payload?.event === 'gate_failed'), false)
-      assert.equal(service.getRun(runId).stages.find((stage) => stage.stageId === 'review').status, 'completed')
-    }, { runtime: answeringRuntime('answering', (stage) => (stage.id === 'review' ? answer : `${stage.id} 的答复`)) })
-  }
+test('a gate stage that passes lets the run go on, and says so', async () => {
+  await withWorkbench(async ({ service, drain }) => {
+    const item = readyItem(service, {
+      title: 'Write the launch note',
+      type: 'document',
+      acceptanceCriteria: ['note is published'],
+    })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    drain()
+    const runId = service.listRunsForItem(item.id)[0].id
+    await settleUntilApproval(service, drain, runId)
+    const stream = service.listActivity({ runId }).entries
+    const said = stream.filter((entry) => entry.kind === 'system' && entry.payload.event === 'gate_passed')
+    assert.equal(said.length, 1, 'gate_passed is recorded once')
+    assert.equal(stream.some((entry) => entry.payload?.event === 'gate_failed'), false)
+    assert.equal(service.getRun(runId).stages.find((stage) => stage.stageId === 'review').status, 'completed')
+  }, { runtime: answeringRuntime('answering', (stage) => (stage.id === 'review' ? '结构完整，事实无误。\n判定：通过' : `${stage.id} 的答复`)) })
+})
+
+test('a gate stage that writes no verdict line stops the run at the gate, as a failed gate does', async () => {
+  let answer = '整体可用，建议发布。'
+  await withWorkbench(async ({ service, drain }) => {
+    const item = readyItem(service, {
+      title: 'Write the launch note',
+      type: 'document',
+      acceptanceCriteria: ['note is published'],
+    })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    drain()
+    const runId = service.listRunsForItem(item.id)[0].id
+    await settleUntilRun(service, drain, runId, 'blocked')
+
+    // No verdict is no decision: the stages after the gate do not start.
+    const blocked = service.getRun(runId)
+    assert.equal(blocked.run.waitingReason, 'stage review did not pass its gate: the stage wrote no verdict line')
+    assert.equal(service.getWorkItem(item.id).workItem.status, 'blocked')
+    assert.deepEqual(blocked.assignments.map((assignment) => assignment.stageId), ['outline', 'draft', 'review'])
+    assert.equal(blocked.stages.find((stage) => stage.stageId === 'review').status, 'blocked')
+    const stream = service.listActivity({ runId }).entries
+    const missing = stream.filter((entry) => entry.kind === 'system' && entry.payload.event === 'gate_verdict_missing')
+    assert.equal(missing.length, 1, 'what was missing is recorded once')
+    assert.ok(stream.some((entry) => entry.kind === 'system'
+      && entry.payload.event === 'gate_failed'
+      && entry.payload.reason === 'the stage wrote no verdict line'))
+    const event = service.listEvents(item.id, 100).find((entry) => entry.type === 'run.gate_blocked')
+    assert.equal(event.payload.stageId, 'review')
+    assert.equal(event.payload.reason, 'the stage wrote no verdict line')
+
+    // The retry asks the gate stage again; this time it decides.
+    answer = '整体可用，建议发布。\n判定：通过'
+    const retried = service.retryRun({ runId }, 'human:local')
+    assert.equal(retried.stage, 'review')
+    assert.equal(retried.assignment.attempt, 2)
+    await settleUntilApproval(service, drain, runId)
+    assert.equal(service.getRun(runId).stages.find((stage) => stage.stageId === 'review').status, 'completed')
+  }, { runtime: answeringRuntime('answering', (stage) => (stage.id === 'review' ? answer : `${stage.id} 的答复`)) })
 })
 
 test('boot recovery replaces an assignment the runtime no longer holds', () => {
@@ -1100,9 +1134,12 @@ test('an artifact or an approval the handler cannot record fails its stage; a lo
       drain()
       const current = service.getRun(runId).assignments.find((entry) => entry.status === 'running')
       if (current === undefined || current.stageId === 'publish') break
+      // The document workflow's gate is its `review` stage, and a gate stage
+      // has to end its answer with a verdict or the run stops there.
+      const gate = current.stageId === 'review'
       holding.emitters.get(current.id)({
         type: 'assignment.completed',
-        payload: { report: { stageId: current.stageId, content: 'done' } },
+        payload: { report: { stageId: current.stageId, content: gate ? 'done\n判定：通过' : 'done' } },
       })
     }
     const publish = service.getRun(runId).assignments.find((entry) => entry.stageId === 'publish' && entry.status === 'running')
@@ -1230,4 +1267,84 @@ test('startRun refuses a manual workflow id that is not loaded instead of runnin
     const started = service.startRun({ workItemId: item.id }, 'human:local')
     assert.equal(started.run.source, 'router')
   })
+})
+
+test('one run of a task executes at a time: a paused or active run keeps the others from starting, resuming and retrying', () => {
+  const host = { available: true, reason: null, fail: false }
+  const adapter = {
+    name: 'dsh',
+    get available() { return host.available },
+    get reason() { return host.reason },
+    startAssignment({ assignment }) {
+      if (host.fail) throw new Error('the host refused the stage')
+      return { sessionId: `s-${assignment.id}` }
+    },
+    cancel: () => false,
+    pending: () => [],
+  }
+  const active = (error) => error.code === 'CONFLICT' && /another run of this task is active/.test(error.message)
+  const already = (error) => error.code === 'CONFLICT' && /a run is already active/.test(error.message)
+
+  withWorkbench(({ service, db, drain }) => {
+    const item = readyItem(service, { type: 'research', title: 'One at a time' })
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    const first = service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local').run.id
+    host.fail = true
+    drain()
+    assert.equal(service.getRun(first).run.status, 'blocked')
+
+    // A blocked run is not executing, so a second run may start beside it.
+    host.fail = false
+    const current = service.getWorkItem(item.id).workItem
+    if (current.status !== 'in_progress') {
+      service.transition({ id: item.id, to: 'in_progress', expectedRevision: current.revision })
+    }
+    const second = service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local').run.id
+    drain()
+    assert.equal(service.getRun(second).run.status, 'running')
+    assert.throws(() => service.retryRun({ runId: first }, 'human:local'), active)
+
+    // The second run is paused. It is still the task's one unfinished run:
+    // nothing starts beside it, and the blocked one is not retried under it.
+    assert.equal(service.pauseRun({ runId: second }, 'human:local').run.status, 'paused')
+    assert.throws(() => service.startRun({ workItemId: item.id, workflowId: 'research' }, 'human:local'), already)
+    assert.throws(() => service.retryRun({ runId: first }, 'human:local'), active)
+
+    // A paused run beside a live one — what an older version could leave — is
+    // not resumed into a second concurrent run either.
+    db.prepare("UPDATE workflow_run SET status = 'running' WHERE id = ?").run(second)
+    db.prepare("UPDATE workflow_run SET status = 'paused' WHERE id = ?").run(first)
+    assert.throws(() => service.resumeRun({ runId: first }, 'human:local'), active)
+
+    // With the other run blocked again, the paused one resumes: one executes.
+    db.prepare("UPDATE workflow_run SET status = 'blocked' WHERE id = ?").run(first)
+    db.prepare("UPDATE workflow_run SET status = 'paused' WHERE id = ?").run(second)
+    assert.equal(service.resumeRun({ runId: second }, 'human:local').run.status, 'running')
+    assert.equal(service.listRunsForItem(item.id).length, 2)
+  }, { service: { registry: registryOf(adapter) } })
+})
+
+test('boot recovery asks the runtime what it holds before it takes the write lock', () => {
+  const asked = []
+  let db = null
+  const adapter = {
+    name: 'dsh',
+    available: true,
+    reason: null,
+    startAssignment: () => ({ sessionId: 's-1' }),
+    cancel: () => false,
+    pending: () => {
+      asked.push(db.isTransaction)
+      return []
+    },
+  }
+  withWorkbench((ctx) => {
+    db = ctx.db
+    const item = readyItem(ctx.service)
+    ctx.service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    ctx.service.startRun({ workItemId: item.id })
+    const summary = ctx.service.recover({ staleMs: 0 })
+    assert.equal(summary.recovered.length, 1)
+    assert.deepEqual(asked, [false], 'the host is not called while the store is locked for writing')
+  }, { service: { registry: registryOf(adapter) } })
 })

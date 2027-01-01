@@ -336,6 +336,23 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
   }
 
   /**
+   * Whether a commit of `dir` would take anything: tracked changes, staged or
+   * not, and untracked files that are not ignored.
+   *
+   * Unlike `statusPorcelain`, a git that cannot answer is an error and not
+   * "nothing changed". `statusPorcelain` reads a directory it does not know as
+   * an empty one, which is what a caller wants when it is only describing a
+   * worktree; a caller that is about to delete the directory has to know the
+   * difference between "clean" and "could not be read".
+   */
+  async function isDirty(dir) {
+    const args = ['-c', 'core.quotePath=false', 'status', '--porcelain', '-uall']
+    const result = await attempt(dir, args)
+    if (result.code !== 0) throw exitFailure(['-C', dir, ...args], result)
+    return splitLines(result.stdout).length > 0
+  }
+
+  /**
    * Run `fn` against a throwaway index that holds the worktree as a commit
    * would have it: HEAD, plus everything the working tree adds, changes or
    * deletes. The worktree's own index is never touched, so this can be asked
@@ -543,6 +560,7 @@ export function createGit({ gitPath = 'git', timeoutMs = DEFAULT_TIMEOUT_MS, env
     removeWorktree,
     pruneWorktrees,
     statusPorcelain,
+    isDirty,
     diffSnapshot,
     applyPatch,
     commitAll,

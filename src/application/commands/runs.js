@@ -339,7 +339,8 @@ export function createRunCommands(ctx) {
     /**
      * Remove a finished run's worktree now. The branch stays. A worktree that
      * holds accepted work nobody committed is refused; `force: true` is a
-     * person giving that work up.
+     * person giving that work up. Uncommitted changes nobody accepted are put
+     * on the run's branch first.
      */
     cleanupWorkspace: command({ tx: true }, ({ runId, force = false } = {}, actor, { event }) => {
       const id = requireId(runId, 'runId')

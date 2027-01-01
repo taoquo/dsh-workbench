@@ -364,8 +364,14 @@
       // Board/reviews poll: a card must move to its new column when the run
       // does, and an approval row must be able to name the task it belongs to
       // (titles come from this list, approvals from the 2 s overview poll).
-      // Refreshes just the task list, and only while those tabs are open.
-      const itemsPollFailed = usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects', nextTicket)
+      // Refreshes just the task list, only while those tabs are open, and only
+      // while something can move by itself: a task that is queued or running.
+      // With nothing under way the 10 s full refresh is all the list needs,
+      // instead of the whole list (every field of up to 500 tasks) every 2.5 s.
+      const somethingMoving = (boardItems ?? []).some((item) => item.status === 'queued' || item.status === 'in_progress')
+      const itemsPollFailed = usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects'
+        ? somethingMoving
+        : false, nextTicket)
 
       // Team and Library are read models over workflow definitions and runtime
       // catalogs; they change only when a run does, so refresh with the tab.
@@ -601,6 +607,8 @@
       // carry their state so two similarly named items stay distinguishable,
       // and archived/canceled work is left out: it is history, not a target.
       const paletteEntries = React.useMemo(() => {
+        // Nothing is sorted or mapped for a palette nobody has opened.
+        if (!paletteOpen) return []
         const entries = []
         // Two tasks can share a title; the project is what tells them apart.
         const projectTitleOf = (id) => (id === 'prj_inbox'
@@ -706,7 +714,7 @@
           })
         }
         return entries
-      }, [boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab])
+      }, [paletteOpen, boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab])
 
       // Quick Delegate carries the page's project into the composer; the user
       // can still switch it there, exactly like the Focus composer.

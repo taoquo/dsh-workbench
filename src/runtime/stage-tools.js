@@ -22,12 +22,17 @@ export const NETWORK_TOOLS = Object.freeze(['web_search', 'web_fetch'])
  * Network access has two levels. `web-read` lets a stage retrieve external
  * facts (search and fetch); `web-full` additionally allows tools that act on a
  * remote service (submit, post, click, log in). `none` denies both. A name
- * registered by the host without matching either family still passes only
- * when the level is `web-full` — an unknown network tool is not assumed to be
- * read-only.
+ * that says it is remote without matching either family — `http_request`,
+ * `mcp__slack__post_message`, `send_email` — still passes only when the level
+ * is `web-full`: an unknown network tool is not assumed to be read-only.
+ *
+ * All of this is by name. The host tells the resolver what its tools are
+ * called, not what they do, so a tool that reaches the network under a name
+ * none of these patterns knows is not seen by the switch; `runtimeTools` is
+ * where a deployment says which tools a stage may read with.
  */
 const WEB_READ_PATTERN = /(^|_)web_(search|fetch)$/
-const WEB_ACTION_PATTERN = /(^|_)(web|browser)_(submit|post|click|type|fill|upload|write|action|interact|login|logout|navigate|browse|open|download)$/
+const WEB_ACTION_PATTERN = /(^|_)(web|browser)_([a-z0-9]+_)*(submit|post|click|type|fill|upload|write|action|interact|login|logout|navigate|browse|open|download|send|publish)(_|$)/
 
 /** Normalize the policy value (boolean or level) to `none | web-read | web-full`. */
 export function networkLevel(value) {
@@ -50,6 +55,54 @@ export const KNOWN_WRITE_TOOLS = Object.freeze([
 export const KNOWN_COMMAND_TOOLS = Object.freeze([
   'bash', 'shell', 'exec', 'execute', 'run_command', 'run_terminal_cmd', 'terminal', 'process', 'spawn',
 ])
+
+/** The words a name is made of: `mcp__fs__write_file` is `mcp`, `fs`, `write`, `file`. */
+function wordsOf(name) {
+  return name.toLowerCase().split(/[^a-z0-9]+/).filter((part) => part !== '')
+}
+
+// The lists above know the tools the host ecosystem ships. These know the
+// names those tools are given when a package or an MCP server renames them:
+// `write_file`, `fs_write`, `mcp__fs__write`, `run_shell`, `str_replace`.
+const WRITE_WORDS = new Set([
+  'write', 'edit', 'patch', 'delete', 'remove', 'rename', 'move', 'mkdir', 'create', 'copy', 'replace',
+  'overwrite', 'truncate', 'chmod', 'chown', 'symlink',
+])
+const COMMAND_WORDS = new Set(['bash', 'shell', 'sh', 'exec', 'spawn', 'terminal', 'powershell', 'cmd'])
+const COMMAND_VERBS = new Set(['run', 'execute'])
+const COMMAND_CONTEXT = new Set(['command', 'cmd', 'shell', 'script', 'terminal', 'bash', 'sh', 'exec'])
+
+/** Whether a name says it changes files. */
+export function isWriteToolName(name) {
+  if (typeof name !== 'string') return false
+  if (KNOWN_WRITE_TOOLS.includes(name)) return true
+  return wordsOf(name).some((part) => WRITE_WORDS.has(part))
+}
+
+/** Whether a name says it runs commands. */
+export function isCommandToolName(name) {
+  if (typeof name !== 'string') return false
+  if (KNOWN_COMMAND_TOOLS.includes(name)) return true
+  const words = wordsOf(name)
+  if (words.some((part) => COMMAND_WORDS.has(part))) return true
+  // `run_query` is not a command; `run_shell`, `run_command` and
+  // `execute_script` are.
+  return words.some((part) => COMMAND_VERBS.has(part)) && words.some((part) => COMMAND_CONTEXT.has(part))
+}
+
+// Names that say a tool talks to something remote without being a `web_` or
+// `browser_` tool: an HTTP client, a mail or chat client, a webhook. Whether
+// such a tool only reads is not knowable from its name, so it is not
+// classified further and passes at `web-full` alone.
+const REMOTE_WORDS = new Set([
+  'http', 'https', 'curl', 'wget', 'request', 'download', 'upload', 'send', 'post', 'email', 'mail', 'slack',
+  'webhook',
+])
+
+/** Whether a name says it reaches a remote service, by a word no web family covers. */
+export function isRemoteToolName(name) {
+  return typeof name === 'string' && wordsOf(name).some((part) => REMOTE_WORDS.has(part))
+}
 
 /**
  * A web tool by name, whatever package registered it: `web_search`,
@@ -154,7 +207,8 @@ export function resolveStageTools(input) {
       && (!seenInConfigured.has(name) || writeClass.has(name) || commandClass.has(name))) {
       return 'class'
     }
-    if (classOf(name) === 'read' && (KNOWN_WRITE_TOOLS.includes(name) || KNOWN_COMMAND_TOOLS.includes(name))) {
+    if (classOf(name) === 'read' && !name.startsWith('workbench_')
+      && (isWriteToolName(name) || isCommandToolName(name))) {
       return 'class'
     }
     // Rule 2: a workspace policy that names tools is an allowlist.
@@ -170,6 +224,8 @@ export function resolveStageTools(input) {
     if (isNetworkTool(name)) {
       if (level === 'none') return 'network'
       if (level === 'web-read' && !isNetworkReadTool(name)) return 'network-action'
+    } else if (isRemoteToolName(name) && level !== 'web-full') {
+      return level === 'none' ? 'network' : 'network-unknown'
     }
     // Rule 6: a host that can enumerate its tools decides what exists.
     if (visible !== null && !visible.has(name)) return 'host'

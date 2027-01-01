@@ -55,6 +55,15 @@ function fakeWorkspaces(overrides = {}) {
       if (typeof manager.onCommit === 'function') return manager.onCommit(input)
       return { sha: 'c'.repeat(40), reason: null }
     },
+    // Whether a worktree holds anything a commit would take. The real manager
+    // asks git; here a run's worktree holds what its stages wrote, unless a
+    // test says otherwise with `dirty: false` or `onIsDirty`.
+    dirty: true,
+    async isDirty(path) {
+      calls.push({ method: 'isDirty', input: { path } })
+      if (typeof manager.onIsDirty === 'function') return manager.onIsDirty(path)
+      return manager.dirty === true
+    },
     // What a carry answers with. The real manager puts the uncommitted changes
     // of a sent-back run's worktree into the next run's worktree.
     carryResult: { carried: true, files: 2, reason: null, detail: null },
@@ -583,7 +592,7 @@ test('what a canceled run had changed goes on its branch before the worktree is 
 })
 
 test('a canceled run with nothing to keep is removed without a rescue', async () => {
-  const workspaces = fakeWorkspaces({ onCommit: () => ({ sha: null, reason: 'no_changes' }) })
+  const workspaces = fakeWorkspaces({ dirty: false })
   try {
     await withWorkbench(async (ctx) => {
       const { service, drainAsync } = ctx
@@ -616,7 +625,7 @@ test('changes that cannot be put on a branch keep the worktree until a person de
       assert.equal(summary.skipped, 1, 'a rescue that failed is not retried behind the person\'s back')
       const held = service.getRun(runId).workspace
       assert.equal(held.status, 'commit_failed')
-      assert.match(held.error, /rescuing the canceled run's changes failed: a hook refused the commit/)
+      assert.match(held.error, /rescuing the run's uncommitted changes failed: a hook refused the commit/)
       assert.equal(existsSync(workspaces.pathFor(runId)), true, 'the worktree is still there')
       assert.equal(workspaces.calls.some((call) => call.method === 'cleanup'), false)
       assert.ok(typesOf(service, item.id).includes('run.workspace_rescue_failed'))
@@ -656,13 +665,17 @@ test('forcing the removal of a canceled run gives its changes up', async () => {
       assert.equal(workspaces.calls.some((call) => call.method === 'commit'), false, 'nothing was put on the branch')
       const removed = service.listEvents(item.id).find((event) => event.type === 'run.workspace_removed')
       assert.equal(removed.payload.rescued, null)
+      assert.equal(removed.payload.gaveUp, true, 'the record says the changes went with the worktree')
     }, { service: { workspaces } })
   } finally {
     workspaces.dispose()
   }
 })
 
-test('a finished run nobody accepted is removed by hand, as it always was', async () => {
+test('a finished run nobody accepted has its changes put on its branch when its worktree is removed', async () => {
+  // Not canceled and nothing accepted: a finished run whose stages changed
+  // files. The worktree is the only place those changes exist, so removing it
+  // puts them on the run's branch first, as a canceled run's are.
   const workspaces = fakeWorkspaces()
   try {
     await withWorkbench(async (ctx) => {
@@ -677,7 +690,98 @@ test('a finished run nobody accepted is removed by hand, as it always was', asyn
       const [summary] = await drainAsync()
       assert.equal(summary.dispatched, 1)
       assert.equal(service.getRun(runId).workspace.status, 'removed')
+      const commit = workspaces.calls.find((call) => call.method === 'commit')
+      assert.ok(commit, 'the changes are committed before the worktree is removed')
+      assert.equal(commit.input.expectedTree, undefined, 'nothing was reviewed, so no tree is checked')
+      assert.match(commit.input.message, new RegExp(`^workbench: .+ \\(run ${runId}, removed before review\\)$`))
+      const removed = service.listEvents(item.id).find((event) => event.type === 'run.workspace_removed')
+      assert.equal(removed.payload.rescued, 'c'.repeat(40))
+      assert.equal(removed.payload.gaveUp, false)
+    }, { service: { workspaces } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a finished run with nothing in its worktree is removed by hand, as it always was', async () => {
+  const workspaces = fakeWorkspaces({ dirty: false })
+  try {
+    await withWorkbench(async (ctx) => {
+      const { service, drainAsync, dir } = ctx
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const item = queued(service)
+      const runId = await finishedRun(ctx, item)
+      assert.equal(service.getRun(runId).run.status, 'completed')
+
+      assert.equal(service.cleanupWorkspace({ runId }, 'human:local').queued, true)
+      const [summary] = await drainAsync()
+      assert.equal(summary.dispatched, 1)
+      assert.equal(service.getRun(runId).workspace.status, 'removed')
       assert.equal(workspaces.calls.some((call) => call.method === 'commit'), false)
+      const removed = service.listEvents(item.id).find((event) => event.type === 'run.workspace_removed')
+      assert.equal(removed.payload.rescued, null)
+      assert.equal(removed.payload.gaveUp, false)
+    }, { service: { workspaces } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('changes a finished run could not put on its branch keep its worktree, and a person can retry', async () => {
+  const workspaces = fakeWorkspaces({
+    onCommit: () => { throw new Error('a hook refused the commit') },
+  })
+  try {
+    await withWorkbench(async (ctx) => {
+      const { service, drainAsync, dir } = ctx
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const item = queued(service)
+      const runId = await finishedRun(ctx, item)
+
+      service.cleanupWorkspace({ runId }, 'human:local')
+      const [summary] = await drainAsync()
+      assert.equal(summary.skipped, 1, 'a rescue that failed is not retried behind the person\'s back')
+      const held = service.getRun(runId).workspace
+      assert.equal(held.status, 'commit_failed')
+      assert.match(held.error, /rescuing the run's uncommitted changes failed: a hook refused the commit/)
+      assert.equal(existsSync(workspaces.pathFor(runId)), true, 'the worktree is still there')
+      assert.equal(workspaces.calls.some((call) => call.method === 'cleanup'), false)
+
+      // The run was not canceled and nothing was accepted: the retry is the
+      // rescue all the same, because the last failure on record is one.
+      workspaces.onCommit = null
+      const retried = service.retryWorkspaceCommit({ runId }, 'human:local')
+      assert.equal(retried.rescue, true)
+      const [again] = await drainAsync()
+      assert.equal(again.dispatched, 1)
+      assert.equal(service.getRun(runId).workspace.status, 'removed')
+      assert.ok(typesOf(service, item.id).includes('run.workspace_rescued'))
+    }, { service: { workspaces } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a worktree whose status cannot be read is not removed', async () => {
+  const workspaces = fakeWorkspaces({
+    onIsDirty: () => { throw new Error('git: dubious ownership') },
+  })
+  try {
+    await withWorkbench(async (ctx) => {
+      const { service, drainAsync, dir } = ctx
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const item = queued(service)
+      const runId = await finishedRun(ctx, item)
+
+      service.cleanupWorkspace({ runId }, 'human:local')
+      const [summary] = await drainAsync()
+      assert.equal(summary.retried, 1, 'the removal waits until git can say what the worktree holds')
+      assert.equal(service.getRun(runId).workspace.status, 'ready')
+      assert.equal(existsSync(workspaces.pathFor(runId)), true)
+      assert.equal(workspaces.calls.some((call) => call.method === 'cleanup'), false)
     }, { service: { workspaces } })
   } finally {
     workspaces.dispose()

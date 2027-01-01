@@ -796,3 +796,72 @@ test('transitionReasonText: every fixed reason the server writes is translated',
     assert.ok(runs.includes(literal), `runs.js still writes: ${literal}`)
   }
 })
+
+test('useDialog: Tab stays inside a dialog that handles its own keys', () => {
+  const ctx = loadInternals()
+  const { doc } = ctx
+  const { instance, dialog } = mountDialog(ctx, { onClose: () => {} })
+  const first = makeNode(doc, 'first')
+  const last = makeNode(doc, 'last')
+  // A bare confirm puts the handler on the dialog itself, not on a backdrop
+  // around it: `querySelector` alone never finds it.
+  const root = {
+    matches: (selector) => selector.includes('alertdialog'),
+    querySelectorAll: () => [first, last],
+    contains: (node) => node === first || node === last,
+  }
+  doc.activeElement = last
+  let prevented = 0
+  dialog.onKeyDown({ key: 'Tab', currentTarget: root, shiftKey: false, preventDefault: () => { prevented += 1 } })
+  assert.equal(first.focused, 1, 'Tab from the last control wraps to the first')
+  assert.equal(prevented, 1)
+
+  doc.activeElement = first
+  dialog.onKeyDown({ key: 'Tab', currentTarget: root, shiftKey: true, preventDefault: () => { prevented += 1 } })
+  assert.equal(last.focused, 1, 'Shift+Tab from the first control wraps to the last')
+  assert.equal(prevented, 2)
+  instance.unmount()
+})
+
+test('useScrollEdges: every strip stays observed, not only the last one', () => {
+  const created = []
+  class CountingObserver {
+    constructor(fn) {
+      this.fn = fn
+      // A resize observer is disconnected once while it is being set up, so
+      // what matters is whether it is observing when the test looks.
+      this.observing = false
+      created.push(this)
+    }
+    observe() { this.observing = true }
+    disconnect() { this.observing = false }
+  }
+  const { useScrollEdges, mount } = loadInternals(['useScrollEdges'])
+  // The harness installs observers that do nothing; these count what the hook
+  // attaches and what it releases.
+  globalThis.ResizeObserver = CountingObserver
+  globalThis.MutationObserver = CountingObserver
+  let track = null
+  const instance = mount(() => {
+    track = useScrollEdges()
+    return null
+  })
+  // A grouped board hands the same callback to every lane.
+  const strip = (name) => ({
+    name,
+    children: [],
+    scrollWidth: 100,
+    clientWidth: 100,
+    scrollLeft: 0,
+    getAttribute: () => null,
+    setAttribute() {},
+    addEventListener() {},
+    removeEventListener() {},
+  })
+  track(strip('first'))
+  track(strip('second'))
+  assert.equal(created.length, 4, 'two strips, two observers each')
+  assert.equal(created.filter((observer) => observer.observing).length, 4, 'attaching the second strip releases nothing')
+  instance.unmount()
+  assert.equal(created.filter((observer) => observer.observing).length, 0, 'unmounting releases both strips')
+})

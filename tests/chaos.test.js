@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { nowIso } from '../src/domain/ids.js'
 import { createDispatcher, BACKOFF_MS, MAX_ATTEMPTS } from '../src/application/dispatcher.js'
 import { withWorkbench, readyItem, inertRuntime } from './fixtures.js'
@@ -436,4 +437,58 @@ test('a real run never dispatches the same stage twice', () => {
     assert.equal([...byStage.values()].every((count) => count === 1), true)
     assert.equal(service.listOutbox(50).filter((message) => message.status === 'pending').length, 0)
   })
+})
+
+test('waiting for the workspace lanes to go quiet ends, and the process that waits stays usable', () => {
+  // A finished lane used to stay in the lane map, and the wait looped over
+  // what was in it. A loop over settled promises never yields to the event
+  // loop — not even to the timer meant to end the wait — so an unload after
+  // any worktree step spun at 100% CPU for ever. Nothing in this process
+  // could report that (nothing else would get to run), so it runs in one of
+  // its own, with a deadline.
+  const probe = `
+    import { createDispatcher } from ${JSON.stringify(new URL('../src/application/dispatcher.js', import.meta.url).href)}
+    const rows = new Map([['out_1', {
+      id: 'out_1', kind: 'workspace.prepare', attempts: 0, status: 'pending',
+      payload: { runId: 'run_1', repoRoot: '/repo/a' },
+    }]])
+    const ro = {
+      claimOutbox: () => [...rows.values()],
+      markOutboxDispatched: (id) => ({ id }),
+      renewOutboxLease: () => true,
+    }
+    const dispatcher = createDispatcher({ ro, runs: { prepareWorkspace: async () => ({ status: 'ready' }) } })
+    const summary = await dispatcher.drainAsync()
+    if (summary.dispatched !== 1) process.exit(2)
+    const starved = setTimeout(() => process.exit(3), 3000)
+    await dispatcher.idle({ timeoutMs: 1000 })
+    clearTimeout(starved)
+    process.stdout.write('quiet')
+  `
+  let out
+  try {
+    out = execFileSync(process.execPath, ['--input-type=module', '-e', probe], {
+      encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  } catch (error) {
+    assert.fail(`the probe did not reach quiet: ${error.signal ?? error.message}\n${error.stderr ?? ''}`)
+  }
+  assert.equal(out, 'quiet')
+})
+
+test('waiting for the lanes ends at the timeout when one of them is stuck', async () => {
+  const ro = fakeStore([{ id: 'out_1', kind: 'workspace.prepare', payload: { runId: 'run_1', repoRoot: '/repo/a' } }])
+  const dispatcher = createDispatcher({
+    ro,
+    runs: { prepareWorkspace: () => new Promise(() => {}) },
+  })
+  void dispatcher.drainAsync()
+  // A lane that never finishes is waited for up to the timeout, every time:
+  // the wait does not resolve early, and it does not spin either.
+  for (const attempt of [1, 2]) {
+    const started = Date.now()
+    await dispatcher.idle({ timeoutMs: 60 })
+    assert.ok(Date.now() - started >= 40, `the ${attempt}. wait ended before its timeout`)
+  }
+  assert.equal(dispatcher.running(), false)
 })

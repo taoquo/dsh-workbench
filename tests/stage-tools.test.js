@@ -565,3 +565,55 @@ test('network levels: web-read keeps retrieval and refuses tools that act remote
   }))
   assert.deepEqual(narrowed.granted, ['read', 'web_search', 'browser_click'])
 })
+
+test('a write or command tool under another name is refused as a class error too', () => {
+  // The fixed lists know the tools the host ecosystem ships; these are the
+  // names those tools are given when a package or an MCP server renames them.
+  const renamed = [
+    'write_file', 'fs_write', 'mcp__fs__write', 'edit_file', 'delete_file', 'move_file', 'str_replace',
+    'run_shell', 'run_command', 'run_terminal_cmd', 'execute_script', 'mcp__shell__bash',
+  ]
+  for (const name of renamed) {
+    const result = resolveStageTools(stage({
+      configured: ['read', name],
+      writable: [],
+      shell: [],
+      capabilities: ['read', 'analyze', 'edit', 'execute'],
+      isolation: WORKTREE,
+    }))
+    assert.deepEqual(result.granted, ['read'], `${name} must not be granted from the read list`)
+    assert.equal(reasonFor(result, name), 'class', `${name} is refused for its class`)
+  }
+  // A name that only looks like one is still a read tool.
+  for (const name of ['read', 'read_many_files', 'list_directory', 'run_query', 'search_files', 'find_by_name']) {
+    const result = resolveStageTools(stage({ configured: [name], writable: [], shell: [] }))
+    assert.deepEqual(result.granted, [name], `${name} is a read tool`)
+  }
+  // The workbench's own tools are graded by the workbench's rule, not by a
+  // verb in their name.
+  const own = resolveStageTools(stage({
+    configured: ['workbench_create_task', 'workbench_list_tasks'], writable: [], shell: [],
+  }))
+  assert.deepEqual(own.granted, ['workbench_create_task', 'workbench_list_tasks'])
+})
+
+test('a tool that is remote by name passes at web-full alone', () => {
+  const remote = ['http_request', 'mcp__slack__post_message', 'send_email', 'download_file', 'browser_click_button']
+  const base = {
+    configured: ['read', ...remote], writable: [], shell: [], capabilities: ['read'], isolation: WORKTREE,
+  }
+  assert.deepEqual(resolveStageTools(stage({ ...base, network: 'web-full' })).granted, ['read', ...remote])
+
+  // Whether such a tool only reads is not knowable from its name, so at
+  // `web-read` it is refused — unless it is a web tool that acts.
+  const read = resolveStageTools(stage({ ...base, network: 'web-read' }))
+  assert.deepEqual(read.granted, ['read'])
+  assert.deepEqual(denied(read), [
+    'http_request:network-unknown', 'mcp__slack__post_message:network-unknown', 'send_email:network-unknown',
+    'download_file:network-unknown', 'browser_click_button:network-action',
+  ])
+
+  const none = resolveStageTools(stage({ ...base, network: 'none' }))
+  assert.deepEqual(none.granted, ['read'])
+  assert.deepEqual(denied(none), remote.map((name) => `${name}:network`))
+})

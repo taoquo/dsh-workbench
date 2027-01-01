@@ -73,6 +73,14 @@ function networkValue(rank) {
   return rank === 0 ? 'none' : (rank === 1 ? 'web-read' : 'web-full')
 }
 
+/**
+ * The autonomy a task may have under a ceiling: the stricter of what it was
+ * given and what the policy allows. A ceiling of null allows anything.
+ */
+export function cappedAutonomy(value, ceiling) {
+  return tighterAutonomy(value, ceiling)
+}
+
 function tighterAutonomy(left, right) {
   if (left === null || left === undefined) return right ?? null
   if (right === null || right === undefined) return left

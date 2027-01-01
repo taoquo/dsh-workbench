@@ -316,6 +316,19 @@ export function createWorkspaceManager({
   }
 
   /**
+   * Whether the worktree holds anything a commit would take. A worktree whose
+   * status cannot be read is an error, not a clean worktree: nothing is
+   * deleted on the strength of a question git could not answer.
+   */
+  async function isDirty(path) {
+    try {
+      return await git.isDirty(path)
+    } catch (error) {
+      throw gitFailure(error, `reading the status of ${path} failed`)
+    }
+  }
+
+  /**
    * The reviewable change set. A `GitError` from here means the snapshot could
    * not be taken — a diff that cannot be computed is something the caller
    * records, not something that fails a run.
@@ -350,11 +363,21 @@ export function createWorkspaceManager({
    */
   async function sweep({ repoRoots = [], registered = [] } = {}) {
     const rootReal = await canonicalPath(worktreesDir)
-    const rows = new Map()
-    for (const row of Array.isArray(registered) ? registered : []) {
-      if (row === null || typeof row !== 'object' || typeof row.path !== 'string' || row.path === '') continue
-      rows.set(await canonicalPath(row.path), row)
+    // `registered` is the rows that claim a worktree: an array, or a function
+    // that reads them when it is called. A function is asked again with each
+    // repository's lane held, so a worktree prepared since the sweep began is
+    // not taken for an orphan.
+    const readRows = async () => {
+      const rows = new Map()
+      const current = typeof registered === 'function' ? await registered() : registered
+      for (const row of Array.isArray(current) ? current : []) {
+        if (row === null || typeof row !== 'object' || typeof row.path !== 'string' || row.path === '') continue
+        rows.set(await canonicalPath(row.path), row)
+      }
+      return rows
     }
+    const live = typeof registered === 'function'
+    let rows = await readRows()
 
     const seen = new Set()
     const roots = []
@@ -379,19 +402,27 @@ export function createWorkspaceManager({
       if (typeof root !== 'string' || root === '') return null
       const key = await canonicalPath(root)
       if (listings.has(key)) return listings.get(key)
-      return inRepository(root, async () => {
-        try {
-          return await git.listWorktrees(root)
-        } catch (error) {
-          warn(`workbench: listing the worktrees of ${root} failed: ${describe(error)}`)
-          return null
-        }
-      })
+      // The caller already holds this root's lane. Asking through
+      // `inRepository` here would queue the listing behind the very task that
+      // is waiting for it, and neither would ever run.
+      let worktrees = null
+      try {
+        worktrees = await git.listWorktrees(root)
+      } catch (error) {
+        warn(`workbench: listing the worktrees of ${root} failed: ${describe(error)}`)
+      }
+      listings.set(key, worktrees)
+      return worktrees
     }
 
     await Promise.all(roots.map((root) => inRepository(root, async () => {
+      let key = null
       try {
-        const key = await canonicalPath(root)
+        key = await canonicalPath(root)
+        // No preparation of this repository is in flight while its lane is
+        // held here, and a worktree is written down before it is made: what
+        // exists on disk is claimed by a row read now.
+        if (live) rows = await readRows()
         const worktrees = await git.listWorktrees(root)
         listings.set(key, worktrees)
         for (const worktree of worktrees) {
@@ -402,11 +433,20 @@ export function createWorkspaceManager({
           // No row claims it, but a worktree with changes nobody committed is
           // not garbage: a database that was reset leaves work behind, and the
           // sweep is not allowed to be the thing that throws it away. It is
-          // reported for a person to decide.
-          if ((await git.statusPorcelain(worktree.path)).length > 0) {
+          // reported for a person to decide. One whose status cannot be read
+          // is kept for the same reason: it cannot be told from one that
+          // holds work.
+          let dirty
+          try {
+            dirty = await git.isDirty(worktree.path)
+          } catch (error) {
+            dirty = null
+            warn(`workbench: keeping the orphaned worktree ${spelled}: its status could not be read (${describe(error)})`)
+          }
+          if (dirty !== false) {
             strays.push(spelled)
             kept.add(worktree.path)
-            warn(`workbench: keeping the orphaned worktree ${spelled}: it has uncommitted changes and no run claims it`)
+            if (dirty === true) warn(`workbench: keeping the orphaned worktree ${spelled}: it has uncommitted changes and no run claims it`)
             continue
           }
           try {
@@ -419,10 +459,14 @@ export function createWorkspaceManager({
         await git.pruneWorktrees(root)
         pruned.push(root)
       } catch (error) {
+        // A root whose worktrees could not be listed is remembered as
+        // unanswerable, so the pass below does not ask it again.
+        if (key !== null && !listings.has(key)) listings.set(key, null)
         warn(`workbench: sweeping ${root} failed: ${describe(error)}`)
       }
     })))
 
+    if (live) rows = await readRows()
     let entries = []
     try {
       entries = await readdir(worktreesDir, { withFileTypes: true })
@@ -452,7 +496,17 @@ export function createWorkspaceManager({
       // repository locked, so the answer cannot change between the question
       // and the decision.
       await inRepository(row.repoRoot, async () => {
-        const worktrees = await worktreesOf(row.repoRoot)
+        let worktrees = await worktreesOf(row.repoRoot)
+        if (live && worktrees !== null && !worktrees.some((worktree) => worktree.path === real)) {
+          // The listing is the one the first pass took. A worktree prepared
+          // since then is not in it, so the question is asked again, with the
+          // lane held, before the directory is reported as a stray.
+          try {
+            worktrees = await git.listWorktrees(row.repoRoot)
+          } catch {
+            worktrees = null
+          }
+        }
         if (worktrees !== null && !worktrees.some((worktree) => worktree.path === real)) strays.push(dir)
       })
     }
@@ -504,6 +558,7 @@ export function createWorkspaceManager({
     merge: (input) => operation('merge', () => merge(input)),
     cleanup: (input) => operation('cleanup', () => cleanup(input)),
     summarize: (path) => operation('summarize', () => summarize(path)),
+    isDirty: (path) => operation('isDirty', () => isDirty(path)),
     diff: (input) => operation('diff', () => diff(input)),
     sweep: (input) => operation('sweep', () => sweep(input)),
     dispose,
