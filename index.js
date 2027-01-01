@@ -39,6 +39,10 @@ const PLUGIN_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.
 
 const reasonOf = (error) => (error instanceof Error ? error.message : String(error))
 
+/** How often boot recovery asks again for a runtime that was missing at boot, and for how long it waits for one. */
+const RECOVERY_WAIT_MS = 1000
+const RECOVERY_WAIT_LIMIT_MS = 120_000
+
 /**
  * The host does not take a plugin's prefix handler away when that plugin is
  * disposed, and a reload applies the plugin again beside it. So the handler
@@ -387,6 +391,65 @@ export function apply(ctx, config = {}) {
     if (disposed || service.processInfo().mode !== 'active') return
     service.startDispatcher({ intervalMs: cfg.dispatcherIntervalMs })
   }
+
+  /**
+   * Boot recovery: anything the previous process was holding is lost, and gets
+   * a fresh attempt from its last checkpoint.
+   *
+   * A host registers its agent services after its plugins, so at boot the
+   * configured runtime can be missing. Recovery is then skipped — and the
+   * question is not asked again, so a stage the last process was running when
+   * it crashed would stay "running" with nobody holding it until a person
+   * recovered it by hand. So when it is skipped for that reason it is asked
+   * again as soon as the runtime is there.
+   */
+  let recoveryPending = false
+  const recoverLost = () => {
+    try {
+      const recovered = service.recover({ staleMs: cfg.recoveryStaleMs })
+      recoveryPending = recovered.reason === 'runtime_unavailable'
+      if (recovered.recovered.length > 0) {
+        // A warning, not a log line: on a real host the logger shows nothing,
+        // and a stage that was replaced is something to see.
+        warn(`boot recovery replaced ${recovered.recovered.length} lost assignment(s)`)
+      } else if (recoveryPending) {
+        warn(
+          `boot recovery is waiting for the runtime "${recovered.runtime}" (${recovered.detail}); `
+          + 'it runs as soon as the runtime is available',
+        )
+      }
+      return recovered
+    } catch (error) {
+      warn(`boot recovery failed: ${error.message}`)
+      return null
+    }
+  }
+  const waitForRuntimeThenRecover = () => {
+    const deadline = Date.now() + RECOVERY_WAIT_LIMIT_MS + cfg.recoveryStaleMs
+    let availableSince = null
+    const timer = setInterval(() => {
+      if (disposed || Date.now() > deadline) {
+        clearInterval(timer)
+        if (!disposed) {
+          warn('boot recovery gave up waiting for the runtime; lost executions can be recovered from 设置 → 投递队列')
+        }
+        return
+      }
+      // Only the owner recovers, and only once the runtime is there.
+      if (service.processInfo().mode !== 'active' || !service.runtimeInfo().available) return
+      if (availableSince === null) availableSince = Date.now()
+      // An assignment the last process left is not stale until it has been
+      // quiet for `recoveryStaleMs`, and a crash that just happened is
+      // younger than that. So recovery is asked again, once a second, for as
+      // long as that window lasts — asking once, the moment the runtime
+      // appears, can be too early by seconds. It is not stopped by a
+      // recovery that already found something: a crash can leave several
+      // stages, and the one that was running is the youngest.
+      recoverLost()
+      if (Date.now() - availableSince > cfg.recoveryStaleMs + RECOVERY_WAIT_MS) clearInterval(timer)
+    }, RECOVERY_WAIT_MS)
+    timer.unref?.()
+  }
   const activate = async () => {
     if (disposed || activating) return
     activating = true
@@ -401,22 +464,8 @@ export function apply(ctx, config = {}) {
       } catch (error) {
         warn(`the scheduled backup failed: ${error.message}`)
       }
-      // Boot recovery runs before the first dispatch: anything the previous
-      // process was holding is lost, and gets a fresh attempt from its last
-      // checkpoint.
-      try {
-        const recovered = service.recover({ staleMs: cfg.recoveryStaleMs })
-        if (recovered.recovered.length > 0) {
-          ctx.logger?.info?.(`workbench: recovered ${recovered.recovered.length} lost assignment(s)`)
-        } else if (recovered.reason === 'runtime_unavailable') {
-          warn(
-            `boot recovery skipped: the configured runtime "${recovered.runtime}" is unavailable `
-            + `(${recovered.detail}); live assignments are left as they are`,
-          )
-        }
-      } catch (error) {
-        warn(`boot recovery failed: ${error.message}`)
-      }
+      // Boot recovery runs before the first dispatch.
+      recoverLost()
       // Closed tasks keep nothing: the streams of archived and canceled tasks are
       // dropped here, so the store does not grow with evidence nobody will read.
       try {
@@ -467,6 +516,7 @@ export function apply(ctx, config = {}) {
       activating = false
     }
     startDispatcher()
+    if (recoveryPending) waitForRuntimeThenRecover()
   }
 
   const ownership = service.startOwnership({

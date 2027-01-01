@@ -4,7 +4,10 @@ import { createServer } from 'node:http'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { OWNER_COOKIE, apiJson, collectStderr, dropTempDir, stubConnection, tempDir } from './helpers.js'
+import { openDatabase } from '../src/persistence/db.js'
+import { createWorkbenchService } from '../src/application/service.js'
+import { inertRuntime, readyItem } from './fixtures.js'
+import { OWNER_COOKIE, apiJson, collectStderr, dropTempDir, registryOf, stubConnection, tempDir } from './helpers.js'
 
 // The plugin writes its warnings to the error stream; this file collects them.
 collectStderr()
@@ -308,3 +311,64 @@ test('a skill a person disables leaves the host catalogue, and comes back when i
     dropTempDir(dir)
   }
 })
+
+for (const STALE_MS of [0, 1500]) {
+test(`boot recovery runs once the runtime appears and the lost stage is stale (window ${STALE_MS} ms)`, async () => {
+  // A host registers its agent services after its plugins. A process that
+  // crashed mid-stage leaves an assignment nobody holds; at boot the runtime
+  // is not there yet, so recovery is skipped — and must not stay skipped.
+  // The stage is younger than the staleness window when the runtime appears,
+  // which is what a crash a moment before the restart looks like.
+  const dir = tempDir('wb-entry-recover-')
+  const dbPath = join(dir, 'workbench.sqlite')
+  let itemId = null
+  let runId = null
+  let assignmentId = null
+  {
+    const seeded = openDatabase(dbPath)
+    const service = createWorkbenchService({
+      db: seeded, dbPath, rootPath: dir, warn: () => {}, registry: registryOf(inertRuntime()),
+    })
+    const item = readyItem(service)
+    service.transition({ id: item.id, to: 'queued', expectedRevision: item.revision })
+    const started = service.startRun({ workItemId: item.id })
+    itemId = item.id
+    runId = started.run.id
+    assignmentId = started.assignment.id
+    seeded.close()
+  }
+
+  const base = fakeHost()
+  let runtimeThere = false
+  const agents = { factory: {}, create: async () => { throw new Error('the dispatcher is not started in this test') } }
+  const sessions = { create() {}, list() {} }
+  const ctx = {
+    ...base.ctx,
+    get: (name) => (runtimeThere && (name === 'agents' || name === 'sessions')
+      ? (name === 'agents' ? agents : sessions)
+      : base.ctx.get(name)),
+  }
+  const { service, db } = apply(ctx, scratchConfig(dir, { runtime: 'dsh', recoveryStaleMs: STALE_MS }))
+  try {
+    assert.ok(
+      base.log.warn.some((message) => /boot recovery is waiting for the runtime "dsh"/.test(message)),
+      'the boot says recovery is waiting, not that it was skipped',
+    )
+    assert.equal(service.listEvents(itemId).some((event) => event.type === 'assignment.recovered'), false)
+
+    runtimeThere = true
+    const deadline = Date.now() + 8000
+    while (Date.now() < deadline && !base.log.warn.some((message) => /replaced 1 lost assignment/.test(message))) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.ok(base.log.warn.some((message) => /replaced 1 lost assignment/.test(message)), 'recovery ran once the runtime was there')
+    const assignments = service.getRun(runId).assignments
+    assert.equal(assignments.length, 2, 'the lost stage has a replacement')
+    assert.equal(assignments.find((entry) => entry.id === assignmentId).status, 'lost')
+    assert.equal(assignments.find((entry) => entry.id !== assignmentId).attempt, 2)
+  } finally {
+    base.disposers.forEach((dispose) => dispose())
+    db.close()
+  }
+})
+}
