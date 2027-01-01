@@ -486,3 +486,58 @@ test('a step that fails is rolled back whole, and a rollback that fails does not
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('the store itself refuses a second decision and a second execution of an approval', () => {
+  withDb(({ db }) => {
+    const ro = createRuntimeRepo(db)
+    const approval = ro.createApproval({
+      workItemId: null,
+      actionType: 'publish',
+      actionHash: 'a'.repeat(64),
+      payload: { target: 'the page' },
+      summary: 'publish the page',
+      requestedBy: 'agent:model',
+    })
+    assert.equal(approval.status, 'pending')
+
+    const decided = ro.decideApproval(approval.id, { status: 'approved', decidedBy: 'human:tester', note: 'go' })
+    assert.equal(decided.status, 'approved')
+    // The row says decided; a second decision changes nothing.
+    assert.equal(ro.decideApproval(approval.id, { status: 'rejected', decidedBy: 'human:other', note: 'no' }), null)
+    const row = ro.getApproval(approval.id)
+    assert.equal(row.status, 'approved')
+    assert.equal(row.decidedBy, 'human:tester')
+    assert.equal(row.decisionNote, 'go')
+
+    const consumed = ro.consumeApproval(approval.id)
+    assert.ok(consumed.consumedAt)
+    assert.equal(ro.consumeApproval(approval.id), null, 'a second execution changes nothing')
+    assert.equal(ro.getApproval(approval.id).consumedAt, consumed.consumedAt)
+
+    // An approval that was never approved is not consumed either.
+    const pending = ro.createApproval({
+      workItemId: null, actionType: 'publish', actionHash: 'b'.repeat(64), payload: {}, summary: 'publish again',
+    })
+    assert.equal(ro.consumeApproval(pending.id), null)
+    assert.equal(ro.getApproval(pending.id).consumedAt, null)
+  })
+})
+
+test('the lookups that run on every stage, artifact write and review are indexed', () => {
+  withDb(({ db }) => {
+    const plan = (sql) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join(' | ')
+    assert.match(
+      plan('SELECT * FROM execution_grant WHERE assignment_id = ? ORDER BY created_at DESC, rowid DESC'),
+      /idx_grant_assignment/,
+    )
+    assert.match(plan('SELECT COALESCE(MAX(version), 0) AS v FROM artifact WHERE uri = ?'), /idx_artifact_uri/)
+    assert.match(
+      plan("SELECT * FROM review_comment WHERE work_item_id = ? AND status = 'open' ORDER BY created_at ASC, rowid ASC"),
+      /idx_review_comment_item/,
+    )
+    assert.match(
+      plan('SELECT * FROM approval_request WHERE work_item_id = ? ORDER BY created_at DESC LIMIT ?'),
+      /idx_approval_item/,
+    )
+  })
+})

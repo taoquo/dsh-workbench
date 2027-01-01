@@ -8,7 +8,7 @@ owned by the plugin; the Web UI, the model tools and plain HTTP all go through
 the same domain rules, so a task cannot be completed by any path that skips its
 evidence.
 
-> **Status: 0.2.9, pre-1.0.** The store schema (v19) and the HTTP API are
+> **Status: 0.2.9, pre-1.0.** The store schema (v20) and the HTTP API are
 > versioned, but both may still change between minor versions. Verified against
 > DSH `0.2.2-rc.5` on the `web` profile.
 
@@ -38,7 +38,7 @@ can review. The workbench adds the parts around it:
 
 | Surface | What it does |
 |---|---|
-| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v19) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items (including a task-level preferred agent profile), dependencies (gate + inputs), artifact roles, task mounts, task sources (connector references), workspace and project policy, domain events, outbox, workflow runs/stages, assignments, grants with their policy snapshot, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
+| Store | SQLite (WAL, foreign keys, `PRAGMA user_version` migrations, schema v20) at `~/.dsh/workbench/workbench.sqlite`: workspaces, projects, work items (including a task-level preferred agent profile), dependencies (gate + inputs), artifact roles, task mounts, task sources (connector references), workspace and project policy, domain events, outbox, workflow runs/stages, assignments, grants with their policy snapshot, approvals, verifications, queued commands, automation triggers, run workspaces, activity entries, review comments, review rounds |
 | Domain | 10-state work-item machine, revision CAS, acyclic dependencies, completion gated on verified required criteria **and acceptance of the run's primary deliverable**, one event per state change |
 | Orchestration | 7 workflows (`investigation`, `research`, `feature`, `bug-fix`, `document`, `review`, `shipping`) with a deterministic keyword/type router that records its reason; each stage names a playbook under `packs/core/playbooks/` and the principle numbers that govern it, both injected into that stage's prompt; runs always end in `awaiting_review` |
 | Execution | runtime port with two adapters: `dsh` creates one real agent per stage, `local` is a deterministic simulator; per-profile model routing (`stageModels`), a cross-model independent reviewer (`reviewModel`), and stage-level fan-out (2–4 parallel slices whose text is merged); one ordered activity stream per run; stage tools resolved once per stage from the deployment lists, the workspace policy, the manifest capabilities, the run's isolation and the network switch; transactional outbox + dispatcher with backoff and boot recovery of lost assignments; a run is refused when the configured runtime is unavailable rather than quietly started on another adapter |
@@ -57,8 +57,8 @@ can review. The workbench adds the parts around it:
 | Web UI | full-page 工作台 panel and sidebar entry: 焦点 / 工作 / 项目 / 团队 / 能力库 / 活动 / 分析 / 设置; 看板 (with Project, Priority and Agent swimlanes), 列表 and 计划图 views; a task room with Brief / 进展 / 交付物 / 证据 / 计划; a global activity explorer with an advanced inspector; a command palette (⌘K) |
 | Model tools | `workbench_create_task`, `workbench_list_tasks`, `workbench_update_status`, `workbench_verify_criterion`, `workbench_start_run`, `workbench_run_status`, `workbench_record_verification`, `workbench_file_info`, `workbench_web_search`, `workbench_web_fetch` |
 | Skills | 8 bundled under `packs/core/skills/`: `workbench-mode`, `task-shaping`, `architect`, `interrogate`, `investigation`, `prove-it-works`, `research`, `verify-project` |
-| Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
-| Tests | 859 tests, `node --test`, no install step |
+| Release | `VACUUM INTO` backups with the deliverable and attachment files beside them (the newest ten automatic and thirty manual backups are kept; one is taken at start when the newest is more than a day old), a staged restore, `PRAGMA integrity_check` when the store is opened and on demand, property / chaos / restart tests |
+| Tests | 880 tests, `node --test`, no install step |
 
 ## Requirements
 
@@ -294,7 +294,8 @@ stage may use, one per line (trimmed and deduplicated on save; empty sends
 it cannot grant a tool the deployment does not offer; see Runtime for what the
 deployment offers. A new task starts at
 `defaultAutonomy` (unless the brief picks a level), and `maxAutonomy` is the
-ceiling no task can exceed — the two are separate, so setting a default does
+ceiling no task can exceed: a task is capped by it when it is created and
+whenever it is changed — the two are separate, so setting a default does
 not widen what the workspace allows. The same policy accepts
 `scripts: { setup, cleanup, envPassthrough }` for the scripts a worktree runs
 around its stages. 设置 → 工作区与权限 edits all three: setup and cleanup
@@ -431,9 +432,9 @@ periods can be judged instead of coming back `inconclusive`; the reviewer may
 compare the report against those facts and nothing else. The recommendation is
 evidence: it appears next to each criterion in 证据, and it settles nothing by
 itself. Every finished run is reviewed automatically as it lands in
-`awaiting_review`; on an `assisted` or `manual` task the human applies the
-recommendation with 按建议判定, while a `bounded_auto` task applies it on its
-own. Set `autoReviewOnFinish: false` in the bundle config to require an
+`awaiting_review`; the human applies the recommendation with 按建议判定 — no
+autonomy level applies it on its own. Set `autoReviewOnFinish: false` in the
+bundle config to require an
 explicit review: no reviewer is started when a run lands in `awaiting_review`,
 and the recommendation only exists once a person asks for one with
 `POST /commands/auto-review`. `inconclusive` verdicts are never applied — "I
@@ -659,7 +660,7 @@ fails when the two disagree.
 | `POST /commands/decide-approval` | approve/reject and optionally execute; only a person may decide |
 | `POST /commands/execute-approved` | execute an already-approved action exactly once |
 | `POST /commands/record-verification` | record a verification run for a stage |
-| `POST /commands/backup` | `VACUUM INTO` a timestamped copy under `~/.dsh/workbench/backups/`, with the deliverable and attachment files beside it; the newest ten are kept. The same backup is taken at start when the newest one is more than a day old |
+| `POST /commands/backup` | `VACUUM INTO` a timestamped copy under `~/.dsh/workbench/backups/`, with the deliverable and attachment files beside it; the newest thirty manual backups are kept, and the newest ten automatic ones. The same backup is taken at start when the newest one is more than a day old |
 | `POST /commands/restore` | check a backup from that directory and stage it as the store; it becomes the store at the next start of the host |
 | `POST /commands/cancel-restore` | cancel a staged restore (a person's decision); the marker is removed at once, the next start keeps the current store, and `409 CONFLICT` is returned when nothing is staged |
 
@@ -765,7 +766,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Development
 
 ```bash
-npm test               # 859 tests, node --test; there is nothing to install
+npm test               # 880 tests, node --test; there is nothing to install
 npm run check:client   # the bundled client.js matches client/src
 npm run build:client   # rebuild client.js after editing client/src
 npm run lint           # syntax, whitespace, dictionary parity, stale bundle

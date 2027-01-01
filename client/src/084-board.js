@@ -22,8 +22,16 @@
      */
     function trapDialogTab(event) {
       if (event.key !== 'Tab') return
-      const root = event.currentTarget.querySelector('[role="dialog"], [role="alertdialog"]')
-      if (root === null) return
+      const selector = '[role="dialog"], [role="alertdialog"]'
+      const current = event.currentTarget
+      // The handler sits on the backdrop for a dialog with a field, and on the
+      // dialog itself for a bare confirm. `querySelector` never matches the
+      // element it is called on, so a confirm — which is its own handler —
+      // was not found, and Tab walked out onto the page behind it.
+      const root = typeof current.matches === 'function' && current.matches(selector)
+        ? current
+        : current.querySelector(selector)
+      if (root === null || root === undefined) return
       const focusable = Array.from(root.querySelectorAll(
         'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'))
       if (focusable.length === 0) return
@@ -86,24 +94,27 @@
       }
     }
 
-    // The ref callback every scrolling strip uses. It keeps the detach function
-    // in a ref and calls it from an unmount effect, so the cleanup runs on the
-    // React versions that ignore a ref's return value as well as the ones that
-    // honour it.
+    // The ref callback every scrolling strip uses. One strip, one release: a
+    // grouped board gives the same callback to every lane, and a single slot
+    // released the lane before the last one as soon as the next was attached.
+    // The releases are all called from an unmount effect, so the cleanup runs
+    // on the React versions that ignore a ref's return value as well as on
+    // the ones that honour it.
     function useScrollEdges() {
-      const detach = React.useRef(null)
+      const attached = React.useRef(new Map())
       React.useEffect(() => () => {
-        if (detach.current !== null) detach.current()
-        detach.current = null
+        for (const release of attached.current.values()) release()
+        attached.current.clear()
       }, [])
       return React.useCallback((node) => {
-        if (detach.current !== null) {
-          detach.current()
-          detach.current = null
-        }
-        if (node === null || node === undefined) return
+        if (node === null || node === undefined) return undefined
         const release = trackScrollEdges(node)
-        detach.current = typeof release === 'function' ? release : null
+        if (typeof release !== 'function') return undefined
+        attached.current.set(node, release)
+        return () => {
+          if (attached.current.get(node) === release) attached.current.delete(node)
+          release()
+        }
       }, [])
     }
 

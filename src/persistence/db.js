@@ -1,10 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { migrate, SCHEMA_VERSION } from './migrations.js'
 import { integrityOf } from './integrity.js'
 import { trackOpenStore } from './open-stores.js'
-import { applyPendingRestore } from './store-recovery.js'
+import { applyPendingRestore, storesMovedAside } from './store-recovery.js'
 
 /** What the integrity check said when each connection was opened. */
 const health = new WeakMap()
@@ -36,6 +36,19 @@ export function storeHealth(db) {
 export function openDatabase(dbPath, options = {}) {
   mkdirSync(dirname(dbPath), { recursive: true })
   const restore = applyPendingRestore(dbPath, options)
+  // A store that is missing is a new store — unless one that was moved aside
+  // is still beside it. Creating an empty one there would leave the real
+  // store under a name nobody reads, and the workbench would start over on
+  // it. The store is not opened; the caller says so, and a restore can be
+  // staged for the next start.
+  const movedAside = existsSync(dbPath) ? [] : storesMovedAside(dbPath)
+  if (movedAside.length > 0) {
+    throw new Error(
+      `the store at ${dbPath} is missing, but ${movedAside[0]} is beside it: `
+      + 'a restore moved the store aside and did not finish. Put that file back, or remove it, '
+      + 'and start the workbench again',
+    )
+  }
   const db = new DatabaseSync(dbPath)
   // Recorded before anything can go wrong below: a connection that is open
   // holds the file, whatever state the store turns out to be in, and a later
@@ -67,6 +80,20 @@ export function openDatabase(dbPath, options = {}) {
 
 /** How deep each connection is inside `transaction`. */
 const depth = new WeakMap()
+
+/** The check each write transaction of a connection runs before its first statement. */
+const fences = new WeakMap()
+
+/**
+ * Make every write transaction of `db` ask `check` first, inside the
+ * transaction and after the write lock: what the check reads cannot change
+ * between its answer and the first write. A check that throws rolls the
+ * transaction back; `null` takes the fence away.
+ */
+export function setWriteFence(db, check) {
+  if (check === null || check === undefined) fences.delete(db)
+  else fences.set(db, check)
+}
 
 /**
  * Run `fn` inside one short write transaction. Never put model calls, file
@@ -106,6 +133,7 @@ export function transaction(db, fn) {
   db.exec('BEGIN IMMEDIATE')
   depth.set(db, 1)
   try {
+    fences.get(db)?.()
     const value = fn()
     db.exec('COMMIT')
     return value

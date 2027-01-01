@@ -6,7 +6,7 @@
 SQLite 库里；Web 界面、模型工具和 HTTP 接口走的是同一套领域规则，所以任何一条路径都无法绕过证据
 把任务标记为完成。
 
-> **状态：0.2.9，1.0 之前。** 库结构（schema v19）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
+> **状态：0.2.9，1.0 之前。** 库结构（schema v20）和 HTTP API 都有版本，但两者在小版本之间仍可能变化。
 > 已在 DSH `0.2.2-rc.5`（`web` profile）上验证。
 
 ## 为什么需要它
@@ -29,7 +29,7 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 
 | 面 | 做什么 |
 |---|---|
-| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v19），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务（含任务级首选执行角色）、依赖（解锁条件 + 输入）、产物角色、任务挂载、任务来源（连接器引用）、工作区与项目策略、领域事件、outbox、运行/阶段、分配、带策略快照的授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
+| 存储 | SQLite（WAL、外键、`PRAGMA user_version` 迁移、schema v20），默认在 `~/.dsh/workbench/workbench.sqlite`：工作区、项目、任务（含任务级首选执行角色）、依赖（解锁条件 + 输入）、产物角色、任务挂载、任务来源（连接器引用）、工作区与项目策略、领域事件、outbox、运行/阶段、分配、带策略快照的授权、审批、验证、排队指令、自动化触发器、运行工作区、活动条目、评审意见、评审轮次 |
 | 领域 | 10 状态的任务状态机、修订号 CAS、无环依赖、完成必须同时满足「必填标准已验证」**和「主交付物已接受」」、每次状态变化写一条事件 |
 | 编排 | 7 个工作流（`investigation`、`research`、`feature`、`bug-fix`、`document`、`review`、`shipping`）加一个确定性的关键词/类型路由器，路由理由会被记录；每个阶段指明 `packs/core/playbooks/` 下的一个 playbook 和约束它的原则编号，两者都会注入该阶段的提示词；运行总是停在 `awaiting_review` |
 | 执行 | 运行时端口有两个适配器：`dsh` 为每个阶段创建一个真实 agent，`local` 是确定性模拟器；按 profile 的模型路由（`stageModels`）、跨模型的独立审核（`reviewModel`）、阶段级扇出（2–4 个并行切片，文本合并）；每次运行一条有序活动流；阶段的工具在阶段开始时一次性确定，取自部署清单、工作区策略、清单能力、运行的隔离方式和网络开关；事务性 outbox + 调度器（带退避和启动恢复）；配置好的运行时不可用时，运行会被拒绝，而不是悄悄换到另一个适配器上执行 |
@@ -48,8 +48,8 @@ Agent 宿主能跑一轮模型对话，但「一轮对话」不是可以被人�
 | Web 界面 | 全页的「工作台」面板和侧栏入口：焦点 / 工作 / 项目 / 团队 / 能力库 / 活动 / 分析 / 设置；看板（可按项目、优先级、Agent 分泳道）、列表、计划图三种视图；任务房间有 Brief / 进展 / 交付物 / 证据 / 计划；跨任务全局活动页与高级检查；命令面板（⌘K） |
 | 模型工具 | `workbench_create_task`、`workbench_list_tasks`、`workbench_update_status`、`workbench_verify_criterion`、`workbench_start_run`、`workbench_run_status`、`workbench_record_verification`、`workbench_file_info`、`workbench_web_search`、`workbench_web_fetch` |
 | 技能 | `packs/core/skills/` 下自带 8 个：`workbench-mode`、`task-shaping`、`architect`、`interrogate`、`investigation`、`prove-it-works`、`research`、`verify-project` |
-| 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（保留最新 10 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
-| 测试 | 859 个测试，`node --test`，不需要安装任何依赖 |
+| 发布 | `VACUUM INTO` 备份，交付物和附件文件一并放在旁边（自动备份保留最新 10 份，手动备份保留最新 30 份；启动时如果最新的一份超过一天会自动备份一次）、分阶段的恢复、打开库时和按需的 `PRAGMA integrity_check`、性质/混沌/重启测试 |
+| 测试 | 880 个测试，`node --test`，不需要安装任何依赖 |
 
 ## 环境要求
 
@@ -227,8 +227,8 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 （`web-read` / `web-full` / `none`）、可选的工具清单、`defaultAutonomy` 和 `maxAutonomy`。工具清单
 每行一个阶段可用的工具名（保存时去掉空行、去重；留空发送 `tools: null`，沿用部署允许的工具）；
 清单只能收窄工具，不能授予部署没有的工具，部署提供哪些见「运行时」。新任务从
-`defaultAutonomy` 开始（除非 brief 里选了级别），`maxAutonomy` 是任何任务都不能超过的上限——两者
-分开，所以设默认值不会放宽工作区允许的范围。同一个策略还接受
+`defaultAutonomy` 开始（除非 brief 里选了级别），`maxAutonomy` 是任何任务都不能超过的上限：任务
+在创建时、以及每次被修改时都会按它封顶——两者分开，所以设默认值不会放宽工作区允许的范围。同一个策略还接受
 `scripts: { setup, cleanup, envPassthrough }`，用来配置 worktree 在阶段前后运行的脚本。
 「设置 → 工作区与权限」可以一起编辑这三项：setup 和 cleanup 命令，以及要透传的环境变量名（每行一个，
 保存时去掉空行、去重；`PATH`、`HOME`、`LANG`、`TERM`、`WORKBENCH_*` 等保留名在脚本运行时会被忽略）。
@@ -317,8 +317,8 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 带一份固定的事实基础——带 UTC 偏移的当前本地时间，以及任务自己的创建/截止日期——所以关于日期或
 时间段的标准可以被判断，而不是回来一个 `inconclusive`；审核者只能拿报告和这些事实比较。推荐
 意见是证据：它出现在「证据」里每条标准旁边，自己不做任何决定。每个完成的运行在落到
-`awaiting_review` 时都会被自动审核；`assisted` 或 `manual` 的任务由人点「按建议判定」来应用推荐，
-`bounded_auto` 的任务自己应用。在 bundle 配置里设 `autoReviewOnFinish: false` 可以要求显式审核：
+`awaiting_review` 时都会被自动审核；推荐由人点「按建议判定」来应用，任何自主度都不会自己应用。
+在 bundle 配置里设 `autoReviewOnFinish: false` 可以要求显式审核：
 运行落到 `awaiting_review` 时不会启动审核者，只有当人用 `POST /commands/auto-review` 明确请求时才
 会有推荐。`inconclusive` 的判定永远不会被应用——「我判断不了」是去看的理由，不是一个判定。推荐属于它读过
 报告的那次运行：之后有新的运行交付过时，它会被拒绝，而不是套用到没人审核过的工作上。不做
@@ -522,7 +522,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 | `POST /commands/decide-approval` | 批准/拒绝并可选执行；只有人能决定 |
 | `POST /commands/execute-approved` | 恰好执行一次已批准的动作 |
 | `POST /commands/record-verification` | 为某个阶段记录一次验证运行 |
-| `POST /commands/backup` | 用 `VACUUM INTO` 在 `~/.dsh/workbench/backups/` 下做一份带时间戳的拷贝，交付物和附件文件一并放在旁边；保留最新 10 份。启动时如果最新的一份超过一天，会自动做同样的备份 |
+| `POST /commands/backup` | 用 `VACUUM INTO` 在 `~/.dsh/workbench/backups/` 下做一份带时间戳的拷贝，交付物和附件文件一并放在旁边；手动备份保留最新 30 份，自动备份保留最新 10 份。启动时如果最新的一份超过一天，会自动做同样的备份 |
 | `POST /commands/restore` | 检查该目录下的一份备份并把它暂存为库；宿主下次启动时它成为正式的库 |
 | `POST /commands/cancel-restore` | 取消已安排的恢复（只有人能操作）；立即移除标记，下次启动沿用当前的库；没有待恢复时返回 `409 CONFLICT` |
 
@@ -606,7 +606,7 @@ outbox 逐阶段推进；受保护的阶段（`publish`、`announce`）会把运
 ## 开发
 
 ```bash
-npm test               # 859 个测试，node --test；没有任何东西需要安装
+npm test               # 880 个测试，node --test；没有任何东西需要安装
 npm run check:client   # 打包出的 client.js 与 client/src 一致
 npm run build:client   # 改完 client/src 后重新生成 client.js
 npm run lint           # 语法、空白、词典一致性、client.js 是否过期

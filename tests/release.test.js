@@ -859,3 +859,57 @@ test('the prune-outbox route prunes finished rows for a person and refuses an ag
     wb.close()
   }
 })
+
+test('a store that was moved aside and not put back is not replaced by an empty one', () => {
+  const dir = tempDir('dsh-workbench-moved-')
+  const dbPath = join(dir, 'workbench.sqlite')
+  const moved = `${dbPath}.replaced-2027-01-01T00-00-00.000Z`
+  try {
+    // A restore was interrupted between moving the store aside and putting
+    // the backup in its place, and its marker was removed afterwards. The
+    // real store is under that name, and nothing is where the workbench looks.
+    writeFileSync(moved, 'the store that was replaced\n')
+    assert.throws(() => openDatabase(dbPath), /is missing, but .*replaced-.* is beside it/)
+    assert.equal(existsSync(dbPath), false, 'no empty store was created in its place')
+
+    // With nothing beside it, a missing store is a new store, as it always was.
+    rmSync(moved)
+    const db = openDatabase(dbPath)
+    try {
+      assert.equal(storeHealth(db).ok, true)
+    } finally {
+      db.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the stores a restore replaced are kept beside the current one, the newest three of them', () => {
+  const dir = tempDir('dsh-workbench-replaced-')
+  const dbPath = join(dir, 'workbench.sqlite')
+  try {
+    for (let round = 0; round < 4; round += 1) {
+      const db = openDatabase(dbPath)
+      try {
+        const service = createWorkbenchService({
+          db, dbPath, rootPath: dir, registry: registryOf(createLocalRuntime({ stepMs: 0 })),
+          // A caller that owns its store alone never takes a lease, so no row
+          // holds the next start's restore back.
+          lease: false,
+        })
+        readyItem(service, { title: `Round ${round}` })
+        service.restore({ name: basename(service.backup().path) })
+      } finally {
+        db.close()
+      }
+      // The next open carries the restore out: the store it had is moved aside.
+      const restored = openDatabase(dbPath)
+      restored.close()
+    }
+    const replaced = readdirSync(dir).filter((name) => name.startsWith('workbench.sqlite.replaced-'))
+    assert.equal(replaced.length, 3, 'four restores left three stores beside the current one')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

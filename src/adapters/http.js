@@ -354,9 +354,16 @@ export function createHttpHandler(serviceOrGetter, config = {}) {
   async function routeQuery(path, search) {
     switch (path) {
       case '/health':
-        return service === null
-          ? { ok: true, name: 'workbench', version: recovery.version, store: recovery.integrity() }
-          : { ok: true, name: 'workbench', version: service.settings().pluginVersion }
+        if (service !== null) return { ok: true, name: 'workbench', version: service.settings().pluginVersion }
+        // The one route that answers without a session. That the store is
+        // unusable is all it says: what is wrong with it — paths, SQLite
+        // messages — is for the owner, through `/queries/integrity`.
+        return {
+          ok: true,
+          name: 'workbench',
+          version: recovery.version,
+          store: { ok: recovery.integrity().ok, result: recovery.integrity().ok ? 'ok' : 'unavailable' },
+        }
       case '/queries/overview':
         return service.overview()
       case '/queries/projects':

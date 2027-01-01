@@ -319,7 +319,7 @@ test('the trigger form can set a secret and never reads one back', () => {
 
 test('S5-3: the palette list is built once per change, not once per poll', () => {
   assert.match(source, /const paletteEntries = React\.useMemo\(\(\) => \{/)
-  assert.match(source, /return entries\n\s+\}, \[boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab\]\)/)
+  assert.match(source, /return entries\n\s+\}, \[paletteOpen, boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab\]\)/)
   // The actions it closes over have to be stable, or the memo rebuilds anyway.
   assert.match(source, /const openTask = React\.useCallback\(\(id\) => \{/)
 })
@@ -418,7 +418,9 @@ test('S9: no poll stacks a second request on one that has not answered', () => {
 test('every request has a deadline, and a timeout is a failure of its own', () => {
   assert.match(source, /const REQUEST_TIMEOUT_MS = 30000/)
   assert.match(source, /const LONG_REQUEST_TIMEOUT_MS = 5 \* 60 \* 1000/)
-  assert.match(source, /'\/commands\/backup', '\/commands\/restore', '\/queries\/integrity'/)
+  assert.match(source, /const REQUEST_TIMEOUTS = new Map\(/)
+  assert.match(source, /\['\/commands\/draft-brief', DRAFT_REQUEST_TIMEOUT_MS\]/)
+  assert.match(source, /\['\/commands\/auto-review', REVIEW_REQUEST_TIMEOUT_MS\]/)
   assert.match(source, /error\.code = 'TIMEOUT'/)
   assert.match(source, /signal: controller\.signal/)
   assert.match(source, /clearTimeout\(timer\)/)

@@ -159,6 +159,7 @@ export function createGovernance({ db, ro, appendEvent, transaction, executionPo
           })
         }
         const decided = ro.decideApproval(id, { status: decision, decidedBy: actor, note })
+        if (decided === null) conflict('approval is already decided', { approvalId: id })
         appendEvent({
           aggregateType: 'work_item',
           aggregateId: approval.workItemId,
@@ -194,6 +195,7 @@ export function createGovernance({ db, ro, appendEvent, transaction, executionPo
 
       return transaction(db, () => {
         const consumed = ro.consumeApproval(id)
+        if (consumed === null) conflict('approved action was already executed', { approvalId: id })
         const artifact = ro.createArtifact({
           workItemId: approval.workItemId,
           assignmentId: grant.assignmentId,

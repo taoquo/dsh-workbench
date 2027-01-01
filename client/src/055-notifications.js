@@ -317,6 +317,9 @@
             visibility: pos === null ? 'hidden' : 'visible',
           },
           role: 'dialog',
+          // It traps Tab and takes focus back, so it owns the keyboard while
+          // it is open: page shortcuts must not fire on top of it.
+          'aria-modal': 'true',
           'aria-label': t('notifications'),
           'data-testid': 'notifications-panel',
         }, [

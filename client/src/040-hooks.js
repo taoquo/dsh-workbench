@@ -194,11 +194,12 @@
             return true
           }
         } catch (cause) {
-          return () => {
-            if (!guard.isCurrent()) return false
-            setError(cause)
-            return true
-          }
+          // A load that failed is a rejection. A poll reports it as a lost
+          // connection and keeps the last good payload; `refresh` shows it as
+          // the page's error. A poll that swallowed it used to paint the
+          // "the plugin is not enabled" banner for a blip, while the status
+          // line said the connection was lost.
+          throw cause
         }
       }, [])
 
@@ -212,8 +213,15 @@
       // more recently.
       const refresh = React.useCallback(async () => {
         nextTicket()
-        const write = await loadAll(nextManualTicket())
-        return write()
+        try {
+          const write = await loadAll(nextManualTicket())
+          return write()
+        } catch (cause) {
+          // A refresh that failed is the page's error, and the next good poll
+          // clears it.
+          setError(cause)
+          return false
+        }
       }, [loadAll, nextManualTicket, nextTicket])
 
       // Overview-only poll: runs advance on the host every ~1.5s, so the 10s

@@ -37,8 +37,8 @@ export function isDependencySatisfied(dependency, primary = null) {
  * it queues or starts a task, and those tasks are not `queued` yet.
  *
  * Returns `{ unmet, primaries }`: the second Map holds the primary deliverable
- * of every predecessor whose gate is not `completed`, so a caller that also
- * decorates can reuse it instead of reading it twice.
+ * of every predecessor whose gate is not `completed`. It is what the gates
+ * were decided by; it is not any task's own deliverable.
  */
 export function unmetDependenciesFor({ repo, ro }, itemIds) {
   const unmet = new Map()
@@ -85,12 +85,17 @@ export function buildReadModel({ repo, ro }, items) {
   }
 
   if (queued.length > 0) {
-    const { unmet, primaries } = unmetDependenciesFor({ repo, ro }, queued)
+    const { unmet } = unmetDependenciesFor({ repo, ro }, queued)
     for (const [id, list] of unmet) model.unmet.set(id, list)
-    for (const [id, artifact] of primaries) model.primaries.set(id, artifact)
   }
-  if (reviewing.length > 0) {
-    for (const [id, artifact] of ro.primaryArtifactsForItems(reviewing)) model.primaries.set(id, artifact)
+  // A task's own primary is what decides whether it could be completed, and
+  // that question is asked of every status that can have one — so it is read
+  // for each of them, once, and never taken from what a predecessor
+  // delivered. (Whether a task's `completion` was true used to depend on
+  // another task that happened to depend on it sharing the same page.)
+  const withDelivery = [...queued, ...reviewing, ...running]
+  if (withDelivery.length > 0) {
+    for (const [id, artifact] of ro.primaryArtifactsForItems(withDelivery)) model.primaries.set(id, artifact)
   }
   if (running.length > 0) {
     for (const [id, runs] of ro.listRunsForItems(running, RUNS_PER_ITEM)) model.runs.set(id, runs)

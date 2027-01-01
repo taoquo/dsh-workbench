@@ -52,6 +52,47 @@ export const BACKUP_REASONS = Object.freeze(['manual', 'scheduled', 'before-rest
  */
 const KEPT = Object.freeze({ automatic: 10, manual: 30 })
 
+/**
+ * How many stores a restore has replaced are kept beside the current one.
+ * The newest one is the way back if the restore turns out to be wrong; older
+ * ones are whole databases nobody will go back to.
+ */
+const KEPT_REPLACED = 3
+
+/** The stores a restore moved aside and that are still beside the current one, oldest first. */
+function replacedStores(dbPath) {
+  let names
+  try {
+    names = readdirSync(dirname(dbPath))
+  } catch {
+    return []
+  }
+  const prefix = `${basename(dbPath)}.replaced-`
+  return names
+    .filter((name) => name.startsWith(prefix) && !name.endsWith('-wal') && !name.endsWith('-shm'))
+    .sort()
+}
+
+/**
+ * The files beside a missing store that say it was moved aside: a store a
+ * restore replaced, or the copy it was about to put in its place. A restore
+ * that was interrupted between the two renames, and whose marker was then
+ * removed, leaves the real store under one of these names and nothing where
+ * the workbench looks.
+ */
+export function storesMovedAside(dbPath) {
+  const names = replacedStores(dbPath)
+  const restoring = `${basename(dbPath)}.restoring`
+  let entries
+  try {
+    entries = readdirSync(dirname(dbPath))
+  } catch {
+    entries = []
+  }
+  return [...names, ...(entries.includes(restoring) ? [restoring] : [])]
+    .map((name) => join(dirname(dbPath), name))
+}
+
 /** Two backups taken in the same millisecond by the same process are still two files. */
 let backupSequence = 0
 
@@ -466,6 +507,13 @@ export function applyPendingRestore(dbPath, { rootPath = null } = {}) {
       return { failed: error instanceof Error ? error.message : String(error), from: backup }
     }
     rmSync(applying, { force: true })
+    // The stores earlier restores replaced are kept beside this one, the
+    // newest few of them.
+    for (const name of replacedStores(dbPath).slice(0, -KEPT_REPLACED)) {
+      for (const suffix of ['', '-wal', '-shm']) {
+        rmSync(join(dirname(dbPath), name + suffix), { force: true })
+      }
+    }
     // The files are put back only for a caller that says where the store's
     // home is; without it the database is restored on its own.
     let files = null

@@ -14,6 +14,7 @@ import {
   WORK_ITEM_STATUSES,
   assertTransition,
   completionGate,
+  isClosedStatus,
   isStatus,
   nextStatuses,
 } from '../../domain/state-machine.js'
@@ -38,7 +39,7 @@ import {
 } from '../validators.js'
 import { isWorkspaceScopeReason } from '../workspace-scope.js'
 import { createCommand } from '../command.js'
-import { resolvePolicy } from '../policy.js'
+import { cappedAutonomy, resolvePolicy } from '../policy.js'
 
 /**
  * `ctx` is the composition root's shared context: what every module may
@@ -432,13 +433,14 @@ export function createWorkItemCommands(ctx) {
     const projectId = input.projectId ?? repo.defaultIds().projectId
     const project = repo.getProject(projectId)
     if (project === null) notFound('project', projectId)
-    // The project can narrow the workspace's starting autonomy, never raise it.
+    // The project can narrow the workspace's starting autonomy, never raise
+    // it, and neither can raise the ceiling: what a task is given, by its
+    // author or by the default, is capped by `maxAutonomy`.
     const workspacePolicy = repo.workspaceInfo()?.policy ?? {}
-    const autonomy = oneOf(
-      input.autonomy ?? resolvePolicy(workspacePolicy, project.policy ?? {}).defaultAutonomy,
-      AUTONOMY,
-      'autonomy',
-      'assisted',
+    const effective = resolvePolicy(workspacePolicy, project.policy ?? {})
+    const autonomy = cappedAutonomy(
+      oneOf(input.autonomy ?? effective.defaultAutonomy, AUTONOMY, 'autonomy', 'assisted'),
+      effective.maxAutonomy,
     )
 
     const provided = normalizeCriteria(input.acceptanceCriteria ?? [], [])
@@ -671,6 +673,21 @@ export function createWorkItemCommands(ctx) {
 
     updateWorkItem: command({ tx: true, cas: 'id' }, (input = {}, actor, { item, event }) => {
       const patch = input.patch ?? input
+      // A closed task is the record of why it was closed: its brief, its
+      // rubric and its routing stay as they were when it closed. Filing it
+      // under another project is not part of that record and still works; a
+      // completed task is reopened first.
+      if (isClosedStatus(item.status)) {
+        const fields = ['title', 'type', 'objective', 'context', 'scope', 'exclusions', 'acceptanceCriteria',
+          'priority', 'autonomy', 'dueAt', 'mounts'].filter((field) => patch[field] !== undefined)
+        if (fields.length > 0) {
+          conflict('a closed task is the record of why it was closed; reopen it before changing it', {
+            reason: 'task_closed',
+            status: item.status,
+            fields,
+          })
+        }
+      }
       const updated = { ...item }
 
       if (patch.title !== undefined) updated.title = requireString(patch.title, 'title', { max: 300 })
@@ -690,6 +707,14 @@ export function createWorkItemCommands(ctx) {
       if (patch.autonomy !== undefined) updated.autonomy = oneOf(patch.autonomy, AUTONOMY, 'autonomy', item.autonomy)
       if (patch.dueAt !== undefined) updated.dueAt = patch.dueAt
       if (patch.mounts !== undefined) updated.mounts = normalizeMounts(patch.mounts)
+      // The ceiling applies to what the task ends up with, not only to a
+      // change: a policy tightened after the task was created caps it here,
+      // under the project it is in now.
+      const effective = resolvePolicy(
+        repo.workspaceInfo()?.policy ?? {},
+        repo.getProject(updated.projectId)?.policy ?? {},
+      )
+      updated.autonomy = cappedAutonomy(updated.autonomy, effective.maxAutonomy)
 
       let saved = saveItem(item, updated)
       const resolvedActor = actorOf(actor)
@@ -878,7 +903,7 @@ export function createWorkItemCommands(ctx) {
      * accepted deliverable exactly as they were: nothing is re-run, and the
      * task can be completed again in one click.
      */
-    reopenWorkItem: command({ tx: true, cas: 'id' }, (input = {}, actor, { item, event }) => {
+    reopenWorkItem: command({ tx: true, cas: 'id', human: 'reopening a completed task' }, (input = {}, actor, { item, event }) => {
       if (item.status !== 'completed') {
         conflict('only completed work can be reopened', { status: item.status })
       }

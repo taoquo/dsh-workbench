@@ -76,8 +76,21 @@
     // Backup, restore and the integrity check walk the whole store in one
     // synchronous call, so they get a budget a normal read does not need.
     const LONG_REQUEST_TIMEOUT_MS = 5 * 60 * 1000
-    const LONG_REQUEST_PATHS = new Set([
-      '/commands/backup', '/commands/restore', '/queries/integrity',
+    // A command that waits on a model turn runs on the server's own budget
+    // for that turn, and the client has to be more patient than the server:
+    // drafting criteria or a brief is given a minute, an automatic review as
+    // long as a stage (15 minutes). A client that gives up first reports a
+    // failure the server then completes minutes later — and a second click
+    // starts a second reviewer.
+    const DRAFT_REQUEST_TIMEOUT_MS = 90 * 1000
+    const REVIEW_REQUEST_TIMEOUT_MS = 16 * 60 * 1000
+    const REQUEST_TIMEOUTS = new Map([
+      ['/commands/backup', LONG_REQUEST_TIMEOUT_MS],
+      ['/commands/restore', LONG_REQUEST_TIMEOUT_MS],
+      ['/queries/integrity', LONG_REQUEST_TIMEOUT_MS],
+      ['/commands/create-work-item', DRAFT_REQUEST_TIMEOUT_MS],
+      ['/commands/draft-brief', DRAFT_REQUEST_TIMEOUT_MS],
+      ['/commands/auto-review', REVIEW_REQUEST_TIMEOUT_MS],
     ])
 
     function timeoutError(path, timeoutMs) {
@@ -95,7 +108,7 @@
       const init = body === undefined
         ? { method: 'GET', credentials: 'same-origin', headers }
         : { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }
-      const timeoutMs = LONG_REQUEST_PATHS.has(path) ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      const timeoutMs = REQUEST_TIMEOUTS.get(path) ?? REQUEST_TIMEOUT_MS
       const timeout = timeoutError(path, timeoutMs)
       const controller = new AbortController()
       let timedOut = false

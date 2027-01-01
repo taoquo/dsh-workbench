@@ -573,8 +573,17 @@ export function createRunService({
       if (stageById(definition.manifest, assignment.stageId)?.gate === true) {
         const verdict = parseVerdict(report?.content)
         if (verdict === null) {
+          // A gate stage that wrote no verdict has not passed its gate. The
+          // run stops here as it does on 不通过, and a retry asks the stage
+          // again: going on would start the stages after the gate on a
+          // decision nobody made.
           recordActivity(assignment, [systemEntry('gate_verdict_missing')])
-        } else if (verdict.passed) {
+          return stopAtGate({
+            run, assignment, stageRun, artifact, actor,
+            verdict: { passed: false, reason: 'the stage wrote no verdict line', line: null },
+          })
+        }
+        if (verdict.passed) {
           recordActivity(assignment, [systemEntry('gate_passed')])
         } else {
           return stopAtGate({ run, assignment, stageRun, verdict, artifact, actor })
@@ -1208,6 +1217,14 @@ export function createRunService({
       const run = ro.getRun(runId)
       if (run === null) notFound('workflow run', runId)
       if (run.status !== 'paused') conflict('only a paused run can be resumed', { status: run.status })
+      // One run of a task executes at a time. Another one that is already
+      // running would write the same task's evidence and deliver a second
+      // primary beside this one's.
+      const other = ro.listRunsForItem(run.workItemId).find((entry) => entry.id !== run.id
+        && (entry.status === 'running' || entry.status === 'waiting_approval'))
+      if (other !== undefined) {
+        conflict('another run of this task is active', { runId: other.id, status: other.status })
+      }
       const definition = definitionFor(run.definitionId)
       if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
       const item = loadItem(run.workItemId)
@@ -1277,6 +1294,13 @@ export function createRunService({
       if (run === null) notFound('workflow run', runId)
       if (run.status !== 'blocked') {
         conflict('only a blocked run can be retried', { status: run.status })
+      }
+      // A retry executes, so it is refused while another run of the task is
+      // executing or paused on the way to it.
+      const other = ro.listRunsForItem(run.workItemId).find((entry) => entry.id !== run.id
+        && (entry.status === 'running' || entry.status === 'waiting_approval' || entry.status === 'paused'))
+      if (other !== undefined) {
+        conflict('another run of this task is active', { runId: other.id, status: other.status })
       }
       const definition = definitionFor(run.definitionId)
       if (definition === null) conflict('workflow definition is no longer loaded', { id: run.definitionId })
@@ -1430,15 +1454,22 @@ export function createRunService({
     if (!status.available) {
       return { recovered: [], scanned: 0, reason: 'runtime_unavailable', runtime: status.name, detail: status.reason }
     }
+    // What the runtime still holds is asked before the write lock is taken: a
+    // host call has no business inside a transaction. An assignment that
+    // changed after it was read is left alone below, so a dispatch that
+    // happened in between is not mistaken for a stage nobody holds.
+    const held = new Set(runtime.pending())
+    const live = ro.listLiveAssignments()
     return transaction(db, () => {
-      const live = ro.listLiveAssignments()
       const recovered = []
-      for (const assignment of live) {
+      for (const seen of live) {
+        const assignment = ro.getAssignment(seen.id)
+        if (assignment === null || assignment.status !== seen.status
+          || assignment.updatedAt !== seen.updatedAt) continue
         if (TERMINAL_ASSIGNMENT.includes(assignment.status)) continue
         // An assignment waiting on a human is not lost: nothing is holding it.
         if (assignment.status === 'waiting_approval') continue
-        const held = runtime.pending().includes(assignment.id)
-        if (held) continue
+        if (held.has(assignment.id)) continue
         if (staleMs > 0) {
           // The newest sign of life, not the start: an assignment that was
           // updated a moment ago is being worked on, however long ago it began.
@@ -2172,7 +2203,10 @@ export function createRunService({
         requeued.push({ runId: run.id, kind: 'workspace.cleanup' })
       }
     }
-    const registered = rows
+    // The rows are handed over as something to read, not as a snapshot: the
+    // sweep asks again with each repository's lane held, so a worktree
+    // prepared while the sweep was running is not taken for an orphan.
+    const registered = () => ro.listRunWorkspaces()
       .filter((entry) => entry.status !== 'removed')
       .map((entry) => ({ repoRoot: entry.repoRoot, path: entry.path }))
     const repoRoots = [...new Set(rows.map((entry) => entry.repoRoot))]
@@ -2285,8 +2319,11 @@ export function createRunService({
       if (unmet.length > 0) {
         conflict('dependencies are not met', { reason: 'dependencies_unmet', unmet })
       }
+      // A run that is executing, or paused on the way to being continued, is
+      // the task's one run: starting a second beside it would leave two runs
+      // to finish the same task, each with a primary deliverable of its own.
       const active = ro.listRunsForItem(workItemId).find((run) => run.status === 'running'
-        || run.status === 'waiting_approval')
+        || run.status === 'waiting_approval' || run.status === 'paused')
       if (active !== undefined) {
         conflict('a run is already active for this task', { runId: active.id, status: active.status })
       }

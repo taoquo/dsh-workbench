@@ -2235,3 +2235,45 @@ test('a gate stage is told to end its answer with the verdict line; an ordinary 
   assert.doesNotMatch(ordinary, /把关阶段/)
   assert.doesNotMatch(ordinary, /判定：/)
 })
+
+test('the slices of a fan-out share the stage\'s one tool-call budget', async () => {
+  // Two slices, three calls each, and a grant for four calls in all: either
+  // slice alone is inside the budget, the stage is not.
+  const host = fakeHost({ toolCalls: ['read', 'read', 'read'] })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, tools: ['read'] })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage({ fanout: { count: 2 } }),
+    context: { budget: { maxToolCalls: 4 } },
+    emit: (event) => events.push(event),
+  })
+  assert.equal(await until(() => events.some((event) => event.type === 'assignment.failed')), true)
+  const failed = events.find((event) => event.type === 'assignment.failed')
+  assert.match(failed.payload.error.message, /tool call budget exceeded: 5 calls > 4 allowed/)
+  assert.equal(events.some((event) => event.type === 'assignment.completed'), false)
+  assert.equal(host.seen.disposed, 2, 'both slices disposed their sessions')
+  assert.deepEqual(runtime.pending(), [])
+})
+
+test('a cancel ends a wait the host never settles, so the slice cleans up at once', async () => {
+  const host = fakeHost({ manual: true, hangAfterCancel: true })
+  const runtime = createDshRuntime({ getService: host.getService, enabled: true, timeoutMs: 60_000 })
+  const events = []
+  runtime.startAssignment({
+    assignment: assignment(),
+    workItem: workItem(),
+    stage: stage(),
+    emit: (event) => events.push(event),
+  })
+  assert.equal(await until(() => host.seen.prompts.length === 1), true, 'the turn started')
+  assert.equal(runtime.cancel(assignment().id), true)
+  assert.equal(
+    await until(() => host.seen.disposed === 1, 1000),
+    true,
+    'the session was disposed without waiting out the stage timeout',
+  )
+  assert.equal(events.some((event) => event.type === 'assignment.failed'), false, 'a canceled stage reports nothing')
+  assert.equal(events.some((event) => event.type === 'assignment.completed'), false)
+})

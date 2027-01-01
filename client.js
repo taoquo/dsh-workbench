@@ -3361,8 +3361,21 @@ window.__ModuleLoader__.load({
     // Backup, restore and the integrity check walk the whole store in one
     // synchronous call, so they get a budget a normal read does not need.
     const LONG_REQUEST_TIMEOUT_MS = 5 * 60 * 1000
-    const LONG_REQUEST_PATHS = new Set([
-      '/commands/backup', '/commands/restore', '/queries/integrity',
+    // A command that waits on a model turn runs on the server's own budget
+    // for that turn, and the client has to be more patient than the server:
+    // drafting criteria or a brief is given a minute, an automatic review as
+    // long as a stage (15 minutes). A client that gives up first reports a
+    // failure the server then completes minutes later — and a second click
+    // starts a second reviewer.
+    const DRAFT_REQUEST_TIMEOUT_MS = 90 * 1000
+    const REVIEW_REQUEST_TIMEOUT_MS = 16 * 60 * 1000
+    const REQUEST_TIMEOUTS = new Map([
+      ['/commands/backup', LONG_REQUEST_TIMEOUT_MS],
+      ['/commands/restore', LONG_REQUEST_TIMEOUT_MS],
+      ['/queries/integrity', LONG_REQUEST_TIMEOUT_MS],
+      ['/commands/create-work-item', DRAFT_REQUEST_TIMEOUT_MS],
+      ['/commands/draft-brief', DRAFT_REQUEST_TIMEOUT_MS],
+      ['/commands/auto-review', REVIEW_REQUEST_TIMEOUT_MS],
     ])
 
     function timeoutError(path, timeoutMs) {
@@ -3380,7 +3393,7 @@ window.__ModuleLoader__.load({
       const init = body === undefined
         ? { method: 'GET', credentials: 'same-origin', headers }
         : { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(body) }
-      const timeoutMs = LONG_REQUEST_PATHS.has(path) ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+      const timeoutMs = REQUEST_TIMEOUTS.get(path) ?? REQUEST_TIMEOUT_MS
       const timeout = timeoutError(path, timeoutMs)
       const controller = new AbortController()
       let timedOut = false
@@ -4959,11 +4972,12 @@ window.__ModuleLoader__.load({
             return true
           }
         } catch (cause) {
-          return () => {
-            if (!guard.isCurrent()) return false
-            setError(cause)
-            return true
-          }
+          // A load that failed is a rejection. A poll reports it as a lost
+          // connection and keeps the last good payload; `refresh` shows it as
+          // the page's error. A poll that swallowed it used to paint the
+          // "the plugin is not enabled" banner for a blip, while the status
+          // line said the connection was lost.
+          throw cause
         }
       }, [])
 
@@ -4977,8 +4991,15 @@ window.__ModuleLoader__.load({
       // more recently.
       const refresh = React.useCallback(async () => {
         nextTicket()
-        const write = await loadAll(nextManualTicket())
-        return write()
+        try {
+          const write = await loadAll(nextManualTicket())
+          return write()
+        } catch (cause) {
+          // A refresh that failed is the page's error, and the next good poll
+          // clears it.
+          setError(cause)
+          return false
+        }
       }, [loadAll, nextManualTicket, nextTicket])
 
       // Overview-only poll: runs advance on the host every ~1.5s, so the 10s
@@ -5848,6 +5869,9 @@ window.__ModuleLoader__.load({
             visibility: pos === null ? 'hidden' : 'visible',
           },
           role: 'dialog',
+          // It traps Tab and takes focus back, so it owns the keyboard while
+          // it is open: page shortcuts must not fire on top of it.
+          'aria-modal': 'true',
           'aria-label': t('notifications'),
           'data-testid': 'notifications-panel',
         }, [
@@ -6259,8 +6283,14 @@ window.__ModuleLoader__.load({
       // Board/reviews poll: a card must move to its new column when the run
       // does, and an approval row must be able to name the task it belongs to
       // (titles come from this list, approvals from the 2 s overview poll).
-      // Refreshes just the task list, and only while those tabs are open.
-      const itemsPollFailed = usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects', nextTicket)
+      // Refreshes just the task list, only while those tabs are open, and only
+      // while something can move by itself: a task that is queued or running.
+      // With nothing under way the 10 s full refresh is all the list needs,
+      // instead of the whole list (every field of up to 500 tasks) every 2.5 s.
+      const somethingMoving = (boardItems ?? []).some((item) => item.status === 'queued' || item.status === 'in_progress')
+      const itemsPollFailed = usePolling(loadItems, 2500, tab === 'work' || tab === 'focus' || tab === 'projects'
+        ? somethingMoving
+        : false, nextTicket)
 
       // Team and Library are read models over workflow definitions and runtime
       // catalogs; they change only when a run does, so refresh with the tab.
@@ -6496,6 +6526,8 @@ window.__ModuleLoader__.load({
       // carry their state so two similarly named items stay distinguishable,
       // and archived/canceled work is left out: it is history, not a target.
       const paletteEntries = React.useMemo(() => {
+        // Nothing is sorted or mapped for a palette nobody has opened.
+        if (!paletteOpen) return []
         const entries = []
         // Two tasks can share a title; the project is what tells them apart.
         const projectTitleOf = (id) => (id === 'prj_inbox'
@@ -6601,7 +6633,7 @@ window.__ModuleLoader__.load({
           })
         }
         return entries
-      }, [boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab])
+      }, [paletteOpen, boardItems, projects, catalog, tab, locale, t, openTask, clearSelection, selectTab])
 
       // Quick Delegate carries the page's project into the composer; the user
       // can still switch it there, exactly like the Focus composer.
@@ -11902,8 +11934,16 @@ window.__ModuleLoader__.load({
      */
     function trapDialogTab(event) {
       if (event.key !== 'Tab') return
-      const root = event.currentTarget.querySelector('[role="dialog"], [role="alertdialog"]')
-      if (root === null) return
+      const selector = '[role="dialog"], [role="alertdialog"]'
+      const current = event.currentTarget
+      // The handler sits on the backdrop for a dialog with a field, and on the
+      // dialog itself for a bare confirm. `querySelector` never matches the
+      // element it is called on, so a confirm — which is its own handler —
+      // was not found, and Tab walked out onto the page behind it.
+      const root = typeof current.matches === 'function' && current.matches(selector)
+        ? current
+        : current.querySelector(selector)
+      if (root === null || root === undefined) return
       const focusable = Array.from(root.querySelectorAll(
         'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'))
       if (focusable.length === 0) return
@@ -11966,24 +12006,27 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // The ref callback every scrolling strip uses. It keeps the detach function
-    // in a ref and calls it from an unmount effect, so the cleanup runs on the
-    // React versions that ignore a ref's return value as well as the ones that
-    // honour it.
+    // The ref callback every scrolling strip uses. One strip, one release: a
+    // grouped board gives the same callback to every lane, and a single slot
+    // released the lane before the last one as soon as the next was attached.
+    // The releases are all called from an unmount effect, so the cleanup runs
+    // on the React versions that ignore a ref's return value as well as on
+    // the ones that honour it.
     function useScrollEdges() {
-      const detach = React.useRef(null)
+      const attached = React.useRef(new Map())
       React.useEffect(() => () => {
-        if (detach.current !== null) detach.current()
-        detach.current = null
+        for (const release of attached.current.values()) release()
+        attached.current.clear()
       }, [])
       return React.useCallback((node) => {
-        if (detach.current !== null) {
-          detach.current()
-          detach.current = null
-        }
-        if (node === null || node === undefined) return
+        if (node === null || node === undefined) return undefined
         const release = trackScrollEdges(node)
-        detach.current = typeof release === 'function' ? release : null
+        if (typeof release !== 'function') return undefined
+        attached.current.set(node, release)
+        return () => {
+          if (attached.current.get(node) === release) attached.current.delete(node)
+          release()
+        }
       }, [])
     }
 
@@ -17246,9 +17289,14 @@ window.__ModuleLoader__.load({
       // A dialog with no field has nothing to autoFocus, so opening it left
       // focus on the button behind the backdrop: the dialog was announced
       // while the keyboard stayed on the page underneath it.
+      const focused = React.useRef(false)
       React.useEffect(() => {
         const node = modalRef.current
-        if (node !== null && typeof node.focus === 'function') node.focus()
+        // Once, on open. A newer version of the same file can land while a
+        // comment is being typed: the dialog stays, and so does the caret.
+        if (focused.current || node === null || typeof node.focus !== 'function') return
+        focused.current = true
+        node.focus()
       }, [artifact.id])
 
       React.useEffect(() => {

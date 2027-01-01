@@ -363,11 +363,21 @@ export function createWorkspaceManager({
    */
   async function sweep({ repoRoots = [], registered = [] } = {}) {
     const rootReal = await canonicalPath(worktreesDir)
-    const rows = new Map()
-    for (const row of Array.isArray(registered) ? registered : []) {
-      if (row === null || typeof row !== 'object' || typeof row.path !== 'string' || row.path === '') continue
-      rows.set(await canonicalPath(row.path), row)
+    // `registered` is the rows that claim a worktree: an array, or a function
+    // that reads them when it is called. A function is asked again with each
+    // repository's lane held, so a worktree prepared since the sweep began is
+    // not taken for an orphan.
+    const readRows = async () => {
+      const rows = new Map()
+      const current = typeof registered === 'function' ? await registered() : registered
+      for (const row of Array.isArray(current) ? current : []) {
+        if (row === null || typeof row !== 'object' || typeof row.path !== 'string' || row.path === '') continue
+        rows.set(await canonicalPath(row.path), row)
+      }
+      return rows
     }
+    const live = typeof registered === 'function'
+    let rows = await readRows()
 
     const seen = new Set()
     const roots = []
@@ -409,6 +419,10 @@ export function createWorkspaceManager({
       let key = null
       try {
         key = await canonicalPath(root)
+        // No preparation of this repository is in flight while its lane is
+        // held here, and a worktree is written down before it is made: what
+        // exists on disk is claimed by a row read now.
+        if (live) rows = await readRows()
         const worktrees = await git.listWorktrees(root)
         listings.set(key, worktrees)
         for (const worktree of worktrees) {
@@ -452,6 +466,7 @@ export function createWorkspaceManager({
       }
     })))
 
+    if (live) rows = await readRows()
     let entries = []
     try {
       entries = await readdir(worktreesDir, { withFileTypes: true })
@@ -481,7 +496,17 @@ export function createWorkspaceManager({
       // repository locked, so the answer cannot change between the question
       // and the decision.
       await inRepository(row.repoRoot, async () => {
-        const worktrees = await worktreesOf(row.repoRoot)
+        let worktrees = await worktreesOf(row.repoRoot)
+        if (live && worktrees !== null && !worktrees.some((worktree) => worktree.path === real)) {
+          // The listing is the one the first pass took. A worktree prepared
+          // since then is not in it, so the question is asked again, with the
+          // lane held, before the directory is reported as a stray.
+          try {
+            worktrees = await git.listWorktrees(row.repoRoot)
+          } catch {
+            worktrees = null
+          }
+        }
         if (worktrees !== null && !worktrees.some((worktree) => worktree.path === real)) strays.push(dir)
       })
     }

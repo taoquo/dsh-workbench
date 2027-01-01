@@ -996,3 +996,21 @@ test('a sweep tells a row\'s directory from a stray for a root it was not asked 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a sweep that reads the rows when it asks does not remove a worktree prepared since it began', { skip }, async () => {
+  await withWorkspace(async ({ repo, manager, git }) => {
+    const prepared = await manager.prepare({ repoRoot: repo, runId: 'run_1' })
+    let asked = 0
+    const registered = () => {
+      asked += 1
+      // What the sweep was started with, and what the database says once it
+      // is at work: the row of a worktree prepared in between.
+      return asked === 1 ? [] : [{ repoRoot: repo, path: prepared.path }]
+    }
+    const result = await manager.sweep({ repoRoots: [repo], registered })
+    assert.deepEqual(result, { removed: [], pruned: [repo], strays: [] })
+    assert.ok(asked >= 2, 'the rows are read again with the repository locked')
+    assert.equal(existsSync(prepared.path), true)
+    assert.ok((await git.listWorktrees(repo)).some((worktree) => worktree.branch === 'workbench/run_1'))
+  })
+})

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { copyFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { openDatabase } from '../src/persistence/db.js'
+import { openDatabase, transaction } from '../src/persistence/db.js'
 import {
   createProcessLease, LEASE_PID_GRACE_MS, LEASE_TTL_MS,
 } from '../src/persistence/process-lease.js'
@@ -367,5 +367,53 @@ test('a process whose store file was replaced does not become its owner', () => 
     assert.equal(other.state, 'standby')
     assert.match(other.info().reason, /store file was replaced/)
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM process_lease').get().n, 0, 'nothing was written to it')
+  })
+})
+
+test('a process that lost the lease writes nothing, whatever it was in the middle of', () => {
+  withStore(({ db }) => {
+    const clock = { now: Date.parse('2026-01-01T00:00:00.000Z') }
+    // Two leases on one connection stand in for two processes: the last one
+    // made is the one whose fence this connection carries.
+    let holderAlive = true
+    const taker = leaseOn(db, clock, { pid: 2000, alive: (pid) => (pid === 1000 ? holderAlive : true) })
+    const holder = leaseOn(db, clock, { pid: 1000, alive: () => true })
+    assert.equal(holder.acquire(), true)
+    assert.equal(taker.acquire(), false, 'the holder is alive')
+
+    // The holder's process is gone as far as the other one can tell, and it
+    // takes the lease. The holder has not looked yet: it still believes it owns
+    // the store, and is in the middle of a write.
+    holderAlive = false
+    assert.equal(taker.acquire(), true)
+    db.exec('CREATE TABLE probe (n INTEGER)')
+    assert.throws(
+      () => transaction(db, () => {
+        db.prepare('INSERT INTO probe (n) VALUES (1)').run()
+      }),
+      (error) => error.code === 'CONFLICT' && error.details.reason === 'lease_lost',
+    )
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM probe').get().n, 0, 'nothing was written')
+    assert.equal(holder.state, 'standby')
+    assert.match(holder.info().reason, /another process took the lease/)
+  })
+})
+
+test('a lease that cannot be renewed for a lease period stands down', () => {
+  withStore(({ db }) => {
+    const clock = { now: Date.parse('2026-01-01T00:00:00.000Z') }
+    const lease = leaseOn(db, clock, { pid: 1000 })
+    assert.equal(lease.acquire(), true)
+    db.close()
+    // The store cannot answer. One failed renewal is not a verdict.
+    clock.now += LEASE_TTL_MS / 2
+    assert.equal(lease.renew(), true)
+    assert.equal(lease.state, 'active')
+    // A lease period of silence is: the process can no longer say it holds
+    // the lease, and stands down rather than write beside whoever takes it.
+    clock.now += LEASE_TTL_MS
+    assert.equal(lease.renew(), false)
+    assert.equal(lease.state, 'standby')
+    assert.match(lease.info().reason, /could not be reached to renew the lease/)
   })
 })

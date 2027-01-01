@@ -196,9 +196,14 @@
       // A dialog with no field has nothing to autoFocus, so opening it left
       // focus on the button behind the backdrop: the dialog was announced
       // while the keyboard stayed on the page underneath it.
+      const focused = React.useRef(false)
       React.useEffect(() => {
         const node = modalRef.current
-        if (node !== null && typeof node.focus === 'function') node.focus()
+        // Once, on open. A newer version of the same file can land while a
+        // comment is being typed: the dialog stays, and so does the caret.
+        if (focused.current || node === null || typeof node.focus !== 'function') return
+        focused.current = true
+        node.focus()
       }, [artifact.id])
 
       React.useEffect(() => {

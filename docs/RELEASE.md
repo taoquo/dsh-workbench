@@ -1,6 +1,6 @@
 # Release Notes and Operations
 
-Version **0.2.9**, schema **v19**, verified against DSH `0.2.2-rc.5` (profile
+Version **0.2.9**, schema **v20**, verified against DSH `0.2.2-rc.5` (profile
 `web`). The evidence for 0.2.0 is in [VERIFICATION.md](VERIFICATION.md); the
 real-host probes behind 0.2.1 are in
 [evidence/host-capability-probe.md](evidence/host-capability-probe.md), and the
@@ -283,8 +283,9 @@ terminal has no browser session — so there the button is the way to take a
 backup ([COMPATIBILITY.md](COMPATIBILITY.md) §7).
 
 The file name carries the millisecond, the process id and a counter, so two
-backups taken in the same millisecond are still two files. Only the newest ten
-are kept, and `pruned` says how many older ones this backup removed.
+backups taken in the same millisecond are still two files. The newest ten
+automatic backups and the newest thirty manual ones are kept, and `pruned` says
+how many older ones this backup removed.
 `GET /queries/backups` lists them, newest first.
 
 Verify a backup before relying on it:
@@ -378,6 +379,7 @@ the boot rather than leaving a half-migrated store.
 | v17 | `task_source`: external connector references attached to a task (connector, title, uri, note, creator, time) |
 | v18 | `work_item.agent_profile`: the task-level preferred agent profile for future assignment attempts (null keeps each stage's own profile) |
 | v19 | `skill_setting`: one row per skill a person decided about — enabled, whether the model may invoke it, whether a person may invoke it, when and by whom |
+| v20 | four indexes for lookups that ran on every stage start, artifact write and review: `execution_grant (assignment_id, created_at)`, `artifact (uri)`, `review_comment (work_item_id, status)`, `approval_request (work_item_id, created_at)` |
 
 v12 is the one migration that removes anything: two columns that were written
 and never read. Everything else is added. An older plugin refuses a newer store
@@ -392,7 +394,7 @@ the newer columns, so it would read them as absent and write rows the newer
 plugin cannot read back. `openDatabase()` throws before it changes anything:
 
 ```
-Error: workbench store schema v20 is newer than this plugin supports (v19); upgrade the plugin or restore a backup
+Error: workbench store schema v21 is newer than this plugin supports (v20); upgrade the plugin or restore a backup
   code: 'ERR_WORKBENCH_STORE_TOO_NEW'
 ```
 
