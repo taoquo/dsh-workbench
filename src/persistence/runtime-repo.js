@@ -395,8 +395,11 @@ export function createRuntimeRepo(db) {
     latestArtifactVersion: db.prepare(
       `SELECT COALESCE(MAX(version), 0) AS v FROM artifact WHERE uri = ?`,
     ),
+    // Newest first, and the later row first when two share a created_at: one
+    // millisecond can hold several writes, and a caller that turns the order
+    // around for "oldest first" needs the rows of a tie in a known order.
     listArtifactsForItem: db.prepare(
-      'SELECT * FROM artifact WHERE work_item_id = ? ORDER BY created_at DESC LIMIT ?',
+      'SELECT * FROM artifact WHERE work_item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
     ),
     primaryArtifact: db.prepare(
       `SELECT * FROM artifact WHERE work_item_id = ? AND role = 'primary'
