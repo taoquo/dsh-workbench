@@ -48,10 +48,16 @@ export function createDeliverableCommands(ctx) {
    * delivery is can ever pick one up.
    */
   function listAttachments(itemId) {
+    // The store hands rows back newest first, the later row first when two
+    // share a createdAt (one millisecond). Turning that around is oldest
+    // first, and the sort on createdAt alone is stable, so a tie keeps the
+    // order of adding. A name tie-break would not be age: "report (2).md"
+    // sorts before "report.md".
     return ro.listArtifactsForItem(itemId, 200)
+      .reverse()
       .map((artifact) => ({ artifact, name: attachmentNameFromUri(artifact.uri) }))
       .filter((entry) => entry.artifact.role === 'input' && entry.name !== null)
-      .sort((a, b) => a.artifact.createdAt.localeCompare(b.artifact.createdAt) || a.name.localeCompare(b.name))
+      .sort((a, b) => a.artifact.createdAt.localeCompare(b.artifact.createdAt))
       .map(({ artifact, name }) => ({
         ...artifact,
         name,

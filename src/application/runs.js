@@ -1629,9 +1629,46 @@ export function createRunService({
     // its own base. A run that was sent back keeps its worktree and is not a
     // base; neither is one whose commit failed. What a sent-back run left is
     // not lost, though: it is carried into this worktree below.
-    const previous = snapshot ? null : ro.listRunWorkspacesForItem(item.id)
+    let previous = snapshot ? null : ro.listRunWorkspacesForItem(item.id)
       .filter((entry) => entry.runId !== runId && entry.status === 'committed')
       .at(-1) ?? null
+    // A run that an upstream task's acceptance released starts from that
+    // task's accepted work: the tip of the upstream run's branch, once the
+    // commit that acceptance queued has landed on it. The acceptance and the
+    // release happen in the same moment, so the preparation can get here
+    // before that commit — the upstream worktree is still `ready`, and the
+    // main branch does not have the commit either. Starting from either would
+    // leave this run without the changes it depends on, so it waits for the
+    // commit; the dispatcher retries it. A commit that failed is waited for
+    // too, until the attempts run out and the run degrades to read-only with
+    // the reason on the record.
+    //
+    // Two accepted upstreams are two branches, and a run starts from one: with
+    // more than one it starts from the main branch, as it always did, and the
+    // person merges them.
+    if (!snapshot && previous === null) {
+      const upstreams = repo.listDependenciesForItems([item.id])
+        .filter((edge) => edge.work_item_id === item.id && (edge.gate ?? 'completed') !== 'artifact')
+        .map((edge) => {
+          const entries = ro.listRunWorkspacesForItem(edge.depends_on_id)
+          const held = entries
+            .map((entry) => ({ entry, hold: workspaceHold(ro.getRun(entry.runId), entry) }))
+            .find(({ hold }) => hold !== null)
+          const committed = entries.filter((entry) => entry.status === 'committed').at(-1)
+          return held ?? (committed === undefined ? null : { entry: committed, hold: null })
+        })
+        .filter((upstream) => upstream !== null)
+      if (upstreams.length === 1) {
+        const { entry, hold } = upstreams[0]
+        if (hold !== null) {
+          return {
+            status: 'commit_pending',
+            reason: `waiting for the commit of run ${entry.runId}: ${hold.reason}`,
+          }
+        }
+        previous = entry
+      }
+    }
     const scriptOutput = (phase) => (chunk) => {
       appendActivity(db, {
         runId,

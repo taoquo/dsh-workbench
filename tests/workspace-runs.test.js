@@ -1346,3 +1346,98 @@ test('a read-only run whose snapshot cannot be taken reads the checkout as befor
     workspaces.dispose()
   }
 })
+
+test('a run released by an acceptance waits for that commit before it prepares its worktree', async () => {
+  // The fake manager answers a base the way the real one does: the tip of the
+  // earlier run's branch once that branch has moved past its own base.
+  const workspaces = fakeWorkspaces({
+    async baseFor(input) {
+      workspaces.calls.push({ method: 'baseFor', input })
+      return input.previousBranch === null || input.previousBranch === undefined
+        ? { base: 'HEAD', source: 'head' }
+        : { base: 'tip-of-previous', source: 'previous' }
+    },
+  })
+  try {
+    await withWorkbench(async (ctx) => {
+      const { service, db, drain, drainAsync, dir } = ctx
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const a = queued(service, { title: 'Upstream' })
+      const aRunId = await finishedRun(ctx, a)
+      const b = queued(service, { title: 'Downstream' })
+      service.addDependency({
+        workItemId: b.id, dependsOnId: a.id, gate: 'accepted', expectedRevision: revisionOf(service, b.id),
+      }, 'human:local')
+
+      // Accepting the upstream delivery queues its commit and releases the
+      // downstream run in the same moment.
+      const accepted = service.acceptDeliverable({ id: primaryOf(service, a.id).id }, 'human:local')
+      assert.equal(accepted.commitQueued, true)
+      // The commit has not landed yet when the downstream run is started.
+      db.prepare("UPDATE outbox_message SET next_attempt_at = ? WHERE kind = 'workspace.commit'")
+        .run(new Date(Date.now() + 3600_000).toISOString())
+      drain()
+      const bRunId = service.listRunsForItem(b.id)[0].id
+      const [first] = await drainAsync()
+
+      // The preparation waits instead of starting from a base without the
+      // accepted changes.
+      assert.equal(first.retried, 1, 'the preparation is retried, not refused')
+      assert.equal(service.getRun(bRunId).workspace.status, 'creating')
+      assert.equal(service.getRun(bRunId).stages.length, 0, 'no stage started')
+      assert.equal(workspaces.calls.some((call) => call.method === 'prepare' && call.input.runId === bRunId), false)
+      assert.equal(service.getRun(aRunId).workspace.status, 'ready')
+
+      // The commit lands; the preparation that was waiting starts from the
+      // upstream run's branch.
+      db.prepare("UPDATE outbox_message SET next_attempt_at = NULL WHERE kind IN ('workspace.commit', 'workspace.prepare')").run()
+      await drainAsync()
+      assert.equal(service.getRun(aRunId).workspace.status, 'committed')
+      assert.equal(service.getRun(bRunId).workspace.status, 'ready')
+      const base = workspaces.calls.filter((call) => call.method === 'baseFor').at(-1)
+      assert.equal(base.input.previousBranch, `workbench/${aRunId}`, 'the upstream branch is the base')
+      assert.equal(service.getRun(bRunId).stages.length, 1, 'the first stage started')
+    }, { service: { workspaces } })
+  } finally {
+    workspaces.dispose()
+  }
+})
+
+test('a run whose upstream commit failed waits for it, then degrades to read-only and says why', async () => {
+  const workspaces = fakeWorkspaces({
+    onCommit: () => { throw new Error('a hook refused the commit') },
+  })
+  try {
+    await withWorkbench(async (ctx) => {
+      const { service, db, drain, drainAsync, dir } = ctx
+      mkdirSync(join(dir, '.git'), { recursive: true })
+      service.updateWorkspacePolicy({ policy: { writeRoots: [dir] } }, 'human:local')
+      const a = queued(service, { title: 'Upstream' })
+      const aRunId = await finishedRun(ctx, a)
+      const b = queued(service, { title: 'Downstream' })
+      service.addDependency({
+        workItemId: b.id, dependsOnId: a.id, gate: 'accepted', expectedRevision: revisionOf(service, b.id),
+      }, 'human:local')
+      service.acceptDeliverable({ id: primaryOf(service, a.id).id }, 'human:local')
+      drain()
+      const bRunId = service.listRunsForItem(b.id)[0].id
+
+      // The commit keeps failing, so the downstream preparation keeps waiting
+      // until its attempts run out.
+      for (let round = 0; round < 6; round += 1) {
+        db.prepare('UPDATE outbox_message SET next_attempt_at = NULL').run()
+        await drainAsync()
+      }
+      assert.equal(service.getRun(aRunId).workspace.status, 'commit_failed', 'the upstream work is held for a person')
+      const degraded = service.getRun(bRunId)
+      assert.equal(degraded.run.isolation.kind, 'none')
+      assert.equal(degraded.run.isolation.reason, 'prepare_failed')
+      assert.match(degraded.run.isolation.detail, new RegExp(`waiting for the commit of run ${aRunId}`))
+      assert.equal(degraded.stages.length, 1, 'the run goes on read-only')
+      assert.equal(degraded.stages[0].status, 'running')
+    }, { service: { workspaces } })
+  } finally {
+    workspaces.dispose()
+  }
+})

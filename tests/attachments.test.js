@@ -222,6 +222,25 @@ test('attaching the same file twice is one attachment; a different file of that 
   })
 })
 
+test('two attachments written in the same millisecond stay in the order they were added', () => {
+  withWorkbench(({ db, service }) => {
+    const item = makeTask(service)
+    const first = attach(service, item.id, 'report.md', 'v1')
+    const second = attach(service, item.id, 'report.md', 'v2')
+    assert.equal(second.created, true)
+    // The clock only has milliseconds. Give both rows the one timestamp they
+    // get on a fast machine; the order must still be the order of adding, and
+    // not the order of the names ("report (2).md" sorts before "report.md").
+    db.prepare('UPDATE artifact SET created_at = ? WHERE work_item_id = ?')
+      .run(first.attachment.createdAt, item.id)
+    assert.deepEqual(
+      service.getWorkItem(item.id).attachments.map((entry) => entry.name),
+      ['report.md', 'report (2).md'],
+      'oldest first when the timestamps tie',
+    )
+  })
+})
+
 test('a file the task cannot take is refused, and nothing is stored', () => {
   withWorkbench(({ service, dir }) => {
     const item = makeTask(service)
