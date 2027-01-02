@@ -36,7 +36,7 @@ Type: the one family serif stack, with no second voice.
 
 | component | what it is |
 |---|---|
-| top bar | family link, repository, language switch |
+| top bar | back-link to taoquo.com, repository, language switch |
 | hero | mark, eyebrow, wordmark, one-liner, status line |
 | figure | one panel capture in a paper frame, with a caption |
 | guarantee cards | three hairline cards, numbered |
@@ -65,6 +65,21 @@ Type: the one family serif stack, with no second voice.
 The captures show a synthetic task on an isolated host with the offline
 runtime; they hold no real task. Replace them when the panel changes, and bump
 `?v=` in both HTML files.
+
+## For machines
+
+The page is static, so every fact is already in the raw HTML. On top of that
+it publishes what AI answer engines and crawlers look for:
+
+| file | what it is | keep in step with |
+|---|---|---|
+| `public/robots.txt` | allows every crawler, names the answer engines explicitly, points at the sitemap | the hostname |
+| `public/sitemap.xml` | both editions with `hreflang` alternates | `lastmod` when the page text changes |
+| `public/llms.txt` | a one-paragraph definition and the links to the page and the repository | the product's one-liner or URL |
+| JSON-LD in both pages | `Organization`, `WebSite`, `SoftwareApplication` | the visible tagline and status line, word for word |
+
+The back-link in the top bar goes to <https://taoquo.com/> on the English page
+and <https://taoquo.com/index-zh> on the Chinese page.
 
 ## Deploy
 

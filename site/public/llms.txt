@@ -1,0 +1,26 @@
+# workbench
+
+> Turn one round of agent chat into work you can accept. DSH Workbench puts tasks, acceptance criteria, dependencies and event history in one SQLite store; only a person decides.
+
+workbench is one of five products from taoquo. The site is at https://workbench.taoquo.com/ (English) and https://workbench.taoquo.com/index-zh (Simplified Chinese). The studio's home page is https://taoquo.com/ (Simplified Chinese: https://taoquo.com/index-zh).
+
+## The plugin
+
+- [workbench](https://workbench.taoquo.com/): Turn one round of agent chat into work you can accept. 0.2.9, pre-1.0, verified against DSH 0.2.2-rc.5 on the web profile.
+- [Evidence](https://workbench.taoquo.com/#evidence): The Evidence page — a task's acceptance criteria, verdicts and verification record.
+- [Guarantees](https://workbench.taoquo.com/#guarantees): Done is defined before work starts; one store, three front ends; only a person decides.
+- [Install](https://workbench.taoquo.com/#install): The plugin is not published to a registry; it is installed from a checkout by link.
+
+## Source
+
+- [taoquo/dsh-workbench](https://github.com/taoquo/dsh-workbench): The repository, published under the MIT License.
+- [README](https://github.com/taoquo/dsh-workbench#readme): What DSH Workbench is, what is in the box, and the requirements.
+- [RELEASE](https://github.com/taoquo/dsh-workbench/blob/main/docs/RELEASE.md): Release notes and process.
+- [中文说明](https://github.com/taoquo/dsh-workbench/blob/main/README.zh-CN.md): The README in Simplified Chinese.
+
+## Optional
+
+- [workbench 中文](https://workbench.taoquo.com/index-zh): The same page in Simplified Chinese.
+- [taoquo](https://taoquo.com/): The studio's home page in English.
+- [taoquo 中文](https://taoquo.com/index-zh): The same page in Simplified Chinese.
+- [taoquo on GitHub](https://github.com/taoquo): Source repositories for the products and the design system behind them.
