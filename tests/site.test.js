@@ -45,7 +45,13 @@ test('the site ships no JavaScript and no inline style', () => {
   const documents = [...pages.map((page) => [publicDir, page]), [scriptsDir, 'share-card.html']]
   for (const [dir, file] of documents) {
     const html = read(dir, file)
-    assert.doesNotMatch(html, /<script/i, `${file} has no script element`)
+    // A JSON-LD block is data for crawlers, not code the browser runs. It must
+    // parse as JSON, and every other script element is refused.
+    const jsonLd = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g
+    for (const match of html.matchAll(jsonLd)) {
+      assert.doesNotThrow(() => JSON.parse(match[1]), `${file} JSON-LD is valid JSON`)
+    }
+    assert.doesNotMatch(html.replace(jsonLd, ''), /<script/i, `${file} has no script element`)
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `${file} has no inline event handler`)
     assert.doesNotMatch(html, /javascript:/i, `${file} has no javascript: address`)
     assert.doesNotMatch(html, /\sstyle="/i, `${file} writes no style of its own`)
@@ -96,8 +102,16 @@ test('the two languages are one page', () => {
   const canonical = /<link rel="canonical" href="([^"]+)"/.exec(en)
   assert.ok(canonical !== null, 'the English page names its address')
   const origin = new URL(canonical[1]).origin
+  // The family link goes to the main page in the page's own language: the
+  // English page links to https://taoquo.com/, the Chinese page to its Chinese
+  // edition. That one link differs by design; every other outside address is
+  // the same on both pages.
+  assert.ok(references(en).includes('https://taoquo.com/'), 'the English page links to the family home')
+  assert.ok(references(zh).includes('https://taoquo.com/index-zh'), 'the Chinese page links to the family home in Chinese')
+  const familyHome = (value) => (value === 'https://taoquo.com/index-zh' ? 'https://taoquo.com/' : value)
   const outside = (html) => references(html)
     .filter((value) => !local(value) && !value.startsWith(`${origin}/`))
+    .map(familyHome)
     .sort()
   assert.deepEqual(outside(zh), outside(en))
 })

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://workbench.taoquo.com/</loc>
+    <lastmod>2027-01-02</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workbench.taoquo.com/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://workbench.taoquo.com/index-zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workbench.taoquo.com/"/>
+  </url>
+  <url>
+    <loc>https://workbench.taoquo.com/index-zh</loc>
+    <lastmod>2027-01-02</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://workbench.taoquo.com/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://workbench.taoquo.com/index-zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://workbench.taoquo.com/"/>
+  </url>
+</urlset>
